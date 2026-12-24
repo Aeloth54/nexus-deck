@@ -94,7 +94,17 @@ export type Control = { key: string; label: string } & (
   | { kind: 'color'; value: number[] | null }
 )
 export interface Panel { entity: string; name: string; text: string; risky: boolean; controls: Control[] }
-export type Source = { from: 'spotify'; tab: 'tracks' | 'albums' | 'playlists' } | { from: 'walls'; wall: number }
+export type Source = { from: 'spotify'; tab: 'tracks' | 'albums' | 'playlists' } | { from: 'walls'; wall: number } | { from: 'groups' }
+/** The wallpaper groups, with the photos of one of them. */
+export interface Groups {
+  sets: { id: string; name: string }[]
+  set: string
+  shape: number
+  screens: { name: string; w: number; h: number; image: string | null }[]
+  screen: number
+  photos: string[]
+  now: number | null
+}
 export interface ListItem {
   name: string
   detail: string
@@ -182,7 +192,8 @@ type FromPc =
   | { t: 'weather'; list: Record<string, Weather> }
   | { t: 'printers'; list: Record<string, PrinterState> }
   | { t: 'spotify'; on: boolean; liked: boolean | null }
-  | ({ t: 'list'; items: ListItem[] } & Source)
+  | ({ t: 'list'; items: ListItem[] } & Exclude<Source, { from: 'groups' }>)
+  | ({ t: 'groups' } & Groups)
   | { t: 'openspotify' }
   | { t: 'screen'; on: boolean }
   | { t: 'say'; text: string }
@@ -225,6 +236,7 @@ export const pc = $state({
   batteries: [] as Battery[],
   walls: {} as Record<string, Wall>,
   desktop: null as Desktop | null,
+  groups: null as Groups | null,
   /** Apps of the buttons running now. */
   running: [] as string[],
   /** Two-action buttons waiting for the second one. */
@@ -408,6 +420,9 @@ export function connect(studio = false) {
     } else if (m.t === 'list') {
       // A slow answer for a tab already changed doesn't count.
       if (JSON.stringify(wanted) === JSON.stringify(m.from === 'walls' ? { from: m.from, wall: m.wall } : { from: m.from, tab: m.tab })) pc.list = m.items
+    } else if (m.t === 'groups') {
+      // As above: only what is being looked at now.
+      if ((group.set ?? m.set) === m.set && (group.screen ?? m.screen) === m.screen) pc.groups = m
     } else if (m.t === 'screen') {
       phoneApp?.screen(m.on)
     } else if (m.t === 'openspotify') {
@@ -489,6 +504,13 @@ export function list(source: Source) {
   pc.list = null
   send({ t: 'list', ...source })
 }
+let group: { set?: string; screen?: number } = {}
+/** Without a group: the one in use. */
+export function lookAtGroup(set?: string, screen?: number) {
+  group = { set, screen }
+  send({ t: 'groups', set, screen })
+}
+export const showPhoto = (set: string, screen: number, id: string) => send({ t: 'photo', set, screen, id })
 export const pick = (n: number, queue: boolean) => send({ t: 'pick', n, queue })
 
 // With several fingers several sliders move together.

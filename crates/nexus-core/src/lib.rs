@@ -342,6 +342,22 @@ impl Desk {
         (self.runner.use_set)(id)
     }
 
+    /// Shows a photo of a group, which becomes the one in use. `key`: the screen, or `""`.
+    pub fn show_wallpaper(
+        &self,
+        set: &str,
+        key: String,
+        file: std::path::PathBuf,
+    ) -> Result<(), ActionError> {
+        let active = self.settings.borrow().screens.active.as_deref() == Some(set);
+        if active {
+            self.screens.show(key, file);
+            return Ok(());
+        }
+        self.screens.prefer(key, file);
+        self.use_wallpapers(set)
+    }
+
     /// The screen settings and their hash.
     pub fn screen_settings(&self) -> (nexus_config::Screens, String) {
         let screens = self.settings.borrow().screens.clone();

@@ -2,6 +2,7 @@
 
 mod monitors;
 mod mouse;
+mod thumbs;
 mod walls;
 
 pub use monitors::{Area, Monitor};
@@ -12,8 +13,8 @@ use mouse::Mouse;
 use nexus_config::{Place, Screens as Wanted, View, WallSet};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use tokio::sync::watch;
 use walls::{ALL, Step};
@@ -57,6 +58,8 @@ enum Event {
     Next,
     /// A specific photo, for a source of the group in use.
     Show(String, PathBuf),
+    /// The photo to start from when the group about to be used arrives.
+    Prefer(String, PathBuf),
     /// The mouse thread tells whether the correction is active.
     Hooked(bool),
 }
@@ -65,6 +68,7 @@ enum Event {
 pub struct Screens {
     events: Sender<Event>,
     state: Arc<watch::Sender<State>>,
+    thumbs: Arc<Mutex<thumbs::Thumbs>>,
 }
 
 /// A photo for the Studio, just big enough to place it. It blocks.
@@ -102,7 +106,15 @@ impl Screens {
     fn parts() -> (Self, mpsc::Receiver<Event>) {
         let (events, inbox) = mpsc::channel();
         let state = Arc::default();
-        (Self { events, state }, inbox)
+        let thumbs = Arc::default();
+        (
+            Self {
+                events,
+                state,
+                thumbs,
+            },
+            inbox,
+        )
     }
 
     pub fn configure(&self, wanted: Wanted) {
@@ -120,6 +132,28 @@ impl Screens {
 
     pub fn show(&self, key: String, file: PathBuf) {
         let _ = self.events.send(Event::Show(key, file));
+    }
+
+    /// Like `show`, for a group that is about to be used.
+    pub fn prefer(&self, key: String, file: PathBuf) {
+        let _ = self.events.send(Event::Prefer(key, file));
+    }
+
+    /// The ids of the small photos, to choose from. It blocks.
+    pub fn thumbs(&self, files: &[PathBuf]) -> Vec<String> {
+        let mut thumbs = self.thumbs.lock().unwrap_or_else(PoisonError::into_inner);
+        thumbs.ids(files)
+    }
+
+    /// The photo behind an id.
+    pub fn thumb_file(&self, id: &str) -> Option<PathBuf> {
+        let thumbs = self.thumbs.lock().unwrap_or_else(PoisonError::into_inner);
+        thumbs.file(id).map(Into::into)
+    }
+
+    /// The small photo with that id, made now if it's missing. It blocks.
+    pub fn thumb(&self, id: &str) -> Option<Arc<Vec<u8>>> {
+        thumbs::jpeg(&self.thumbs, id)
     }
 
     pub fn subscribe(&self) -> watch::Receiver<State> {
@@ -149,6 +183,7 @@ struct Worker {
     given: Vec<Monitor>,
     /// The chosen pictures, remembered after a restart too.
     chosen: BTreeMap<String, PathBuf>,
+    preferred: Option<(String, PathBuf)>,
     next: Option<Instant>,
     round: u32,
 }
@@ -167,6 +202,21 @@ fn mouse_state(wanted: bool, monitors: usize, game: bool) -> MouseState {
         _ if game => MouseState::Game,
         _ => MouseState::On,
     }
+}
+
+/// The photos to start from when the settings change.
+fn adopt(
+    chosen: &mut BTreeMap<String, PathBuf>,
+    old: &Wanted,
+    new: &Wanted,
+    preferred: Option<(String, PathBuf)>,
+) {
+    // After a time with the same photo everywhere, they are chosen anew.
+    let same = |w: &Wanted| w.active_set().is_some_and(|s| s.same && !s.span);
+    if same(old) && !same(new) {
+        chosen.clear();
+    }
+    chosen.extend(preferred);
 }
 
 fn new_id() -> String {
@@ -197,6 +247,7 @@ impl Worker {
             monitors: Vec::new(),
             given: Vec::new(),
             chosen,
+            preferred: None,
             next: None,
             round: 0,
         }
@@ -223,6 +274,7 @@ impl Worker {
                         || old.active_set() != self.wanted.active_set()
                         || old.places != self.wanted.places
                         || old.panels != self.wanted.panels;
+                    adopt(&mut self.chosen, &old, &self.wanted, self.preferred.take());
                     self.look();
                     if changed {
                         self.apply(Step::Keep);
@@ -237,6 +289,7 @@ impl Worker {
                     self.chosen.insert(key, file);
                     self.apply(Step::Keep);
                 }
+                Ok(Event::Prefer(key, file)) => self.preferred = Some((key, file)),
                 Ok(Event::Hooked(on)) => {
                     let failed = !on && !self.given.is_empty();
                     if failed {
@@ -366,8 +419,13 @@ impl Worker {
     ) -> Result<BTreeMap<String, Shown>, (Option<PathBuf>, String)> {
         let mut shown = BTreeMap::new();
         let mut files: Vec<(&str, PathBuf)> = Vec::new();
+        let mut last = None;
         for (key, file) in chosen {
-            let image = walls::open(file).map_err(|e| (Some(file.clone()), e))?;
+            // The same photo on every screen is opened only once.
+            let image = match last.take() {
+                Some((f, image)) if f == file => image,
+                _ => walls::open(file).map_err(|e| (Some(file.clone()), e))?,
+            };
             let view = set.view(key, file);
             let screens: Vec<_> = self
                 .monitors
@@ -399,6 +457,7 @@ impl Worker {
                     small: Arc::new(small),
                 },
             );
+            last = Some((file, image));
         }
         let files: Vec<_> = files.iter().map(|(id, f)| (*id, f.as_path())).collect();
         walls::set(&files).map_err(|e| (None, e))?;
@@ -410,6 +469,32 @@ impl Worker {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_photo_touched_on_the_phone_wins_over_the_earlier_ones() {
+        let group = |id: &str, same| WallSet {
+            id: id.into(),
+            same,
+            ..Default::default()
+        };
+        let wanted = |active: &str| Wanted {
+            sets: vec![group("same", true), group("each", false)],
+            active: Some(active.into()),
+            ..Default::default()
+        };
+        let start = || BTreeMap::from([("a".to_owned(), "1".into()), ("b".to_owned(), "1".into())]);
+        let touched = |key: &str| Some((key.to_owned(), PathBuf::from("2")));
+
+        let mut chosen = start();
+        adopt(&mut chosen, &wanted("same"), &wanted("each"), touched("b"));
+        assert_eq!(chosen, [("b".to_owned(), "2".into())].into());
+        let mut chosen = start();
+        adopt(&mut chosen, &wanted("each"), &wanted("same"), touched(ALL));
+        assert_eq!(chosen[ALL], Path::new("2"));
+        let mut chosen = start();
+        adopt(&mut chosen, &wanted("each"), &wanted("each"), None);
+        assert_eq!(chosen, start());
+    }
 
     #[test]
     fn a_game_pauses_only_the_mouse_and_then_it_resumes() {

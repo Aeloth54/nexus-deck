@@ -3,6 +3,7 @@
 mod access;
 mod api;
 mod gate;
+mod groups;
 mod pairing;
 mod phones;
 mod view;
@@ -393,7 +394,22 @@ async fn image(State(app): State<Arc<App>>, UrlPath(id): UrlPath<String>) -> Res
             "private, max-age=31536000, immutable",
             jpeg.to_vec(),
         ),
-        None => StatusCode::NOT_FOUND.into_response(),
+        None => small_photo(&app, id).await,
+    }
+}
+
+/// A wallpaper to choose from. Opening a 4K photo is work: a few at a time.
+async fn small_photo(app: &App, id: String) -> Response {
+    static TURNS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
+    let _turn = TURNS.acquire().await;
+    let screens = app.desk.screens.clone();
+    match tokio::task::spawn_blocking(move || screens.thumb(&id)).await {
+        Ok(Some(jpeg)) => asset(
+            "x.jpg",
+            "private, max-age=31536000, immutable",
+            jpeg.to_vec(),
+        ),
+        _ => StatusCode::NOT_FOUND.into_response(),
     }
 }
 

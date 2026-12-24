@@ -1072,7 +1072,15 @@ async fn the_wallpaper_widget_follows_the_group_in_use() {
     let (address, _) = start("widget").await;
     let http = reqwest::Client::new();
     let url = format!("http://{address}/api/screens");
-    let sets = json!([{"id": "mare", "name": "Mare"}, {"id": "monti", "name": "Monti"}]);
+    let folder = std::env::temp_dir().join(format!("nexus-monti-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    for name in ["1.png", "2.png"] {
+        let photo = image::RgbImage::new(960, 540);
+        photo.save(folder.join(name)).unwrap();
+    }
+    let sets_names = json!([{"id": "mare", "name": "Mare"}, {"id": "monti", "name": "Monti"}]);
+    let sets = json!([{"id": "mare", "name": "Mare"},
+        {"id": "monti", "name": "Monti", "same": true, "sources": {"": folder}}]);
     let put = http
         .put(&url)
         .json(&json!({"sets": sets, "active": "mare"}));
@@ -1094,17 +1102,40 @@ async fn the_wallpaper_widget_follows_the_group_in_use() {
     let image = http.get(format!("http://{address}/image/{image}"));
     assert_eq!(image.send().await.unwrap().status(), 200);
 
-    // Holding it chooses the group, no longer a picture of the folder.
-    say(&mut deck, json!({"t": "list", "from": "walls", "wall": 0})).await;
-    let list = next(&mut deck, "list").await;
-    let names: Vec<_> = list["items"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|i| &i["name"])
-        .collect();
-    assert_eq!(names, ["Mare", "Monti"]);
-    say(&mut deck, json!({"t": "pick", "n": 1})).await;
+    // Holding it shows the groups and the photos of the one in use.
+    say(&mut deck, json!({"t": "groups"})).await;
+    let groups = next(&mut deck, "groups").await;
+    assert_eq!(groups["sets"], sets_names);
+    assert_eq!(
+        (&groups["set"], &groups["photos"]),
+        (&json!("mare"), &json!([]))
+    );
+    assert_eq!(groups["screens"].as_array().unwrap().len(), 3);
+
+    // Looking at another group doesn't change anything; touching its photo does.
+    say(&mut deck, json!({"t": "groups", "set": "monti"})).await;
+    let groups = next(&mut deck, "groups").await;
+    let photos = groups["photos"].as_array().unwrap();
+    assert_eq!((photos.len(), &groups["now"]), (2, &Value::Null));
+    assert_eq!(groups["screens"], json!([]));
+    let small = http.get(format!(
+        "http://{address}/image/{}",
+        photos[1].as_str().unwrap()
+    ));
+    let small = small.send().await.unwrap().bytes().await.unwrap();
+    assert_eq!(image::load_from_memory(&small).unwrap().width(), 480);
+    // An id from this group doesn't work in another one.
+    say(
+        &mut deck,
+        json!({"t": "photo", "set": "mare", "screen": 0, "id": photos[1]}),
+    )
+    .await;
+    next(&mut deck, "error").await;
+    say(
+        &mut deck,
+        json!({"t": "photo", "set": "monti", "screen": 0, "id": photos[1]}),
+    )
+    .await;
     let active = async || -> Value {
         let now: Value = http.get(&url).send().await.unwrap().json().await.unwrap();
         now["settings"]["active"].clone()

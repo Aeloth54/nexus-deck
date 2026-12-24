@@ -100,6 +100,8 @@ pub struct WallSet {
     pub name: String,
     /// A single picture spread across all the screens.
     pub span: bool,
+    /// Without `span`: every screen shows the same picture, whole.
+    pub same: bool,
     /// Picture or folder: per screen, or under `""` if there is one for all.
     pub sources: BTreeMap<String, String>,
     /// How often it changes, for folders. 0: never by itself.
@@ -131,6 +133,11 @@ impl Default for View {
 }
 
 impl WallSet {
+    /// There is a single source for all the screens.
+    pub fn shared(&self) -> bool {
+        self.span || self.same
+    }
+
     pub fn view(&self, key: &str, file: &Path) -> View {
         let files = self.views.get(key);
         files

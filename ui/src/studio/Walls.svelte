@@ -21,20 +21,24 @@
   const lists = new SvelteMap<string, string[]>()
   const sizes = new SvelteMap<string, number>()
   const keys = $derived(!set ? [] : set.span ? [''] : monitors.map((m) => m.id))
+  /** One picture or folder for all the screens. */
+  const shared = $derived(!!set && (set.span || set.same))
+  /** Where the picture of a screen comes from. */
+  const from = (key: string) => (shared ? '' : key)
   /** The photos being looked at here; the others are those on the PC. */
   let browsed = $state<Record<string, string>>({})
   $effect(() => {
     for (const key of keys) {
-      const source = set?.sources[key]
+      const source = set?.sources[from(key)]
       if (!source || lists.has(source)) continue
       lists.set(source, [])
-      api<string[]>(`screens/photos?${new URLSearchParams({ set: set.id, key })}`).then((l) => lists.set(source, l)).catch(() => {})
+      api<string[]>(`screens/photos?${new URLSearchParams({ set: set.id, key: from(key) })}`).then((l) => lists.set(source, l)).catch(() => {})
     }
   })
-  const photos = (key: string) => lists.get(set?.sources[key] ?? '') ?? []
+  const photos = (key: string) => lists.get(set?.sources[from(key)] ?? '') ?? []
   function photo(key: string): string | undefined {
     const all = photos(key)
-    return [browsed[key], active ? now.shown[key] : undefined].find((f) => f && all.includes(f)) ?? all[0]
+    return [browsed[from(key)], active ? now.shown[key] : undefined].find((f) => f && all.includes(f)) ?? all[0]
   }
   const link = (file: string) => `/api/screens/preview?file=${encodeURIComponent(file)}`
   const base = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path
@@ -160,11 +164,11 @@
   }
   function turn(by: number) {
     const all = photos(key)
-    browsed[key] = all[(all.indexOf(here!) + by + all.length) % all.length]
+    browsed[from(key)] = all[(all.indexOf(here!) + by + all.length) % all.length]
   }
   async function show() {
-    await attempt(api('screens/show', 'POST', { key, file: here }))
-    delete browsed[key]
+    await attempt(api('screens/show', 'POST', { key: from(key), file: here }))
+    delete browsed[from(key)]
     setTimeout(read, 1200)
   }
 
@@ -176,7 +180,7 @@
   }
   function add(from?: WallSet) {
     const id = crypto.randomUUID()
-    const fresh: WallSet = { id, name: tr('Wallpapers {0}', sets.length + 1), span: false, sources: {}, minutes: 0, shuffle: false, views: {} }
+    const fresh: WallSet = { id, name: tr('Wallpapers {0}', sets.length + 1), span: false, same: false, sources: {}, minutes: 0, shuffle: false, views: {} }
     now.settings.sets.push(from ? { ...$state.snapshot(from), id, name: tr('{0} copy', from.name) } : fresh)
     open(id)
     save()
@@ -224,6 +228,16 @@
       }
     }
     release()
+  }
+  /** The same picture everywhere, or one each: the choice made before isn't lost. */
+  function match(same: boolean) {
+    flush()
+    browsed = {}
+    const { sources } = set
+    if (same && !sources[''] && sources[key]) sources[''] = sources[key]
+    if (!same && sources[''] && !monitors.some((m) => sources[m.id])) for (const m of monitors) sources[m.id] = sources['']
+    set.same = same
+    save()
   }
   function clear(id: string) {
     delete set.sources[id]
@@ -284,9 +298,15 @@
   </article>
 
   <article class="sources">
-    {#each set.span ? [['', tr('All the screens')]] : monitors.map((m) => [m.id, title(m)]) as [id, name] (id)}
+    {#if !set.span && monitors.length > 1}
+      <div class="row first">
+        <button aria-pressed={!set.same} class="choice" onclick={() => match(false)}>{tr('Different pictures')}</button>
+        <button aria-pressed={set.same} class="choice" onclick={() => match(true)}>{tr('The same on every screen')}</button>
+      </div>
+    {/if}
+    {#each shared ? [['', tr('All the screens')]] : monitors.map((m) => [m.id, title(m)]) as [id, name] (id)}
       <div class="row">
-        <button class={['quiet', 'name', { on: id === key && !set.span }]} onclick={() => (chosen = id)}>{name}</button>
+        <button class={['quiet', 'name', { on: id === key && !shared }]} onclick={() => (chosen = id)}>{name}</button>
         <span class="path" title={set.sources[id]}>{set.sources[id] ? base(set.sources[id]) : id ? tr('stays as it is') : tr('to choose')}</span>
         {#if set.sources[id]}<button class="quiet" onclick={() => clear(id)} aria-label={tr('Remove the picture of {0}', name)}><i class="fa-solid fa-xmark"></i></button>{/if}
         <button onclick={() => source(id, 'picture')}>{tr('Picture…')}</button>
@@ -337,6 +357,7 @@
   .path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sources .name { width: 170px; text-align: left; padding: 0 8px; }
   .sources .name.on { color: var(--gold); }
+  .first { border-bottom: 1px solid var(--s2); padding-bottom: 10px; }
   .last { border-top: 1px solid var(--s2); padding-top: 10px; gap: 16px; }
   .last label:not(.check) { color: var(--dim); }
 </style>

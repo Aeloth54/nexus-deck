@@ -8,7 +8,9 @@ export interface Monitor { id: string; name: string; primary: boolean; area: Pla
 /** `x` and `y`: the point of the photo that sits in the center, from 0 to 1. */
 export interface View { zoom: number; x: number; y: number }
 export interface WallSet {
-  id: string; name: string; span: boolean; sources: Record<string, string>; minutes: number; shuffle: boolean
+  id: string; name: string; span: boolean
+  /** Without `span`: the same picture on every screen. */
+  same: boolean; sources: Record<string, string>; minutes: number; shuffle: boolean
   views: Record<string, Record<string, View>>
 }
 interface Settings { mouse: boolean; places: Record<string, Place>; panels: Record<string, Panel>; sets: WallSet[]; active: string | null }

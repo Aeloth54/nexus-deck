@@ -41,7 +41,7 @@
     timer = window.setTimeout(() => {
       held = true
       navigator.vibrate?.(30)
-      if (walls) pc.picker = { from: 'walls', wall: Number(item.target) }
+      if (walls) pc.picker = desktop ? { from: 'groups' } : { from: 'walls', wall: Number(item.target) }
       else if (panel) openPanel(panel)
       else if (music) pc.picker = { from: 'spotify', tab: 'tracks' }
       else press(page, at[0], at[1], true)
@@ -207,7 +207,7 @@
     <button
       class="wall desktop" onclick={click} onpointerdown={down} onpointermove={move} onpointerup={release} onpointercancel={release}
       oncontextmenu={(e) => e.preventDefault()}
-      aria-label={tr('Wallpapers {0}. Tap for the next ones, hold to change group', desktop.set)}
+      aria-label={tr('Wallpapers {0}. Tap for the next ones, hold to choose', desktop.set)}
     >
       <!-- In millimeters, as on the desk; every tile crops its own piece. -->
       <svg viewBox="0 0 {desktop.w} {desktop.h}" aria-hidden="true">

@@ -1,4 +1,5 @@
-//! Wallpapers: one per screen, or a single one spread across all with the real measures.
+//! Wallpapers: one per screen, the same on each, or a single one spread across all with the real
+//! measures.
 
 use crate::monitors::{Area, Monitor};
 use image::codecs::jpeg::JpegEncoder;
@@ -11,7 +12,7 @@ use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree};
 use windows::Win32::UI::Shell::{DWPOS_FILL, DesktopWallpaper, IDesktopWallpaper};
 use windows::core::HSTRING;
 
-/// The single source of a spread group.
+/// The source of the groups that have a single one for all the screens.
 pub const ALL: &str = "";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,7 +24,7 @@ pub enum Step {
 
 /// The sources this group needs, with the screens connected now.
 fn keys<'a>(set: &WallSet, monitors: &'a [Monitor]) -> Vec<&'a str> {
-    if set.span {
+    if set.shared() {
         vec![ALL]
     } else {
         monitors.iter().map(|m| m.id.as_str()).collect()
@@ -45,7 +46,7 @@ pub fn photos(source: &Path) -> Vec<PathBuf> {
     }
 }
 
-/// Chooses a picture for every source. `dice`: a random number each time; `bad`: photos that won't
+/// Chooses a picture for every source, or for every screen if they show the same. `dice`: a random number each time; `bad`: photos that won't
 /// open, to skip.
 pub fn choose(
     set: &WallSet,
@@ -61,9 +62,11 @@ pub fn choose(
             continue;
         };
         let files = photos(&source);
-        let old = before
+        // A group that had one photo per screen starts from one of those.
+        let last = before
             .get(key)
-            .and_then(|b| files.iter().position(|f| f == b));
+            .or_else(|| before.values().next().filter(|_| key == ALL));
+        let old = last.and_then(|b| files.iter().position(|f| f == b));
         let file = match (old, step) {
             (Some(old), Step::Keep) if !bad.contains(&files[old]) => files.get(old),
             _ => {
@@ -89,6 +92,16 @@ pub fn choose(
         if let Some(file) = file {
             chosen.insert(key.to_owned(), file.clone());
         }
+    }
+    if set.same && !set.span {
+        let Some(file) = chosen.remove(ALL) else {
+            return chosen;
+        };
+        // Each screen has its own copy, because each one places it in its own way.
+        return monitors
+            .iter()
+            .map(|m| (m.id.clone(), file.clone()))
+            .collect();
     }
     chosen
 }
@@ -300,6 +313,45 @@ mod tests {
         set.shuffle = true;
         let mixed = choose(&set, &monitors, &second, Step::Next, &BTreeSet::new(), || 3);
         assert!(mixed.iter().all(|(k, f)| second[k] != *f));
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn the_same_photo_goes_to_every_screen_and_back() {
+        let folder = folder("stessa", &["1.jpg", "2.jpg", "3.jpg"]);
+        let source = folder.to_string_lossy().into_owned();
+        let monitors = desk();
+        let mut set = WallSet {
+            same: true,
+            sources: [(ALL.to_owned(), source.clone())].into(),
+            minutes: 10,
+            ..Default::default()
+        };
+        assert!(rotates(&set, &monitors));
+        let pick = |set: &WallSet, before: &_, step| {
+            choose(set, &monitors, before, step, &BTreeSet::new(), || 0)
+        };
+        let first = pick(&set, &BTreeMap::new(), Step::Keep);
+        assert_eq!(names(&first), ["1.jpg", "1.jpg", "1.jpg"]);
+        assert!(monitors.iter().all(|m| first.contains_key(&m.id)));
+        assert_eq!(pick(&set, &first, Step::Keep), first);
+        let second = pick(&set, &first, Step::Next);
+        assert_eq!(names(&second), ["2.jpg", "2.jpg", "2.jpg"]);
+        // A photo chosen by hand is for all of them.
+        let mut by_hand = second.clone();
+        by_hand.insert(ALL.into(), folder.join("3.jpg"));
+        let third = pick(&set, &by_hand, Step::Keep);
+        assert_eq!(names(&third), ["3.jpg", "3.jpg", "3.jpg"]);
+
+        // One per screen: whoever wants the same photo on all by hand keeps it.
+        set.same = false;
+        set.sources = monitors
+            .iter()
+            .map(|m| (m.id.clone(), source.clone()))
+            .collect();
+        assert_eq!(pick(&set, &third, Step::Keep), third);
+        let apart = pick(&set, &BTreeMap::new(), Step::Keep);
+        assert_eq!(apart.values().collect::<BTreeSet<_>>().len(), 3);
         std::fs::remove_dir_all(folder).unwrap();
     }
 

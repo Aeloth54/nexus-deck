@@ -165,19 +165,6 @@ impl Extras {
         wallpaper::gallery(folder.as_ref(), &mut known, &self.cards)
     }
 
-    /// A thumbnail for every picture or folder (its first picture). It blocks.
-    pub fn covers_of(&self, sources: &[PathBuf]) -> Vec<Option<String>> {
-        let first = |s: &PathBuf| match s.is_dir() {
-            true => images_in(s).into_iter().next().unwrap_or_default(),
-            false => s.clone(),
-        };
-        let files: Vec<PathBuf> = sources.iter().map(first).collect();
-        let mut known = self.gallery.lock().unwrap_or_else(PoisonError::into_inner);
-        wallpaper::prepare(&files, &mut known, &self.cards);
-        let id = |f| known.get(f).map(|(_, id)| id.clone());
-        files.iter().map(id).collect()
-    }
-
     pub fn wallpaper(&self, folder: &str, name: &str) {
         let _ = self.slow.send(Slow::Wallpaper(folder.into(), name.into()));
     }

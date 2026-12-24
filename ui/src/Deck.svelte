@@ -8,6 +8,7 @@
   import Camera from './Camera.svelte'
   import Home from './Home.svelte'
   import Picker from './Picker.svelte'
+  import Wallpapers from './Wallpapers.svelte'
   import Tiles from './Tiles.svelte'
 
   connect()
@@ -174,7 +175,9 @@
       <button onclick={() => (pc.cameraFor = null)}><i class="fa-solid fa-chevron-left"></i> {tr('Back')}</button>
     </div>
   {/if}
-  {#if pc.picker}
+  {#if pc.picker?.from === 'groups'}
+    <Wallpapers onclose={() => (pc.picker = null)} />
+  {:else if pc.picker}
     <Picker source={pc.picker} onclose={() => (pc.picker = null)} />
   {:else if page && folder?.folder}
     <div class="folder" role="dialog" aria-label={folder.name}>

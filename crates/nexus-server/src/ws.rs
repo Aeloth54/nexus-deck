@@ -71,6 +71,19 @@ enum FromDeck {
         #[serde(default)]
         queue: bool,
     },
+    /// The wallpaper groups and the photos of one of them: the one in use, if it isn't said.
+    Groups {
+        #[serde(default)]
+        set: Option<String>,
+        #[serde(default)]
+        screen: Option<usize>,
+    },
+    /// Shows one of those photos.
+    Photo {
+        set: String,
+        screen: usize,
+        id: String,
+    },
     /// The open control panel; without an item it's closed.
     Panel {
         #[serde(default)]
@@ -132,8 +145,6 @@ enum Source {
 enum Listed {
     Cards(Vec<Card>),
     Walls(String, Vec<String>),
-    /// Ids of the wallpaper groups.
-    Sets(Vec<String>),
 }
 
 #[derive(Debug, Clone, Copy, Deserialize)]
@@ -293,6 +304,7 @@ enum ToDeck<'a> {
         source: &'a Source,
         items: Vec<ListItem>,
     },
+    Groups(crate::groups::Groups),
     OpenSpotify,
     /// Turn the screen on or off: only to the app.
     Screen {
@@ -547,6 +559,7 @@ async fn pair(
 enum Outcome {
     Tap(Tap, Result<Pressed, ActionError>),
     List(Source, Result<(Vec<ListItem>, Listed), String>),
+    Groups(Result<crate::groups::Groups, String>),
     /// A command with nothing else to say if it goes well.
     Failed(String),
 }
@@ -640,6 +653,14 @@ impl Session<'_> {
                     let (tap, result) = match outcome {
                         Outcome::Tap(tap, result) => (tap, result),
                         Outcome::Failed(text) => {
+                            send(socket, &ToDeck::Error { text }).await?;
+                            continue;
+                        }
+                        Outcome::Groups(Ok(groups)) => {
+                            send(socket, &ToDeck::Groups(groups)).await?;
+                            continue;
+                        }
+                        Outcome::Groups(Err(text)) => {
                             send(socket, &ToDeck::Error { text }).await?;
                             continue;
                         }
@@ -811,7 +832,6 @@ impl Session<'_> {
         tokio::spawn(async move {
             let found = match (&source, folder) {
                 (Source::Spotify { tab }, _) => app.cards(*tab).await,
-                _ if app.desk.wallpaper_set() => app.sets().await,
                 (_, folder) => {
                     let (extras, folder) = (app.desk.extras.clone(), folder.unwrap_or_default());
                     tokio::task::spawn_blocking(move || {
@@ -842,13 +862,6 @@ impl Session<'_> {
 
     fn pick(&self, n: usize, queue: bool) {
         match &self.listed {
-            Some(Listed::Sets(ids)) => {
-                if let Some(id) = ids.get(n)
-                    && let Err(e) = self.app.desk.use_wallpapers(id)
-                {
-                    let _ = self.done.send(Outcome::Failed(e.to_string()));
-                }
-            }
             Some(Listed::Walls(folder, names)) => {
                 if let Some(name) = names.get(n) {
                     self.app.desk.extras.wallpaper(folder, name);
@@ -1020,6 +1033,20 @@ impl Session<'_> {
             }
             FromDeck::List(source) => self.list(source)?,
             FromDeck::Pick { n, queue } => self.pick(n, queue),
+            FromDeck::Groups { set, screen } => {
+                let (app, done) = (self.app.clone(), self.done.clone());
+                tokio::task::spawn_blocking(move || {
+                    let _ = done.send(Outcome::Groups(crate::groups::look(&app.desk, set, screen)));
+                });
+            }
+            FromDeck::Photo { set, screen, id } => {
+                let (app, done) = (self.app.clone(), self.done.clone());
+                tokio::task::spawn_blocking(move || {
+                    if let Err(e) = crate::groups::show(&app.desk, &set, screen, &id) {
+                        let _ = done.send(Outcome::Failed(e));
+                    }
+                });
+            }
             FromDeck::Media { c } => desk.extras.media(match c {
                 Player::Toggle => MediaCommand::Toggle,
                 Player::Next => MediaCommand::Next,
@@ -1261,28 +1288,7 @@ async fn send_audio(
 }
 
 impl App {
-    /// Spotify's cards with the covers already prepared for the phone. The wallpaper groups, with a
-    /// thumbnail each.
-    async fn sets(&self) -> Result<(Vec<ListItem>, Listed), String> {
-        let screens = self.desk.settings().borrow().screens.clone();
-        let first = |s: &nexus_config::WallSet| s.sources.values().next().cloned();
-        let sources: Vec<_> = screens
-            .sets
-            .iter()
-            .map(|s| first(s).unwrap_or_default().into())
-            .collect();
-        let extras = self.desk.extras.clone();
-        let covers = tokio::task::spawn_blocking(move || extras.covers_of(&sources));
-        let covers = covers.await.map_err(|e| e.to_string())?;
-        let items = screens.sets.iter().zip(covers).map(|(s, image)| ListItem {
-            name: s.name.clone(),
-            detail: String::new(),
-            image,
-        });
-        let ids = screens.sets.iter().map(|s| s.id.clone()).collect();
-        Ok((items.collect(), Listed::Sets(ids)))
-    }
-
+    /// Spotify's cards with the covers already prepared for the phone.
     async fn cards(&self, tab: Kind) -> Result<(Vec<ListItem>, Listed), String> {
         let links = &self.desk.links;
         let cards = links.spotify_cards(tab).await.map_err(|e| e.to_string())?;
