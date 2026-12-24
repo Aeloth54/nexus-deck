@@ -1,0 +1,31 @@
+:root {
+  --bg: #0a0c10;
+  --s1: #13161c;
+  --s2: #1b1f27;
+  --s3: #262b35;
+  --tx: #e9ecf1;
+  --dim: #929bab;
+  --blue: #6fb4f8;
+  --blue-d: #1a3350;
+  --gold: #dcb86f;
+  --bad: #ec7f78;
+  --r: 10px;
+  --bar: 40px;
+  --gap: 7px;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; overflow: hidden; background: var(--bg); overscroll-behavior: none; }
+body {
+  color: var(--tx);
+  font: 14px Geist, 'Segoe UI Variable Text', Roboto, 'Segoe UI', system-ui, sans-serif;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
+.toast {
+  position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 8px); padding: 10px 16px; border-radius: 8px;
+  background: var(--s3); opacity: 0; pointer-events: none; transition: opacity 0.15s, transform 0.15s;
+}
+.toast.show { opacity: 1; transform: translate(-50%, 0); }

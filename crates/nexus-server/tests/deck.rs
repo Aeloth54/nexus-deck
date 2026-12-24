@@ -1,0 +1,1166 @@
+//! A fake deck talks to the real server. The audio is fake: the PC's volume doesn't change.
+#![allow(clippy::unwrap_used)]
+
+use futures_util::{SinkExt, StreamExt};
+use nexus_apps::{Apps, Playing, State};
+use nexus_audio::Audio;
+use nexus_config::Place;
+use nexus_core::{Desk, Parts};
+use nexus_extras::{Battery, Extras, Live, Media, Stats};
+use nexus_links::{Entity, Links, State as Outside, Weather};
+use nexus_screens::{Area, Monitor, Screens, Shown, State as ScreenState};
+use nexus_server::{App, Host};
+use serde_json::{Value, json};
+use std::{path::PathBuf, sync::Arc, time::Duration};
+use tokio::{net::TcpListener, time::timeout};
+use tokio_tungstenite::{
+    connect_async,
+    tungstenite::{Message, client::IntoClientRequest},
+};
+
+type Deck =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+fn live() -> Live {
+    let mouse = Battery {
+        id: "M1".into(),
+        name: "Razer lungo".into(),
+        kind: "mouse",
+        level: 54,
+        charging: false,
+    };
+    Live {
+        stats: Some(Stats {
+            cpu: Some(7),
+            ..Default::default()
+        }),
+        media: Some(Media {
+            title: "Vignette".into(),
+            playing: true,
+            ..Default::default()
+        }),
+        batteries: vec![mouse],
+        radios: nexus_extras::Radios {
+            wifi: Some(true),
+            bluetooth: Some(false),
+        },
+        sensors: [(
+            "cpu_temp".to_owned(),
+            (51, nexus_extras::sensors::Kind::Temperature),
+        )]
+        .into(),
+        ..Default::default()
+    }
+}
+
+/// Three screens like the real ones, with a picture each.
+fn desktop() -> ScreenState {
+    let sizes = [
+        ("a", -527.0, 38.0, 527.0, 296.0),
+        ("b", 0.0, 0.0, 798.0, 334.0),
+        ("c", 798.0, 38.0, 527.0, 296.0),
+    ];
+    let monitor = |(id, x, y, w, h): (&str, f64, f64, f64, f64)| Monitor {
+        id: id.into(),
+        name: id.into(),
+        primary: id == "b",
+        area: Area::default(),
+        place: Place { x, y, w, h },
+        guessed: Place { x, y, w, h },
+        ..Default::default()
+    };
+    let shown = |(n, id): (usize, &str)| {
+        let mut jpeg = std::io::Cursor::new(Vec::new());
+        let color = image::Rgb([60 + 80 * n as u8, 90, 200 - 80 * n as u8]);
+        image::RgbImage::from_pixel(16, 9, color)
+            .write_to(&mut jpeg, image::ImageFormat::Jpeg)
+            .unwrap();
+        let shown = Shown {
+            name: "x.jpg".into(),
+            file: "x.jpg".into(),
+            id: format!("sfondo-{id}"),
+            small: Arc::new(jpeg.into_inner()),
+        };
+        (id.to_owned(), shown)
+    };
+    ScreenState {
+        monitors: sizes.map(monitor).into(),
+        set: Some("Mare".into()),
+        shown: ["a", "b", "c"].into_iter().enumerate().map(shown).collect(),
+        ..Default::default()
+    }
+}
+
+#[tokio::test]
+async fn the_code_for_the_phone() {
+    let host = Host {
+        phone_address: Box::new(|| Some("http://192.168.1.2:8100/".into())),
+        ..Host::default()
+    };
+    let (address, _, _, _) = start_hosted("codice", host).await;
+    let get = async |path: &str| {
+        reqwest::get(format!("http://{address}/api/{path}"))
+            .await
+            .unwrap()
+    };
+    let now: Value = get("system").await.json().await.unwrap();
+    assert_eq!(now["phone"], "http://192.168.1.2:8100/");
+    assert_eq!(now["phones"], json!([]));
+    let code = get("phone/qr.svg").await;
+    assert_eq!(code.headers()["content-type"], "image/svg+xml");
+    let plain = qrcode::QrCode::new("http://192.168.1.2:8100/").unwrap();
+    let plain = plain.render::<qrcode::render::svg::Color>().build();
+    assert_eq!(code.text().await.unwrap(), plain);
+}
+
+async fn start(name: &str) -> (String, PathBuf) {
+    let (address, proof, _, _) = start_with_apps(name).await;
+    (address, proof)
+}
+
+async fn start_with_apps(name: &str) -> (String, PathBuf, Apps, Links) {
+    start_hosted(name, Host::default()).await
+}
+
+async fn start_hosted(name: &str, host: Host) -> (String, PathBuf, Apps, Links) {
+    start_with_audio(name, host, Audio::fake()).await
+}
+
+async fn start_with_audio(name: &str, host: Host, audio: Audio) -> (String, PathBuf, Apps, Links) {
+    let (address, proof, apps, links, _) = start_app(name, host, audio).await;
+    (address, proof, apps, links)
+}
+
+async fn start_app(
+    name: &str,
+    host: Host,
+    audio: Audio,
+) -> (String, PathBuf, Apps, Links, Arc<App>) {
+    let dir = std::env::temp_dir().join(format!("nexus-test-{}-{name}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let proof = dir.join("premuto.txt");
+    let config = json!({"schema_version": 3, "active_page": "Home",
+        "game_profiles": {"doom.exe": {"title": "Doom", "page": "Partita"}}, "hardware_faders_count": 5, "battery_aliases": {"M1": {"name": "Mouse"}}, "hardware_faders": {"0": "@master", "1": "@music"},
+        "audio_categories": {"master": {"name": "Master"}, "music": {"name": "Music", "targets": "spotify.exe"}},
+        "pages": {
+        "Home": {"rows": 2, "cols": 2, "buttons": [
+            null,
+            {"name": "Prova", "elementType": "button", "actionType": "cmd",
+             "actionValue": format!("echo ok>\"{}\"", proof.display()), "x": 0, "y": 0},
+            {"name": "Futuro", "elementType": "button", "actionType": "system", "actionValue": "night_light", "x": 1, "y": 0},
+            {"name": "Mic", "elementType": "button", "actionType": "system", "actionValue": "toggle_mic_mute", "x": 1, "y": 1},
+            {"name": "Uscita", "elementType": "audio_output"},
+            {"name": "Cartella", "elementType": "folder", "folder": {"rows": 1, "cols": 2, "buttons": [
+                {"name": "Mic", "elementType": "button", "actionType": "system", "actionValue": "toggle_mic_mute"},
+                {"name": "Sfondo", "elementType": "wallpaper", "widgetData": "C:\\segreta"}]}},
+            {"name": "Spegni", "elementType": "button", "actionType": "system", "actionValue": "shutdown",
+             "holdAction": {"type": "change_page", "value": "Segreta"}},
+            {"name": "Due", "elementType": "button", "actionType": "system", "actionValue": "toggle_mic_mute",
+             "altId": "a1", "altName": "Pagina", "altAction": {"type": "change_page", "value": "Partita"}},
+            {"name": "Sfondi", "elementType": "button", "actionType": "wallpapers", "actionValue": "mare"}
+        ]},
+        "Partita": {"rows": 1, "cols": 1, "isHidden": true, "buttons": []},
+        "Segreta": {"rows": 1, "cols": 1, "isHidden": true, "background": {"image": "/user-bg/a.jpg", "color": "url(x)"}, "buttons": [
+            {"name": "Luce", "elementType": "button", "actionType": "home_assistant", "actionValue": "light.sala"},
+            {"name": "Porta", "elementType": "button", "actionType": "home_assistant", "actionValue": "lock.porta"},
+            {"name": "Luce", "elementType": "category_volume", "widgetData": "ha:light.sala"},
+            {"name": "Reg", "elementType": "button", "actionType": "obs", "actionValue": "ToggleRecord"},
+            {"name": "Meteo", "elementType": "weather", "widgetData": "Roma"},
+            {"name": "Tutto", "elementType": "button", "actionType": "home_assistant", "actionValue": "", "service": "light.turn_off",
+             "data": {"area_id": "sala"}, "homeState": "none", "confirm": true},
+            {"name": "Cancello", "elementType": "button", "actionType": "home_assistant", "actionValue": "camera.c", "homeState": "hidden"},
+            {"name": "Esco", "elementType": "button", "actionType": "sequence", "steps": [
+                {"type": "home_assistant", "value": "light.sala"}, {"type": "home_assistant", "value": "cover.box"}]},
+            {"name": "Box", "elementType": "category_volume", "widgetData": "ha:cover.box"},
+            {"name": "Rete", "elementType": "button", "actionType": "system", "actionValue": "toggle_wifi"},
+            {"name": "Cuffie", "elementType": "button", "actionType": "system", "actionValue": "toggle_bluetooth"},
+            {"name": "Via", "elementType": "button", "actionType": "sequence", "steps": [{"type": "system", "value": "toggle_wifi"}]}]},
+        "Nascosta": {"rows": 1, "cols": 1, "isHidden": true, "buttons": [
+            {"name": "No", "elementType": "button", "actionType": "cmd", "actionValue": "exit"}]}
+    }});
+    let config_path = dir.join("config.json");
+    std::fs::write(&config_path, config.to_string()).unwrap();
+    let settings = dir.join("settings.json");
+    let _ = std::fs::remove_file(&settings);
+    let apps = Apps::fake(State::default());
+    let links = Links::fake(Outside::default());
+    let parts = Parts {
+        audio,
+        extras: Extras::fake(live()),
+        apps: apps.clone(),
+        links: links.clone(),
+        screens: Screens::fake(desktop()),
+    };
+    let app = App::new(
+        Desk::open(config_path, settings, parts, false).unwrap(),
+        Arc::new(nexus_server::Phones::open(None).unwrap()),
+        8100,
+        host,
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    let app = Arc::new(app);
+    tokio::spawn(nexus_server::serve(listener, app.clone()));
+    (address, proof, apps, links, app)
+}
+
+async fn say(deck: &mut Deck, message: Value) {
+    deck.send(Message::Text(message.to_string().into()))
+        .await
+        .unwrap();
+}
+
+/// Next message of the kind asked for; the others are skipped.
+async fn next(deck: &mut Deck, kind: &str) -> Value {
+    timeout(Duration::from_secs(5), async {
+        loop {
+            if let Message::Text(text) = deck.next().await.unwrap().unwrap() {
+                let value: Value = serde_json::from_str(&text).unwrap();
+                if value["t"] == kind {
+                    return value;
+                }
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("no \"{kind}\" message"))
+}
+
+#[tokio::test]
+async fn without_audio_the_deck_stays_connected() {
+    let (address, ..) = start_with_audio("muto", Host::default(), Audio::gone()).await;
+    let (mut deck, _) = connect_async(format!("ws://{address}/ws")).await.unwrap();
+    say(&mut deck, json!({"t": "hello"})).await;
+    next(&mut deck, "layout").await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    say(&mut deck, json!({"t": "press", "page": "Home", "i": 6})).await;
+    next(&mut deck, "confirm").await;
+}
+
+#[tokio::test]
+async fn wifi_off_asks_for_confirmation_bluetooth_on_does_not() {
+    let (address, _) = start("radio").await;
+    let (mut deck, _) = connect_async(format!("ws://{address}/ws")).await.unwrap();
+    say(&mut deck, json!({"t": "hello"})).await;
+    let layout = next(&mut deck, "layout").await;
+    let mut pages = layout["pages"].as_array().unwrap().iter();
+    let page = pages.find(|p| p["name"] == "Segreta").unwrap();
+    let shows = |i: usize| {
+        let mut items = page["items"].as_array().unwrap().iter();
+        items.find(|b| b["i"] == i).unwrap()["shows"].clone()
+    };
+    assert_eq!((shows(9), shows(10)), (json!("wifi"), json!("bluetooth")));
+    let radios = next(&mut deck, "radios").await;
+    assert_eq!(
+        (&radios["wifi"], &radios["bluetooth"]),
+        (&json!(true), &json!(false))
+    );
+    let tap = |i| json!({"t": "press", "page": "Segreta", "i": i});
+    for i in [9, 11] {
+        say(&mut deck, tap(i)).await;
+        assert_eq!(next(&mut deck, "confirm").await["i"], i);
+    }
+    // Here the test doesn't touch the real Bluetooth: it gets to the action and stops.
+    say(&mut deck, tap(10)).await;
+    let end = next(&mut deck, "error").await;
+    assert!(end["text"].as_str().unwrap().contains("prova"));
+}
+
+#[tokio::test]
+async fn offers_the_app_to_the_phone() {
+    let (address, _) = start("app").await;
+    let url = format!("http://{address}/app/nexus.apk");
+    let reply = reqwest::get(url).await.unwrap();
+    assert!(reply.status().is_success());
+    assert!(reply.bytes().await.unwrap().starts_with(b"PK"));
+    assert!(nexus_server::phone_app_version() > 0);
+}
+
+#[tokio::test]
+async fn the_app_commands_the_screen() {
+    let (address, _) = start("schermo").await;
+    let screen = async |on: bool| {
+        let client = reqwest::Client::new();
+        let url = format!("http://{address}/api/phone/screen");
+        client
+            .post(url)
+            .json(&json!({"on": on}))
+            .send()
+            .await
+            .unwrap()
+            .status()
+    };
+    let (mut browser, _) = connect_async(format!("ws://{address}/ws")).await.unwrap();
+    say(&mut browser, json!({"t": "hello"})).await;
+    next(&mut browser, "layout").await;
+    assert!(!screen(false).await.is_success(), "a browser can't do it");
+
+    let (mut app, _) = connect_async(format!("ws://{address}/ws")).await.unwrap();
+    say(&mut app, json!({"t": "hello", "app": true})).await;
+    next(&mut app, "layout").await;
+    for on in [false, true] {
+        assert!(screen(on).await.is_success());
+        assert_eq!(next(&mut app, "screen").await["on"], on);
+    }
+    app.close(None).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!screen(true).await.is_success(), "the app has left");
+}
+
+/// A phone: here nothing trusts the fact of being on the same PC.
+#[tokio::test]
+async fn a_phone_gets_in_with_its_key_and_can_be_forgotten() {
+    let host = Host {
+        trust_local: false,
+        ..Host::default()
+    };
+    let (address, _, _, _, app) = start_app("phone", host, Audio::fake()).await;
+    let folder = app.desk.folder("icons");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("mia.png"), "x").unwrap();
+    let open = async || {
+        let url = format!("ws://{address}/ws");
+        connect_async(url).await.unwrap().0
+    };
+    let hello = |id: &str| json!({"t": "hello", "device": id, "name": "Cucina"});
+    let id = "a".repeat(32);
+
+    // Without a valid name, or claiming to be the Studio, there is no way in.
+    let studio = json!({"t": "hello", "device": id, "studio": true});
+    for bad in [json!({"t": "hello"}), hello("../x"), studio] {
+        let mut phone = open().await;
+        say(&mut phone, bad).await;
+        next(&mut phone, "denied").await;
+    }
+
+    let mut phone = open().await;
+    say(&mut phone, hello(&id)).await;
+    // A page left open from another version must find out before being asked anything.
+    assert_eq!(
+        next(&mut phone, "build").await["build"]
+            .as_str()
+            .unwrap()
+            .len(),
+        26
+    );
+    let code = next(&mut phone, "waiting").await["code"].clone();
+    let asked = app.pairing.subscribe().borrow()[0].clone();
+    assert_eq!(code, asked.code);
+    app.pairing.answer(asked.id, true);
+    let key = next(&mut phone, "key").await["key"].clone();
+    let key = key.as_str().unwrap();
+    assert_eq!(app.known.list()[0].name, "Cucina");
+
+    // A wrong signature leads back to the approval.
+    let mut fake = open().await;
+    say(&mut fake, hello(&id)).await;
+    next(&mut fake, "prove").await;
+    say(&mut fake, json!({"t": "proof", "mac": key})).await;
+    next(&mut fake, "waiting").await;
+    drop(fake);
+
+    let mut phone = open().await;
+    say(&mut phone, hello(&id)).await;
+    let nonce = next(&mut phone, "prove").await["nonce"].clone();
+    let text = format!("enter:{}", nonce.as_str().unwrap());
+    let mac = app.known.sign(&id, &text).unwrap();
+    say(&mut phone, json!({"t": "proof", "mac": mac})).await;
+    let layout = next(&mut phone, "layout").await;
+
+    // Personal pictures want the secret part that came with the pages.
+    let icon = async |pass: &str| {
+        let url = format!("http://{address}/user-icons/mia.png{pass}");
+        reqwest::get(url).await.unwrap().status()
+    };
+    let pass = format!("?s={}", layout["files"].as_str().unwrap());
+    assert_eq!(
+        (icon("").await, icon("?s=x").await),
+        (
+            reqwest::StatusCode::NOT_FOUND,
+            reqwest::StatusCode::NOT_FOUND
+        )
+    );
+    assert_eq!(icon(&pass).await, 200);
+
+    let http = reqwest::Client::new();
+    let url = format!("http://{address}/api/phone/forget");
+    let left = http
+        .post(url)
+        .json(&json!({"id": id}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(left.json::<Value>().await.unwrap()["phones"], json!([]));
+    timeout(Duration::from_secs(5), async {
+        while let Some(Ok(message)) = phone.next().await {
+            if message.is_close() {
+                break;
+            }
+        }
+    })
+    .await
+    .expect("forgotten, it must leave at once");
+    let mut phone = open().await;
+    say(&mut phone, hello(&id)).await;
+    next(&mut phone, "waiting").await;
+}
+
+#[tokio::test]
+async fn the_pc_counts_the_second_tap() {
+    let (address, _, _, links) = start_with_apps("cancello").await;
+    let (mut deck, _) = connect_async(format!("ws://{address}/ws")).await.unwrap();
+    say(&mut deck, json!({"t": "hello"})).await;
+    next(&mut deck, "layout").await;
+    let garage = json!({"device_class": "garage", "current_position": 0, "supported_features": 15});
+    let garage = Entity::read("cover.box", "closed", garage.as_object().unwrap());
+    links.pretend(Outside {
+        entities: [("cover.box".to_owned(), garage)].into(),
+        ..Outside::default()
+    });
+    next(&mut deck, "home").await;
+    let press = |value: &str| json!({"t": "control", "entity": "cover.box", "key": "move", "value": value, "sure": true});
+    let quiet = async |deck: &mut Deck| {
+        let wait = Duration::from_millis(500);
+        timeout(wait, next(deck, "error")).await.is_err()
+    };
+    // Calling itself already sure isn't enough, nor is a different command or an accidental double
+    // tap.
+    for value in ["open", "close", "close"] {
+        say(&mut deck, press(value)).await;
+    }
+    assert!(quiet(&mut deck).await, "it must not move");
+    say(&mut deck, press("close")).await;
+    // In tests there is no home: the error tells that the command left.
+    next(&mut deck, "error").await;
+    assert!(quiet(&mut deck).await);
+}
+
+#[tokio::test]
+async fn from_the_tap_to_the_action_on_the_pc() {
+    let (address, proof) = start("tocco").await;
+    let (mut deck, _) = connect_async(format!("ws://{address}/ws")).await.unwrap();
+    say(&mut deck, json!({"t": "hello"})).await;
+
+    let layout = next(&mut deck, "layout").await;
+    let pages = layout["pages"].as_array().unwrap();
+    let names: Vec<_> = pages.iter().map(|p| (&p["name"], &p["hidden"])).collect();
+    assert_eq!(
+        names,
+        [
+            (&json!("Home"), &json!(false)),
+            (&json!("Partita"), &json!(true)),
+            (&json!("Segreta"), &json!(true))
+        ],
+        "only hidden pages that something can open are sent"
+    );
+    assert_eq!(layout["build"].as_str().unwrap().len(), 26);
+    assert_eq!(layout["pages"][0]["items"][0]["i"], 1);
+    assert!(
+        !layout.to_string().contains("echo"),
+        "commands stay on the PC"
+    );
+
+    say(&mut deck, json!({"t": "press", "page": "Home", "i": 1})).await;
+    let done = timeout(Duration::from_secs(10), async {
+        while !proof.exists() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    });
+    done.await.expect("the command must leave");
+
+    for (page, i) in [("Home", 2), ("Home", 0), ("Home", 99), ("Nascosta", 0)] {
+        say(&mut deck, json!({"t": "press", "page": page, "i": i})).await;
+        next(&mut deck, "error").await;
+    }
+}
+
+#[tokio::test]
+async fn the_studio_tests_a_button() {
+    let (address, proof) = start("prova").await;
+    let _ = std::fs::remove_file(&proof);
+    let http = reqwest::Client::new();
+    let touch = async |body: Value| {
+        let url = format!("http://{address}/api/button/test");
+        let answer = http.post(url).json(&body).send().await.unwrap();
+        (
+            answer.status().as_u16(),
+            answer.json::<Value>().await.unwrap(),
+        )
+    };
+    let tap = |i: usize, touch: &str| json!({"page": "Home", "i": i, "touch": touch});
+    assert_eq!(touch(tap(1, "tap")).await, (200, json!({"now": "done"})));
+    let done = timeout(Duration::from_secs(10), async {
+        while !proof.exists() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    });
+    done.await.expect("the command must leave");
+    assert_eq!(touch(tap(6, "tap")).await.1["now"], "confirm");
+    assert_eq!(touch(tap(6, "hold")).await.1["page"], "Segreta");
+    // The second action can be tested on its own, as many times as needed.
+    for _ in 0..2 {
+        assert_eq!(touch(tap(7, "second")).await.1["page"], "Partita");
+    }
+    assert_eq!(touch(tap(2, "second")).await.0, 400);
+    assert_eq!(touch(tap(0, "tap")).await.0, 400);
+    let inside = json!({"page": "Home", "i": 5, "sub": 0, "touch": "tap"});
+    assert_eq!(touch(inside).await.1["now"], "done");
+
+    // The Studio sends the pages as JavaScript orders them, and the real order separately.
+    let url = format!("http://{address}/api/config");
+    let mut now: Value = http.get(&url).send().await.unwrap().json().await.unwrap();
+    let page = json!({"rows": 1, "cols": 1, "buttons": []});
+    let first = now["config"]["page_order"][0].as_str().unwrap().to_owned();
+    now["config"]["pages"]["2"] = page.clone();
+    now["config"]["pages"]["10"] = page;
+    let order = now["config"]["page_order"].as_array_mut().unwrap();
+    order.insert(1, "10".into());
+    order.insert(2, "2".into());
+    let saved = http.put(&url).json(&now).send().await.unwrap();
+    let saved: Value = saved.json().await.unwrap();
+    let names: Vec<_> = (0..3).map(|i| saved["views"][i]["name"].clone()).collect();
+    assert_eq!(names, [first.as_str(), "10", "2"]);
+
+    // What types waits for the right window to be in front.
+    let url = format!("http://{address}/api/config");
+    let mut now: Value = http.get(&url).send().await.unwrap().json().await.unwrap();
+    let button = &mut now["config"]["pages"]["Home"]["buttons"][1];
+    button["actionType"] = "type_text".into();
+    button["actionValue"] = "ciao".into();
+    button["confirm"] = true.into();
+    http.put(&url).json(&now).send().await.unwrap();
+    assert_eq!(touch(tap(1, "tap")).await.1["now"], "confirm");
+    let sure = json!({"page": "Home", "i": 1, "touch": "tap", "sure": true});
+    assert_eq!(touch(sure).await.1["now"], "types");
+}
+
+/// Next state of a channel that satisfies the request.
+async fn channel(deck: &mut Deck, id: &str, ok: impl Fn(&Value) -> bool) {
+    loop {
+        let vol = next(deck, "vol").await;
+        if vol["id"] == id && ok(&vol) {
+            return;
+        }
+    }
+}
+
+#[tokio::test]
+async fn volumes_reach_every_deck() {
+    let (address, _) = start("volume").await;
+    let (mut a, _) = connect_async(format!("ws://{address}/ws")).await.unwrap();
+    let (mut b, _) = connect_async(format!("ws://{address}/ws")).await.unwrap();
+    for deck in [&mut a, &mut b] {
+        say(deck, json!({"t": "hello"})).await;
+        assert_eq!(
+            next(deck, "layout").await["pages"][0]["items"][2]["mutes"],
+            "mic"
+        );
+        channel(deck, "music", |c| c["v"] == 40 && c["m"] == false).await;
+    }
+    say(&mut a, json!({"t": "vol", "id": "music", "v": 70})).await;
+    channel(&mut b, "music", |c| c["v"] == 70).await;
+    say(&mut b, json!({"t": "press", "page": "Home", "i": 3})).await;
+    channel(&mut a, "mic", |c| c["m"] == true).await;
+    say(&mut b, json!({"t": "press", "page": "Home", "i": 4})).await;
+    while next(&mut a, "audio").await["output"] != "Speakers" {}
+
+    // Faders can't be changed from a phone.
+    say(&mut a, json!({"t": "assign", "fader": 0, "target": "mic"})).await;
+    assert_eq!(
+        next(&mut a, "error").await["text"],
+        "Can only be changed from the PC"
+    );
+}
+
+#[tokio::test]
+async fn only_the_studio_sees_the_single_apps() {
+    let (address, _) = start("volume-app").await;
+    let app = "app:spotify.exe";
+    let url = format!("ws://{address}/ws");
+    let (mut phone, _) = connect_async(&url).await.unwrap();
+    let (mut studio, _) = connect_async(&url).await.unwrap();
+    say(&mut phone, json!({"t": "hello"})).await;
+    say(&mut studio, json!({"t": "hello", "studio": true})).await;
+    say(&mut studio, json!({"t": "vol", "id": app, "v": 15})).await;
+    channel(&mut studio, app, |c| c["v"] == 15).await;
+    say(&mut studio, json!({"t": "vol", "id": "music", "v": 66})).await;
+    loop {
+        let vol = next(&mut phone, "vol").await;
+        assert!(!vol["id"].as_str().unwrap().starts_with("app:"));
+        if vol["id"] == "music" && vol["v"] == 66 {
+            break;
+        }
+    }
+}
+
+#[tokio::test]
+async fn folders_and_live_widgets() {
+    let (address, _) = start("widget").await;
+    let (mut deck, _) = connect_async(format!("ws://{address}/ws")).await.unwrap();
+    say(&mut deck, json!({"t": "hello"})).await;
+    let layout = next(&mut deck, "layout").await;
+    let folder = &layout["pages"][0]["items"][4]["folder"];
+    assert_eq!(folder["items"][1]["target"], "0");
+    assert!(
+        !layout.to_string().contains("segreta"),
+        "paths stay on the PC"
+    );
+
+    assert_eq!(next(&mut deck, "stats").await["cpu"], 7);
+    let sensors = next(&mut deck, "sensors").await;
+    assert_eq!(sensors["list"]["cpu_temp"], json!([51, "Temperature"]));
+    assert_eq!(next(&mut deck, "media").await["media"]["title"], "Vignette");
+    assert_eq!(
+        next(&mut deck, "batteries").await["list"][0]["name"],
+        "Mouse"
+    );
+    let mixer = next(&mut deck, "mixer").await;
+    assert_eq!(mixer["faders"].as_array().unwrap().len(), 6);
+    assert_eq!(
+        (&mixer["faders"][1]["name"], &mixer["faders"][2]),
+        (&json!("Music"), &Value::Null)
+    );
+
+    say(
+        &mut deck,
+        json!({"t": "press", "page": "Home", "i": 5, "sub": 0}),
+    )
+    .await;
+    channel(&mut deck, "mic", |c| c["m"] == true).await;
+    say(
+        &mut deck,
+        json!({"t": "press", "page": "Home", "i": 5, "sub": 9}),
+    )
+    .await;
+    next(&mut deck, "error").await;
+}
+
+#[tokio::test]
+async fn faders_are_reassigned_from_the_pc() {
+    let (address, _) = start("fader").await;
+    let (mut pc, _) = connect_async(format!("ws://{address}/ws")).await.unwrap();
+    say(&mut pc, json!({"t": "hello", "studio": true})).await;
+    let first = next(&mut pc, "faders").await;
+    assert_eq!(first["link"], "off");
+    assert_eq!(first["faders"].as_array().unwrap().len(), 6);
+    assert_eq!(first["faders"][1]["target"], "music");
+
+    assert_eq!(first["faders"][5]["target"], "mic");
+    say(&mut pc, json!({"t": "count", "n": 7})).await;
+    assert_eq!(next(&mut pc, "faders").await["faders"][6]["target"], "");
+    say(
+        &mut pc,
+        json!({"t": "assign", "fader": 5, "target": "music"}),
+    )
+    .await;
+    assert_eq!(
+        next(&mut pc, "faders").await["faders"][5]["target"],
+        "music"
+    );
+}
+
+#[tokio::test]
+async fn another_site_does_not_get_in() {
+    let (address, _) = start("sito").await;
+    let mut request = format!("ws://{address}/ws").into_client_request().unwrap();
+    request
+        .headers_mut()
+        .insert("origin", "https://sito.example".parse().unwrap());
+    assert!(connect_async(request).await.is_err());
+}
+
+#[tokio::test]
+async fn shutdown_wants_two_separate_taps() {
+    let (address, _) = start("conferma").await;
+    let (mut deck, _) = connect_async(format!("ws://{address}/ws")).await.unwrap();
+    say(&mut deck, json!({"t": "hello"})).await;
+    let shutdown = json!({"t": "press", "page": "Home", "i": 6});
+    say(&mut deck, shutdown.clone()).await;
+    let asked = next(&mut deck, "confirm").await;
+    assert_eq!((&asked["page"], &asked["i"]), (&json!("Home"), &json!(6)));
+    // A double tap too quick doesn't count: if it did the error would arrive.
+    say(&mut deck, shutdown.clone()).await;
+    let early = timeout(Duration::from_millis(300), next(&mut deck, "error")).await;
+    assert!(early.is_err());
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    // With fake apps the action stops here, but it gets here.
+    say(&mut deck, shutdown).await;
+    assert_eq!(next(&mut deck, "error").await["text"], "Failed: prova");
+
+    say(
+        &mut deck,
+        json!({"t": "press", "page": "Home", "i": 6, "hold": true}),
+    )
+    .await;
+    assert_eq!(next(&mut deck, "go").await["page"], "Segreta");
+}
+
+#[tokio::test]
+async fn a_two_action_button_alternates_them() {
+    let (address, _) = start("due").await;
+    let (mut deck, _) = connect_async(format!("ws://{address}/ws")).await.unwrap();
+    say(&mut deck, json!({"t": "hello"})).await;
+    let layout = next(&mut deck, "layout").await;
+    let item = &layout["pages"][0]["items"][6];
+    assert_eq!((&item["alt"], &item["mutes"]), (&json!("a1"), &Value::Null));
+    assert_eq!(next(&mut deck, "now").await["alts"], json!([]));
+    let press = json!({"t": "press", "page": "Home", "i": 7});
+    say(&mut deck, press.clone()).await;
+    assert_eq!(next(&mut deck, "now").await["alts"], json!(["a1"]));
+    say(&mut deck, press).await;
+    assert_eq!(next(&mut deck, "go").await["page"], "Partita");
+    assert_eq!(next(&mut deck, "now").await["alts"], json!([]));
+}
+
+#[tokio::test]
+async fn a_game_opens_its_page() {
+    let (address, _, apps, _) = start_with_apps("gioco").await;
+    let (mut deck, _) = connect_async(format!("ws://{address}/ws")).await.unwrap();
+    say(&mut deck, json!({"t": "hello"})).await;
+    let quiet = next(&mut deck, "now").await;
+    assert_eq!(
+        (&quiet["page"], &quiet["game"]),
+        (&Value::Null, &Value::Null)
+    );
+
+    let game = Playing {
+        exe: "doom.exe".into(),
+        title: "Doom".into(),
+        cover: None,
+        folder: None,
+        started: nexus_core::now_ms() - 60_000,
+        fresh: false,
+    };
+    apps.pretend(State {
+        games: vec![game],
+        ..Default::default()
+    });
+    let now = next(&mut deck, "now").await;
+    assert_eq!(
+        (&now["page"], &now["game"]["title"]),
+        (&json!("Partita"), &json!("Doom"))
+    );
+    assert!(now["game"]["elapsed"].as_i64().unwrap() >= 60_000);
+
+    apps.pretend(State::default());
+    assert_eq!(next(&mut deck, "now").await["page"], Value::Null);
+}
+
+#[tokio::test]
+async fn lights_obs_and_weather_reach_the_deck() {
+    let (address, _, _, links) = start_with_apps("casa").await;
+    let (mut deck, _) = connect_async(format!("ws://{address}/ws")).await.unwrap();
+    say(&mut deck, json!({"t": "hello"})).await;
+    let layout = next(&mut deck, "layout").await;
+    let page = layout["pages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["name"] == "Segreta")
+        .unwrap();
+    assert_eq!(
+        page["background"],
+        json!({"color": null, "image": "/user-bg/a.jpg", "dim": 40})
+    );
+    assert_eq!(page["items"][0]["entity"], "light.sala");
+    assert_eq!(next(&mut deck, "home").await["list"], json!([]));
+
+    let attributes = json!({"friendly_name": "Sala", "supported_color_modes": ["brightness"], "brightness": 128});
+    let camera = Entity::read("camera.c", "idle", &Default::default());
+    let light = Entity::read("light.sala", "on", attributes.as_object().unwrap());
+    let garage = json!({"friendly_name": "Box", "device_class": "garage", "current_position": 0, "supported_features": 15});
+    let garage = Entity::read("cover.box", "closed", garage.as_object().unwrap());
+    let mut state = Outside {
+        entities: [
+            ("cover.box".to_owned(), garage),
+            ("light.sala".to_owned(), light),
+            ("camera.c".to_owned(), camera),
+        ]
+        .into(),
+        weather: [(
+            "Roma".to_owned(),
+            Weather {
+                temperature: 12,
+                ..Default::default()
+            },
+        )]
+        .into(),
+        ..Default::default()
+    };
+    state.obs_state.recording = true;
+    links.pretend(state);
+    let home = next(&mut deck, "home").await;
+    // The camera's address has a secret part; without it nothing can be seen.
+    let live = home["list"][0]["live"].as_str().unwrap().to_owned();
+    assert!(live.len() > 32 && live.ends_with("/camera.c"));
+    let status = async |path: String| {
+        let answer = reqwest::get(format!("http://{address}/camera/{path}/photo")).await;
+        answer.unwrap().status().as_u16()
+    };
+    assert_eq!(status(live.clone()).await, 502, "home not connected");
+    assert_eq!(status("sbagliato/camera.c".into()).await, 404);
+    assert_eq!(status(live.replace("camera.c", "camera.altra")).await, 404);
+    assert_eq!(
+        (&page["items"][6]["camera"], &page["items"][6]["silent"]),
+        (&json!(true), &json!(true))
+    );
+    assert_eq!(
+        json!([home["list"][2]]),
+        json!([{"id": "light.sala", "text": "50%", "on": true, "ok": true, "panel": true}])
+    );
+    let garage = next(&mut deck, "vol").await;
+    assert_eq!(
+        (&garage["id"], &garage["ask"]),
+        (&json!("ha:cover.box"), &json!(true))
+    );
+    let slider = next(&mut deck, "vol").await;
+    assert_eq!(slider["ask"], Value::Null);
+    assert_eq!(
+        (&slider["id"], &slider["v"]),
+        (&json!("ha:light.sala"), &json!(50))
+    );
+    assert_eq!(next(&mut deck, "obs").await["on"], json!(["ToggleRecord"]));
+    assert_eq!(
+        next(&mut deck, "weather").await["list"]["Roma"]["temperature"],
+        12
+    );
+
+    // A lock wants two taps, and can't be driven as a slider.
+    say(&mut deck, json!({"t": "press", "page": "Segreta", "i": 1})).await;
+    assert_eq!(next(&mut deck, "confirm").await["i"], 1);
+    say(&mut deck, json!({"t": "mute", "id": "ha:lock.porta"})).await;
+    next(&mut deck, "error").await;
+
+    // The same if the gate is inside a macro or moves with a slider.
+    say(&mut deck, json!({"t": "press", "page": "Segreta", "i": 7})).await;
+    assert_eq!(next(&mut deck, "confirm").await["i"], 7);
+    say(
+        &mut deck,
+        json!({"t": "vol", "id": "ha:cover.box", "v": 40}),
+    )
+    .await;
+
+    // A card that asks for confirmation in Home Assistant asks here too.
+    say(&mut deck, json!({"t": "press", "page": "Segreta", "i": 5})).await;
+    assert_eq!(next(&mut deck, "confirm").await["i"], 5);
+
+    // The controls arrive when they are opened; a gesture they don't offer is refused.
+    say(&mut deck, json!({"t": "panel", "entity": "light.sala"})).await;
+    let panel = next(&mut deck, "panel").await;
+    assert_eq!(panel["name"], "Sala");
+    assert_eq!(panel["controls"][1]["key"], "brightness");
+    assert_eq!(panel["controls"][1]["value"], 50.0);
+    say(
+        &mut deck,
+        json!({"t": "control", "entity": "light.sala", "key": "color", "value": "unlock"}),
+    )
+    .await;
+    next(&mut deck, "error").await;
+
+    // Spotify isn't connected: the list is empty and the user knows why.
+    say(
+        &mut deck,
+        json!({"t": "list", "from": "spotify", "tab": "tracks"}),
+    )
+    .await;
+    let list = next(&mut deck, "list").await;
+    assert_eq!(
+        (&list["tab"], &list["items"]),
+        (&json!("tracks"), &json!([]))
+    );
+    assert!(
+        next(&mut deck, "error").await["text"]
+            .as_str()
+            .unwrap()
+            .contains("Spotify")
+    );
+}
+
+#[tokio::test]
+async fn the_studio_saves_and_the_decks_update() {
+    let (address, _) = start("studio").await;
+    let (mut deck, _) = connect_async(format!("ws://{address}/ws")).await.unwrap();
+    say(&mut deck, json!({"t": "hello"})).await;
+    next(&mut deck, "layout").await;
+    let http = reqwest::Client::new();
+    let url = format!("http://{address}/api/config");
+    let mut now: Value = http.get(&url).send().await.unwrap().json().await.unwrap();
+    assert_eq!(
+        now["views"].as_array().unwrap().len(),
+        4,
+        "all the pages to the Studio"
+    );
+    now["config"]["pages"]["Home"]["buttons"][1]["name"] = "Cambiato".into();
+    let saved = http.put(&url).json(&now).send().await.unwrap();
+    assert_eq!(saved.status(), 200);
+    let layout = next(&mut deck, "layout").await;
+    assert_eq!(layout["pages"][0]["items"][0]["name"], "Cambiato");
+    // The same hash doesn't hold twice.
+    assert_eq!(
+        http.put(&url).json(&now).send().await.unwrap().status(),
+        409
+    );
+    let copies: Value = http
+        .get(format!("http://{address}/api/backups"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(copies.as_array().unwrap().len(), 1);
+    assert_eq!(copies[0]["changes"], Value::Null, "it is the oldest");
+    let url_copies = format!("http://{address}/api/backups");
+    let kept = http.put(&url_copies).send().await.unwrap();
+    assert_eq!(kept.json::<Value>().await.unwrap()["new"], true);
+    let copies: Value = http
+        .get(&url_copies)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(copies[0]["changes"], json!(["Page Home changed"]));
+    let name = json!({"name": copies[0]["name"]});
+    for wanted in [200, 400] {
+        let gone = http.delete(&url_copies).json(&name).send().await.unwrap();
+        assert_eq!(gone.status(), wanted);
+    }
+
+    let other = http
+        .get(&url)
+        .header("origin", "https://sito.example")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(other.status(), 403);
+    let secret = json!({"spotify_refresh": "x"});
+    let links = format!("http://{address}/api/links");
+    assert_eq!(
+        http.put(&links)
+            .json(&secret)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        400
+    );
+    let status: Value = http.get(&links).send().await.unwrap().json().await.unwrap();
+    assert_eq!(
+        status["spotify"]["back"],
+        "http://127.0.0.1:8100/spotify/callback"
+    );
+    assert_eq!(status["phone"]["link"]["state"], "off");
+    let put = async |body: Value| http.put(&links).json(&body).send().await.unwrap().status();
+    let good = json!({"home_url": "casa:8123", "home_token": "segreto"});
+    assert_eq!(put(good).await, 200);
+    let moved = json!({"home_url": "altra:8123"});
+    assert_eq!(put(moved).await, 502, "the key does not follow the address");
+    let status = http.get(&links).send().await.unwrap().text().await.unwrap();
+    assert!(!status.contains("segreto"));
+    let status: Value = serde_json::from_str(&status).unwrap();
+    assert_eq!(status["home"]["url"], "http://casa:8123");
+    assert_eq!(status["home"]["token"], true);
+    let open = http
+        .post(format!("{links}/open"))
+        .json(&json!({"service": "obs"}));
+    assert_eq!(open.send().await.unwrap().status(), 400);
+}
+
+#[tokio::test]
+async fn a_button_switches_wallpaper_group() {
+    let (address, _) = start("screens").await;
+    let (mut deck, _) = connect_async(format!("ws://{address}/ws")).await.unwrap();
+    say(&mut deck, json!({"t": "hello"})).await;
+    next(&mut deck, "layout").await;
+    let http = reqwest::Client::new();
+    let url = format!("http://{address}/api/screens");
+    let put = async |body: Value| http.put(&url).json(&body).send().await.unwrap().status();
+    let read = async || -> Value { http.get(&url).send().await.unwrap().json().await.unwrap() };
+
+    // A tap on pages that are no longer those presses nothing.
+    say(
+        &mut deck,
+        json!({"t": "press", "page": "Home", "i": 8, "layout": 0}),
+    )
+    .await;
+    let late = next(&mut deck, "error").await;
+    assert!(late["text"].as_str().unwrap().contains("changed"));
+
+    let tap = json!({"t": "press", "page": "Home", "i": 8, "layout": 1});
+    say(&mut deck, tap.clone()).await;
+    next(&mut deck, "error").await;
+
+    let wrong = json!({"places": {"a": {"x": 0, "y": 0, "w": 0, "h": 300}}});
+    assert_eq!(put(wrong).await, 400, "a screen of zero width");
+    let wrong = json!({"panels": {"a": {"inches": 0}}});
+    assert_eq!(put(wrong).await, 400, "zero inches");
+    let set = json!({"id": "mare", "name": "Mare", "sources": {"a": "C:\\photos"}, "minutes": 5});
+    assert_eq!(put(json!({"mouse": true, "sets": [set]})).await, 200);
+    let now = read().await;
+    assert_eq!(now["settings"]["mouse"], true);
+    assert_eq!(now["settings"]["active"], Value::Null);
+    say(&mut deck, tap).await;
+    timeout(Duration::from_secs(5), async {
+        while read().await["settings"]["active"] != "mare" {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the group must change");
+
+    // The Studio had started from earlier: it must not put the old group back without noticing.
+    let save = async |revision: &Value, body: &Value| {
+        let url = format!("{url}?revision={}", revision.as_str().unwrap());
+        http.put(url).json(body).send().await.unwrap()
+    };
+    assert_eq!(save(&now["revision"], &now["settings"]).await.status(), 409);
+    let now = read().await;
+    let saved = save(&now["revision"], &json!({})).await;
+    assert_eq!(saved.status(), 200);
+    let saved: Value = saved.json().await.unwrap();
+    assert_eq!(saved["revision"], read().await["revision"]);
+}
+
+#[tokio::test]
+async fn the_studio_sees_only_the_photos_of_the_groups() {
+    let (address, proof) = start("photos").await;
+    let folder = proof.parent().unwrap().join("photos");
+    std::fs::create_dir_all(&folder).unwrap();
+    let photo = |name: &str| {
+        let file = folder.join(name);
+        image::RgbImage::new(2000, 1000).save(&file).unwrap();
+        file
+    };
+    let (one, two) = (photo("1.png"), photo("2.png"));
+    let outside = proof.parent().unwrap().join("fuori.png");
+    std::fs::copy(&one, &outside).unwrap();
+    let http = reqwest::Client::new();
+    let url = format!("http://{address}/api/screens");
+    let view = json!({"zoom": 2.0, "x": 0.25, "y": 0.5});
+    let set = json!({"id": "s", "name": "S", "span": true, "sources": {"": folder},
+        "views": {"": {one.to_str().unwrap(): view}}});
+    let put = http.put(&url).json(&json!({"sets": [set]}));
+    assert_eq!(put.send().await.unwrap().status(), 200);
+    let now: Value = http.get(&url).send().await.unwrap().json().await.unwrap();
+    assert_eq!(
+        now["settings"]["sets"][0]["views"][""][one.to_str().unwrap()],
+        view
+    );
+
+    let ask = async |what: &str, query: &[(&str, &str)]| {
+        let url = reqwest::Url::parse_with_params(&format!("{url}/{what}"), query).unwrap();
+        http.get(url).send().await.unwrap()
+    };
+    let list: Vec<PathBuf> = ask("photos", &[("set", "s"), ("key", "")])
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(list, [one.clone(), two]);
+    let good = ask("preview", &[("file", one.to_str().unwrap())]).await;
+    assert_eq!(good.status(), 200);
+    let good = image::load_from_memory(&good.bytes().await.unwrap()).unwrap();
+    assert_eq!((good.width(), good.height()), (1600, 800));
+    let bad = ask("preview", &[("file", outside.to_str().unwrap())]).await;
+    assert_eq!(bad.status(), 400);
+}
+
+#[tokio::test]
+async fn the_wallpaper_widget_follows_the_group_in_use() {
+    let (address, _) = start("widget").await;
+    let http = reqwest::Client::new();
+    let url = format!("http://{address}/api/screens");
+    let sets = json!([{"id": "mare", "name": "Mare"}, {"id": "monti", "name": "Monti"}]);
+    let put = http
+        .put(&url)
+        .json(&json!({"sets": sets, "active": "mare"}));
+    assert_eq!(put.send().await.unwrap().status(), 200);
+
+    let (mut deck, _) = connect_async(format!("ws://{address}/ws")).await.unwrap();
+    say(&mut deck, json!({"t": "hello"})).await;
+    let desktop = next(&mut deck, "desktop").await;
+    assert_eq!(
+        (&desktop["set"], &desktop["w"]),
+        (&json!("Mare"), &json!(1852.0))
+    );
+    let middle = &desktop["screens"][1];
+    assert_eq!(
+        (&middle["x"], &middle["span"]),
+        (&json!(527.0), &json!(false))
+    );
+    let image = middle["image"].as_str().unwrap();
+    let image = http.get(format!("http://{address}/image/{image}"));
+    assert_eq!(image.send().await.unwrap().status(), 200);
+
+    // Holding it chooses the group, no longer a picture of the folder.
+    say(&mut deck, json!({"t": "list", "from": "walls", "wall": 0})).await;
+    let list = next(&mut deck, "list").await;
+    let names: Vec<_> = list["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| &i["name"])
+        .collect();
+    assert_eq!(names, ["Mare", "Monti"]);
+    say(&mut deck, json!({"t": "pick", "n": 1})).await;
+    let active = async || -> Value {
+        let now: Value = http.get(&url).send().await.unwrap().json().await.unwrap();
+        now["settings"]["active"].clone()
+    };
+    timeout(Duration::from_secs(5), async {
+        while active().await != "monti" {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the group must change");
+}
+
+/// To look at the deck in the browser with fake screens, without touching the real wallpaper.
+#[tokio::test]
+#[ignore = "stays on for a while"]
+async fn to_look_at() {
+    let (address, _) = start("guardare").await;
+    println!("http://{address}/");
+    tokio::time::sleep(Duration::from_secs(600)).await;
+}
+
+#[tokio::test]
+async fn the_studio_sees_the_games_and_their_covers() {
+    let (address, proof, apps, _) = start_with_apps("games").await;
+    let cover = proof.with_file_name("cover.jpg");
+    std::fs::write(&cover, b"a photo").unwrap();
+    let game = |title: &str, cover| nexus_apps::Game {
+        id: "1".into(),
+        title: title.into(),
+        cover,
+        folder: Default::default(),
+    };
+    let library = [
+        ("a.exe".to_owned(), game("With cover", Some(cover))),
+        ("b.exe".to_owned(), game("Without", None)),
+    ];
+    apps.pretend(State {
+        library: std::sync::Arc::new(library.into()),
+        ..Default::default()
+    });
+    let get = async |path: &str| {
+        reqwest::get(format!("http://{address}/api/games{path}"))
+            .await
+            .unwrap()
+    };
+    let list: Value = get("").await.json().await.unwrap();
+    assert_eq!(
+        list,
+        json!([{"exe": "a.exe", "title": "With cover", "cover": true},
+               {"exe": "b.exe", "title": "Without", "cover": false}])
+    );
+    let good = get("/cover?exe=a.exe").await;
+    assert_eq!(good.bytes().await.unwrap(), "a photo");
+    for other in ["b.exe", "c.exe"] {
+        let status = get(&format!("/cover?exe={other}")).await.status();
+        assert_eq!(status, 400, "{other}");
+    }
+}

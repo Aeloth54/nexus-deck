@@ -1,0 +1,20 @@
+# Security
+
+## Reporting a problem
+
+Use "Report a vulnerability" in the repository's Security tab: the report stays private. Only the latest release is supported.
+
+## What Nexus protects against
+
+- **Unknown phones.** Every phone must be approved in the Studio by comparing a number. It gets its own key, which can be revoked separately in System → Phone.
+- **Keys copied from the network after pairing.** The key travels once, when you approve the phone. From then on the phone proves it has it by signing a fresh number each time.
+- **Fake PCs.** The app follows a PC to a new address only if the reply is signed with that key.
+- **Accidental taps.** Locks, gates, valves, alarms and whole-home commands only run on the second tap, counted by the PC.
+- **Tampered updates.** The installer must be signed with a key that is not stored on GitHub.
+- **Other sites open in your browser.** Requests coming from other pages are rejected.
+
+## What it does not protect against
+
+- **Whoever controls your home network.** The connection is plain HTTP. Someone intercepting it can see pages and images, can capture the key if they are listening during pairing, and can alter the traffic. Pair phones on a network you trust.
+- **Programs already running as your Windows user.** They can do whatever you can do, Nexus included. The Studio trusts the whole PC: other Windows accounts signed in at the same time can reach it too.
+- **The Fully Kiosk password**, if you use it instead of the app: Fully only accepts it in clear text in the address.

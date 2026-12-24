@@ -1,0 +1,11 @@
+/target
+node_modules
+dist
+*.log
+# Personal data of Nexus: never in the repository
+secrets.json
+nexus_token.txt
+/config.json
+/sensors/bin
+/sensors/obj
+/sensors/out

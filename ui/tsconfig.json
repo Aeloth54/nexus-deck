@@ -1,0 +1,6 @@
+{
+  "extends": "@tsconfig/svelte/tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2022", "DOM", "DOM.Iterable"], "strict": true, "noUnusedLocals": true, "types": ["svelte", "vite/client"] },
+  "include": ["src"]
+}

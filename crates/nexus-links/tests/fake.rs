@@ -1,0 +1,590 @@
+//! The links talk to fake servers on the same PC: nothing goes out to the network.
+#![allow(clippy::unwrap_used)]
+
+use axum::extract::{Path, Query, State as AxumState, WebSocketUpgrade, ws};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{any, get, post};
+use axum::{Json, Router};
+use nexus_links::{Kind, Link, Links, Needs, Secret, Service, Services, State};
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::net::TcpListener;
+use tokio::time::timeout;
+
+type Calls = Arc<Mutex<Vec<(String, Value)>>>;
+
+async fn serve(router: Router) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    tokio::spawn(async move { axum::serve(listener, router).await });
+    address
+}
+
+fn links(name: &str, services: Services) -> Links {
+    let file = std::env::temp_dir().join(format!("nexus-links-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_file(&file);
+    Links::start(file, services)
+}
+
+async fn until(links: &Links, ok: impl Fn(&State) -> bool) -> State {
+    let mut state = links.subscribe();
+    let found = timeout(Duration::from_secs(8), state.wait_for(|s| ok(s))).await;
+    found.expect("state never reached").unwrap().clone()
+}
+
+async fn called(calls: &Calls, ok: impl Fn(&(String, Value)) -> bool) {
+    timeout(Duration::from_secs(5), async {
+        while !calls.lock().unwrap().iter().any(&ok) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("call never arrived: {:?}", calls.lock().unwrap()));
+}
+
+fn authorized(headers: &HeaderMap) -> bool {
+    headers
+        .get("authorization")
+        .is_some_and(|a| a == "Bearer buono")
+}
+
+async fn home_socket(mut socket: ws::WebSocket) {
+    let say = |v: Value| ws::Message::Text(v.to_string().into());
+    socket
+        .send(say(json!({"type": "auth_required"})))
+        .await
+        .unwrap();
+    while let Some(Ok(message)) = socket.recv().await {
+        // Pings come through here too, and they close nothing.
+        let ws::Message::Text(text) = message else {
+            continue;
+        };
+        let v: Value = serde_json::from_str(&text).unwrap();
+        let answers = match v["type"].as_str().unwrap() {
+            "auth" if v["access_token"] == "buono" => vec![json!({"type": "auth_ok"})],
+            "auth" => vec![json!({"type": "auth_invalid"})],
+            "subscribe_entities" => {
+                assert_eq!(
+                    v["entity_ids"],
+                    json!(["cover.t", "light.sala"]),
+                    "only the used entities are followed"
+                );
+                vec![
+                    json!({"type": "result", "success": true}),
+                    json!({"type": "event", "event": {"a": {"light.sala": {"s": "off", "a": {"friendly_name": "Sala", "supported_color_modes": ["brightness"]}},
+                        "cover.t": {"s": "opening", "a": {"supported_features": 15, "current_position": 30}}}}}),
+                    json!({"type": "event", "event": {"c": {"light.sala": {"+": {"s": "on", "a": {"brightness": 255}}}}}}),
+                ]
+            }
+            "lovelace/dashboards/list" => vec![
+                json!({"id": v["id"], "type": "result", "success": true, "result": [{"url_path": "casa", "title": "Casa"}]}),
+            ],
+            // The default one is generated automatically: there is nothing to read.
+            "lovelace/config" if v["url_path"].is_null() => {
+                vec![json!({"id": v["id"], "type": "result", "success": false})]
+            }
+            "lovelace/config" => vec![json!({"id": v["id"], "type": "result", "success": true,
+                "result": {"views": [{"cards": [{"type": "tile", "entity": "light.sala"}]}]}})],
+            "camera/webrtc/offer" => {
+                assert_eq!(v["offer"], "proposta");
+                vec![
+                    json!({"id": 1, "type": "result", "success": true}),
+                    json!({"id": 1, "type": "event", "event": {"type": "answer", "answer": "risposta"}}),
+                ]
+            }
+            _ => vec![],
+        };
+        for a in answers {
+            socket.send(say(a)).await.unwrap();
+        }
+    }
+}
+
+#[tokio::test]
+async fn home_assistant() {
+    let calls = Calls::default();
+    let service = |AxumState(calls): AxumState<Calls>,
+                   Path(name): Path<(String, String)>,
+                   headers: HeaderMap,
+                   Json(body): Json<Value>| async move {
+        if !authorized(&headers) {
+            return StatusCode::UNAUTHORIZED;
+        }
+        calls
+            .lock()
+            .unwrap()
+            .push((format!("{}.{}", name.0, name.1), body));
+        StatusCode::OK
+    };
+    let states = async || {
+        Json(json!([
+        {"entity_id": "sensor.t", "state": "20", "attributes": {"friendly_name": "Temperatura"}},
+        {"entity_id": "light.sala", "state": "on", "attributes": {"friendly_name": "Sala"}}]))
+    };
+    let router = Router::new()
+        .route(
+            "/api/websocket",
+            any(async |up: WebSocketUpgrade| up.on_upgrade(home_socket)),
+        )
+        .route("/api/services/{domain}/{name}", post(service))
+        .route("/api/states", get(states))
+        .route(
+            "/api/config",
+            get(async |headers: HeaderMap| match authorized(&headers) {
+                true => Ok(Json(json!({}))),
+                false => Err(StatusCode::UNAUTHORIZED),
+            }),
+        )
+        .route(
+            "/api/states/light.sala",
+            get(async || Json(json!({"state": "on", "attributes": {}}))),
+        )
+        .route("/api/camera_proxy/camera.c", get(async || "foto"))
+        .route(
+            "/api/services",
+            get(async || {
+                Json(json!([{"domain": "light", "services": {
+                "turn_on": {"target": {"entity": [{"domain": ["light"]}]}, "fields": {}}}}]))
+            }),
+        )
+        .route(
+            "/api/template",
+            post(async || r#"[["light.sala", "Salotto"]]"#),
+        )
+        .with_state(calls.clone());
+    let address = serve(router).await;
+
+    let links = links("casa", Services::default());
+    links.configure(Needs {
+        entities: ["light.sala".to_owned(), "cover.t".to_owned()].into(),
+        ..Needs::default()
+    });
+    assert!(
+        links.home_press("light.sala", None, None).await.is_err(),
+        "not connected yet"
+    );
+    links.set(Secret::HomeUrl, &address).unwrap();
+    links.set(Secret::HomeToken, "cattivo").unwrap();
+    let refused = links.test(Service::Home).await.unwrap_err();
+    assert!(refused.0.contains("token"), "{refused}");
+    let state = until(&links, |s| matches!(s.home, Link::Failed(_))).await;
+    assert!(matches!(state.home, Link::Failed(e) if e.contains("token")));
+
+    links.set(Secret::HomeToken, "buono").unwrap();
+    links.test(Service::Home).await.unwrap();
+    let state = until(&links, |s| {
+        s.entities
+            .get("light.sala")
+            .is_some_and(|e| e.level == Some(100))
+    })
+    .await;
+    assert_eq!(
+        (state.home, state.entities["light.sala"].name.as_str()),
+        (Link::Connected, "Sala")
+    );
+
+    links.home_press("light.sala", None, None).await.unwrap();
+    called(&calls, |(n, b)| {
+        n == "homeassistant.toggle" && b["entity_id"] == "light.sala"
+    })
+    .await;
+    links
+        .home_press(
+            "light.sala",
+            Some("light.turn_on"),
+            Some(json!({"color_name": "red"})),
+        )
+        .await
+        .unwrap();
+    called(&calls, |(n, b)| {
+        n == "light.turn_on" && b["color_name"] == "red"
+    })
+    .await;
+    for level in 1..=60 {
+        links.home_level("light.sala", level);
+    }
+    called(&calls, |(n, b)| {
+        n == "light.turn_on" && b["brightness_pct"] == 60
+    })
+    .await;
+    let levels = calls
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(_, b)| b["brightness_pct"].is_u64())
+        .count();
+    assert!(
+        levels <= 2,
+        "intermediate values are skipped, {levels} arrived"
+    );
+    // It's opening: another tap stops it.
+    links.home_press("cover.t", None, None).await.unwrap();
+    called(&calls, |(n, b)| {
+        n == "cover.stop_cover" && b["entity_id"] == "cover.t"
+    })
+    .await;
+    links
+        .home_control("cover.t", "position", &json!(50))
+        .await
+        .unwrap();
+    called(&calls, |(n, b)| {
+        n == "cover.set_cover_position" && *b == json!({"entity_id": "cover.t", "position": 50})
+    })
+    .await;
+    assert!(
+        links
+            .home_control("lock.altra", "move", &json!("unlock"))
+            .await
+            .is_err()
+    );
+    // A script called by name receives only its own values.
+    links
+        .home_press(
+            "script.apri",
+            Some("script.apri"),
+            Some(json!({"app": "Netflix"})),
+        )
+        .await
+        .unwrap();
+    called(&calls, |(n, b)| {
+        n == "script.apri" && *b == json!({"app": "Netflix"})
+    })
+    .await;
+    assert_eq!(links.home_photo("camera.c").await.unwrap(), b"foto");
+    let mut video = links.home_video("camera.c", "proposta").await.unwrap();
+    assert_eq!(video.recv().await.unwrap()["answer"], "risposta");
+    let boards = links.home_boards().await.unwrap();
+    assert_eq!((boards.len(), boards[0].title.as_str()), (1, "Casa"));
+    assert_eq!(
+        boards[0].groups[0].pieces[0].button["actionValue"],
+        "light.sala"
+    );
+
+    let list = links.home_entities().await.unwrap();
+    assert_eq!(
+        (list[0].entity.id.as_str(), list[0].area.as_str()),
+        ("light.sala", "Salotto")
+    );
+    assert_eq!(list[1].area, "", "no room");
+    let commands = links.home_commands("light.sala").await.unwrap();
+    assert_eq!(commands[0].service, "light.turn_on");
+    assert!(links.home_commands("light.a/../b").await.is_err());
+
+    // Another address never gets the earlier token.
+    links.set(Secret::HomeUrl, "http://127.0.0.1:9").unwrap();
+    assert!(!links.has(Secret::HomeToken));
+    until(&links, |s| s.home == Link::Off && s.entities.is_empty()).await;
+}
+
+async fn obs_socket(mut socket: ws::WebSocket) {
+    let say = |op: u64, d: Value| ws::Message::Text(json!({"op": op, "d": d}).to_string().into());
+    let auth = json!({"salt": "lM1GncleQOaCu9lT1yeUZhFYnqhsLLP1G5lAGo3ixaI=", "challenge": "+IxH4CnCiqpX1rM9scsNynZzbOe4KhDeYcTNS3PDaeY="});
+    socket
+        .send(say(0, json!({"rpcVersion": 1, "authentication": auth})))
+        .await
+        .unwrap();
+    while let Some(Ok(ws::Message::Text(text))) = socket.recv().await {
+        let v: Value = serde_json::from_str(&text).unwrap();
+        let d = &v["d"];
+        if v["op"] == 1 {
+            // Test value from the obs-websocket documentation, password "supersecretpassword".
+            assert_eq!(
+                d["authentication"],
+                "1Ct943GAT+6YQUUX47Ia/ncufilbe6+oD6lY+5kaCu4="
+            );
+            socket
+                .send(say(2, json!({"negotiatedRpcVersion": 1})))
+                .await
+                .unwrap();
+            continue;
+        }
+        let kind = d["requestType"].as_str().unwrap();
+        let data = match kind {
+            "GetCurrentProgramScene" => json!({"currentProgramSceneName": "Gioco"}),
+            "GetInputMute" => json!({"inputMuted": true}),
+            _ => json!({"outputActive": false}),
+        };
+        let good = d["requestData"]["sceneName"] != "Manca";
+        socket.send(say(7, json!({"requestId": d["requestId"], "requestStatus": {"result": good}, "responseData": data}))).await.unwrap();
+        if kind == "ToggleRecord" {
+            let event = json!({"eventType": "RecordStateChanged", "eventData": {"outputActive": true, "outputState": "OBS_WEBSOCKET_OUTPUT_STARTED"}});
+            socket.send(say(5, event)).await.unwrap();
+        }
+    }
+}
+
+#[tokio::test]
+async fn obs() {
+    let router = Router::new().route(
+        "/",
+        any(async |up: WebSocketUpgrade| up.on_upgrade(obs_socket)),
+    );
+    let address = serve(router).await;
+    let links = links("obs", Services::default());
+    links.configure(Needs {
+        obs_inputs: ["Mic".to_owned()].into(),
+        ..Needs::default()
+    });
+    assert!(
+        links.obs("ToggleRecord").await.is_err(),
+        "not connected yet"
+    );
+    links
+        .set(Secret::ObsPassword, "supersecretpassword")
+        .unwrap();
+    let closed = "127.0.0.1:9".to_owned();
+    links.save(&[(Secret::ObsHost, closed)].into()).unwrap();
+    assert!(links.test(Service::Obs).await.is_err(), "OBS chiuso");
+    links.set(Secret::ObsHost, &address).unwrap();
+    links.test(Service::Obs).await.unwrap();
+    let state = until(&links, |s| {
+        s.obs_state.scene == "Gioco" && !s.obs_state.muted.is_empty()
+    })
+    .await;
+    assert!(
+        state.obs_state.on("SetCurrentProgramScene:Gioco")
+            && state.obs_state.on("ToggleInputMute:Mic")
+    );
+    // A button added with OBS already connected.
+    links.configure(Needs {
+        obs_inputs: ["Mic".to_owned(), "Musica".to_owned()].into(),
+        ..Needs::default()
+    });
+    until(&links, |s| s.obs_state.on("ToggleInputMute:Musica")).await;
+    links.obs("ToggleRecord").await.unwrap();
+    assert!(
+        until(&links, |s| s.obs_state.recording)
+            .await
+            .obs_state
+            .on("ToggleRecord")
+    );
+    assert!(links.obs("SetCurrentProgramScene:Manca").await.is_err());
+    assert!(links.obs("Inventato").await.is_err());
+}
+
+const TRACK: &str = "spotify:track:0000000000000000000001";
+const ALBUM: &str = "spotify:album:0000000000000000000002";
+const LIST: &str = "spotify:playlist:0000000000000000000003";
+
+async fn spotify_api(
+    AxumState(calls): AxumState<Calls>,
+    method: axum::http::Method,
+    Path(path): Path<String>,
+    Query(query): Query<HashMap<String, String>>,
+    headers: HeaderMap,
+    body: String,
+) -> Response {
+    if !authorized(&headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let body: Value = serde_json::from_str(&body).unwrap_or_default();
+    calls.lock().unwrap().push((
+        format!("{method} {path}"),
+        json!({"query": query, "body": body}),
+    ));
+    let track = json!({"uri": TRACK, "name": "Vignette", "artists": [{"name": "A"}, {"name": "B"}],
+        "album": {"uri": ALBUM, "name": "Disco", "artists": [{"name": "A"}], "images": [
+            {"url": "https://i.example/640", "width": 640}, {"url": "https://i.example/300", "width": 300}]}});
+    let answer = match path.as_str() {
+        "me" => json!({"display_name": "Prova"}),
+        "me/player/currently-playing" => json!({"item": track}),
+        "me/library/contains" => {
+            let calls = calls.lock().unwrap();
+            let last = calls.iter().rev().find(|(n, _)| n.ends_with(" me/library"));
+            json!([last.is_some_and(|(n, _)| n.starts_with("PUT"))])
+        }
+        "me/player/recently-played" => json!({"items": [
+            {"track": track, "context": {"uri": LIST}}, {"track": track, "context": null}]}),
+        "me/playlists" => {
+            json!({"items": [{"uri": LIST, "name": "Mia", "owner": {"display_name": "Io"}, "images": null}, null]})
+        }
+        "me/player/devices" => {
+            json!({"devices": [{"id": "tel", "type": "Smartphone", "is_active": true}]})
+        }
+        "me/player/play" if body["context_uri"] == LIST && body["offset"].is_object() => {
+            return (
+                StatusCode::NOT_FOUND,
+                Json(json!({"error": {"message": "no"}})),
+            )
+                .into_response();
+        }
+        _ => return StatusCode::NO_CONTENT.into_response(),
+    };
+    Json(answer).into_response()
+}
+
+#[tokio::test]
+async fn spotify() {
+    let calls = Calls::default();
+    let token = async |AxumState(calls): AxumState<Calls>,
+                       axum::Form(form): axum::Form<HashMap<String, String>>| {
+        let first = form["grant_type"] == "authorization_code";
+        calls.lock().unwrap().push(("token".into(), json!(form)));
+        // The first token has already expired for the API: it must be renewed automatically.
+        Json(
+            json!({"access_token": if first { "buono" } else { "altro" }, "refresh_token": "r2", "expires_in": 3600}),
+        )
+    };
+    let router = Router::new()
+        .route("/api/token", post(token))
+        .route("/v1/{*path}", any(spotify_api))
+        .with_state(calls.clone());
+    let address = serve(router).await;
+    let services = Services {
+        spotify_accounts: format!("http://{address}"),
+        spotify_api: format!("http://{address}/v1"),
+        ..Services::default()
+    };
+    let links = links("spotify", services);
+    let back = "http://127.0.0.1:8100/spotify/callback";
+    assert!(links.spotify_login(back).is_err(), "Client ID missing");
+    links
+        .set(Secret::SpotifyClient, "0123456789abcdef0123456789abcdef")
+        .unwrap();
+    let page = links.spotify_login(back).unwrap();
+    assert!(
+        page.contains("code_challenge_method=S256")
+            && page.contains("redirect_uri=http%3A%2F%2F127.0.0.1%3A8100%2Fspotify%2Fcallback")
+    );
+    let state = page
+        .split("state=")
+        .nth(1)
+        .unwrap()
+        .split('&')
+        .next()
+        .unwrap()
+        .to_owned();
+    assert!(links.spotify_finish("codice", "falso").await.is_err());
+    assert_eq!(
+        links.spotify_finish("codice", &state).await.unwrap(),
+        "Prova"
+    );
+    assert!(
+        links.spotify_finish("codice", &state).await.is_err(),
+        "valid only once"
+    );
+    assert_eq!(links.subscribe().borrow().spotify.as_deref(), Some("Prova"));
+
+    let liked = || links.subscribe().borrow().liked;
+    let song = || "Vignette".to_owned();
+    assert_eq!(links.spotify_look().await.unwrap().as_deref(), Some(TRACK));
+    assert_eq!(liked(), Some(false));
+    assert_eq!(links.spotify_like(None).await.unwrap(), (song(), true));
+    assert_eq!(liked(), Some(true));
+    links.spotify_look().await.unwrap();
+    assert_eq!(liked(), Some(true));
+    assert_eq!(links.spotify_like(None).await.unwrap(), (song(), false));
+    assert_eq!(liked(), Some(false));
+    called(&calls, |(n, v)| {
+        n == "DELETE me/library" && v["query"]["uris"] == TRACK
+    })
+    .await;
+    // Track changed: the first tap adds, it never removes the wrong one.
+    links.spotify_forget().await;
+    assert_eq!(liked(), None);
+    assert!(links.spotify_like(Some(false)).await.is_err());
+    assert_eq!(links.spotify_like(None).await.unwrap(), (song(), true));
+    called(&calls, |(n, v)| {
+        n == "PUT me/library" && v["query"]["uris"] == TRACK
+    })
+    .await;
+    let songs = links.spotify_cards(Kind::Tracks).await.unwrap();
+    assert_eq!(songs.len(), 1, "no duplicates");
+    assert_eq!(
+        (
+            songs[0].detail.as_str(),
+            songs[0].context.as_deref(),
+            songs[0].image.as_deref()
+        ),
+        ("A, B", Some(LIST), Some("https://i.example/300"))
+    );
+    assert_eq!(
+        links.spotify_cards(Kind::Albums).await.unwrap()[0].uri,
+        ALBUM
+    );
+    assert_eq!(
+        links.spotify_cards(Kind::Playlists).await.unwrap()[0].name,
+        "Mia"
+    );
+    // The playlist can't be used: the track starts on its own, on the device found.
+    links.spotify_play(TRACK, Some(LIST)).await.unwrap();
+    called(&calls, |(n, v)| {
+        n == "PUT me/player/play"
+            && v["body"]["uris"][0] == TRACK
+            && v["query"]["device_id"] == "tel"
+    })
+    .await;
+    links.spotify_queue(TRACK).await.unwrap();
+    assert!(links.spotify_play("https://altro", None).await.is_err());
+
+    links.spotify_logout().unwrap();
+    assert!(links.spotify_like(None).await.is_err() && !links.has(Secret::SpotifyRefresh));
+}
+
+#[tokio::test]
+async fn only_one_phone_is_followed() {
+    let links = links("telefono", Services::default());
+    let host = || links.public(Secret::PhoneHost);
+    let (phone, other) = ("a".repeat(32), "b".repeat(32));
+    links.phone_seen(None, "192.168.1.9");
+    assert_eq!(
+        host(),
+        None,
+        "whoever does not introduce itself is not the phone"
+    );
+    links.phone_seen(Some(&phone), "192.168.1.20");
+    links.phone_seen(Some(&other), "192.168.1.30");
+    assert_eq!(
+        host().as_deref(),
+        Some("192.168.1.20"),
+        "the first one counts"
+    );
+    links.phone_seen(Some(&phone), "192.168.1.21");
+    assert_eq!(host().as_deref(), Some("192.168.1.21"), "it moved");
+    // Another one is chosen in the Studio.
+    links.set(Secret::PhoneHost, "192.168.1.30").unwrap();
+    links.phone_seen(Some(&phone), "192.168.1.21");
+    assert_eq!(host().as_deref(), Some("192.168.1.30"));
+    links.phone_seen(Some(&other), "192.168.1.30");
+    links.phone_seen(Some(&other), "192.168.1.31");
+    assert_eq!(host().as_deref(), Some("192.168.1.31"));
+}
+
+#[tokio::test]
+async fn weather() {
+    let router = Router::new()
+        .route(
+            "/geo",
+            get(async || Json(json!({"results": [{"latitude": 1.5, "longitude": 2.5}]}))),
+        )
+        .route(
+            "/oggi",
+            get(async |Query(q): Query<HashMap<String, String>>| {
+                assert_eq!(q["latitude"], "1.5");
+                Json(
+                    json!({"current": {"temperature_2m": 11.6, "weather_code": 3, "is_day": 1},
+                "daily": {"temperature_2m_max": [14.2], "temperature_2m_min": [6.8]}}),
+                )
+            }),
+        );
+    let address = serve(router).await;
+    let services = Services {
+        geocoding: format!("http://{address}/geo"),
+        forecast: format!("http://{address}/oggi"),
+        ..Services::default()
+    };
+    let links = links("meteo", services);
+    links.configure(Needs {
+        cities: ["Città".to_owned()].into(),
+        ..Needs::default()
+    });
+    let state = until(&links, |s| !s.weather.is_empty()).await;
+    let w = &state.weather["Città"];
+    assert_eq!(
+        (w.temperature, w.min, w.max, w.text),
+        (12, Some(7), Some(14), "Cloudy")
+    );
+}

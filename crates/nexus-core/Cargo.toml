@@ -1,0 +1,23 @@
+[package]
+name = "nexus-core"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+nexus-text.workspace = true
+nexus-actions = { version = "0.1.0", path = "../nexus-actions" }
+nexus-apps = { version = "0.1.0", path = "../nexus-apps" }
+nexus-audio = { version = "0.1.0", path = "../nexus-audio" }
+nexus-config = { version = "0.1.0", path = "../nexus-config" }
+nexus-extras = { version = "0.1.0", path = "../nexus-extras" }
+nexus-faders = { version = "0.1.0", path = "../nexus-faders" }
+nexus-links = { version = "0.1.0", path = "../nexus-links" }
+nexus-screens = { version = "0.1.0", path = "../nexus-screens" }
+serde_json.workspace = true
+tokio = { version = "1.55.0", features = ["macros", "rt", "sync", "time"] }
+tracing = "0.1.45"

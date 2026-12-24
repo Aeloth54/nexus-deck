@@ -1,0 +1,21 @@
+{
+  "schema_version": 3,
+  "active_page": "Home",
+  "pages": {
+    "Home": {"rows": 4, "cols": 10, "isHidden": false, "buttons": [
+      {"name": "Browser", "icon": "fa-brands fa-chrome", "elementType": "button", "actionType": "exe", "actionValue": "chrome.exe", "x": 0, "y": 0, "w": 1, "h": 2, "futureField": 7},
+      null,
+      {"name": "Musica", "icon": "fa-solid fa-music", "elementType": "media", "actionType": "", "actionValue": "", "x": 7, "y": 2, "w": 3, "h": 2}
+    ]},
+    "Gioco": {"rows": 2, "cols": 2, "isHidden": false, "buttons": [
+      {"name": "Fuori", "icon": "", "elementType": "button", "actionType": "", "actionValue": "", "x": 1, "y": 0, "w": 2, "h": 1}
+    ]},
+    "Archivio": {"rows": 1, "cols": 1, "isHidden": true, "buttons": []}
+  },
+  "hardware_faders": {"0": "@master", "5": "@mic"},
+  "hardware_faders_count": 6,
+  "audio_categories": {
+    "games": {"name": "Giochi", "icon": "fa-solid fa-gamepad", "targets": "\"Game One.exe\", due.exe, "}
+  },
+  "swipe_pages": true
+}
