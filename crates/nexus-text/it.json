@@ -1,5 +1,7 @@
 {
   "\"{name}\" won't open: {e}": "«{name}» non si apre: {e}",
+  "3D printer": "Stampante 3D",
+  "a moment ago": "un attimo fa",
   "A new address needs the access token again": "Per un nuovo indirizzo serve di nuovo la chiave di accesso",
   "a page has an invalid name": "una pagina ha un nome non valido",
   "Added to your favorites: {title}": "Aggiunto ai preferiti: {title}",
@@ -45,6 +47,7 @@
   "Dehumidify": "Deumidifica",
   "Device": "Dispositivo",
   "Disable": "Disabilita",
+  "Docked": "Alla base",
   "Drizzle": "Pioviggine",
   "Eco": "Risparmio",
   "Effect": "Effetto",
@@ -92,6 +95,7 @@
   "Invalid value": "Valore non valido",
   "Locate": "Fatti sentire",
   "lock refused": "blocco rifiutato",
+  "Locked": "Chiusa",
   "Low": "Bassa",
   "Master": "Generale",
   "Medium": "Media",
@@ -230,6 +234,7 @@
   "This item is not on the pages": "Questo oggetto non è nelle pagine",
   "This OBS command is not available in Nexus yet": "Comando di OBS non ancora disponibile nel nuovo Nexus",
   "this PC has no {name}": "questo PC non ha il {name}",
+  "This PC is not on a home network": "Questo PC non è su una rete di casa",
   "This picture is not in any group": "Questa foto non è in nessun gruppo",
   "This picture won't open": "Questa immagine non si apre",
   "This program has no icon": "Questo programma non ha un'icona",
@@ -243,6 +248,7 @@
   "Unavailable": "Non disponibile",
   "unknown error": "errore sconosciuto",
   "Unknown key: {key}": "Tasto sconosciuto: {key}",
+  "Unlocked": "Aperta",
   "Value": "Valore",
   "Variable": "Variabile",
   "Volume": "Volume",
@@ -261,12 +267,8 @@
   "Yes": "Sì",
   "{days} days ago": "{days} giorni fa",
   "{hours} hours ago": "{hours} ore fa",
-  "a moment ago": "un attimo fa",
   "{minutes} minutes ago": "{minutes} minuti fa",
   "{what} can't be reached": "{what} non si raggiunge",
   "{what} gave an unexpected answer": "{what} ha risposto in modo strano",
-  "{what} is not responding": "{what} non risponde",
-  "Docked": "Alla base",
-  "Locked": "Chiusa",
-  "Unlocked": "Aperta"
+  "{what} is not responding": "{what} non risponde"
 }

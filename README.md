@@ -8,7 +8,7 @@
 - **A volume for every app**: browser, music, game and chat, each with its own slider. Real faders too, if you like building things.
 - **Home Assistant**: pick the pieces of the dashboards you already have. Names, icons and colors come along.
 - **Wallpapers**: one photo lined up across screens of different sizes, changed with a tap.
-- **And also**: Spotify, OBS, weather, timers, temperatures, batteries.
+- **And also**: Spotify, OBS, 3D printers with Klipper, weather, timers, temperatures, batteries.
 
 | Home Assistant | Streaming |
 |---|---|

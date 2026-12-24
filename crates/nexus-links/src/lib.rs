@@ -1,4 +1,5 @@
-//! Links to other programs: Home Assistant, Spotify, OBS, weather and the phone's screen.
+//! Links to other programs: Home Assistant, Spotify, OBS, weather, 3D printers and the phone's
+//! screen.
 //!
 //! Every link recovers by itself. Passwords and tokens live in a file encrypted by Windows and
 //! never go out to the pages.
@@ -10,6 +11,7 @@ mod follow;
 mod home;
 mod obs;
 mod phone;
+mod printer;
 mod secrets;
 mod spotify;
 mod weather;
@@ -21,6 +23,7 @@ pub use follow::refresh;
 pub use home::{Entity, Listed, named};
 use nexus_text::tr;
 pub use obs::Obs;
+pub use printer::{Found, Phase, Printer};
 pub use secrets::Secret;
 pub use spotify::{Card, Kind};
 pub use weather::Weather;
@@ -60,6 +63,8 @@ pub struct State {
     pub obs: Link,
     pub obs_state: Obs,
     pub weather: BTreeMap<String, Weather>,
+    /// 3D printers, by the address written in the widget.
+    pub printers: BTreeMap<String, Printer>,
     /// Name of the connected Spotify account.
     pub spotify: Option<String>,
     /// Is the current track among the favorites? `None`: not known.
@@ -81,6 +86,7 @@ pub enum Service {
 pub struct Needs {
     pub entities: BTreeSet<String>,
     pub cities: BTreeSet<String>,
+    pub printers: BTreeSet<String>,
     /// OBS audio inputs whose mute is shown.
     pub obs_inputs: BTreeSet<String>,
     /// There is a like button.
@@ -143,6 +149,7 @@ impl Links {
         ));
         tokio::spawn(obs::run(links.shared.clone(), inbox));
         tokio::spawn(weather::run(links.shared.clone()));
+        tokio::spawn(printer::run(links.shared.clone()));
         tokio::spawn(phone::keep_awake(links.shared.clone()));
         links
     }
@@ -392,6 +399,13 @@ impl Links {
 
     pub async fn obs(&self, command: &str) -> Result<(), LinkError> {
         obs::ask(&self.obs, command).await
+    }
+
+    // ── 3D printers ─────────────────────────────────────────────────────────
+
+    /// Those that answer on the same network as `home`, the PC's address.
+    pub async fn find_printers(&self, home: std::net::Ipv4Addr) -> Result<Vec<Found>, LinkError> {
+        printer::find(&self.shared, home).await
     }
 
     // ── Phone screen ───────────────────────────────────────────────────────

@@ -270,7 +270,7 @@ enum ToDeck<'a> {
     },
     /// A second tap is needed.
     Confirm(&'a Tap),
-    /// States of Home Assistant, OBS and weather.
+    /// States of Home Assistant, OBS, weather and printers.
     Home {
         list: Vec<EntityView<'a>>,
     },
@@ -279,6 +279,9 @@ enum ToDeck<'a> {
     },
     Weather {
         list: &'a std::collections::BTreeMap<String, nexus_links::Weather>,
+    },
+    Printers {
+        list: &'a std::collections::BTreeMap<String, nexus_links::Printer>,
     },
     Spotify {
         on: bool,
@@ -954,6 +957,10 @@ impl Session<'_> {
         }
         if old.is_none_or(|o| o.weather != now.weather) {
             send(socket, &ToDeck::Weather { list: &now.weather }).await?;
+        }
+        if old.is_none_or(|o| o.printers != now.printers) {
+            let list = &now.printers;
+            send(socket, &ToDeck::Printers { list }).await?;
         }
         if old.is_none_or(|o| (o.spotify.is_some(), o.liked) != (now.spotify.is_some(), now.liked))
         {

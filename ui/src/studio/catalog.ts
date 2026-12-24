@@ -44,6 +44,7 @@ export const library: { title: string; kinds: Kind[] }[] = [
       widget('sys_stat', tr('PC sensors'), 'microchip', 2, 1, { widgetData: 'cpu' }),
       widget('battery', tr('Batteries'), 'battery-half', 2, 2),
       widget('weather', tr('Weather'), 'cloud-sun', 2, 1),
+      { id: 'printer', name: tr('3D printer'), icon: 'mdi:printer-3d', make: { name: tr('3D printer'), icon: 'mdi:printer-3d', elementType: 'printer', w: 2, h: 1 } },
       widget('calendar', tr('Calendar'), 'calendar', 3, 3),
       widget('game_session', tr('Game session'), 'gamepad', 3, 2),
       widget('wallpaper', tr('PC wallpaper'), 'image', 2, 2),

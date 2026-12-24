@@ -221,6 +221,7 @@ impl Engine {
                 .filter(|_| lan)
                 .map(|ip| format!("http://{ip}:{port}/"))
         });
+        host.home_address = Box::new(crate::discover::home_address);
         let parts = Parts {
             audio: Audio::start(),
             extras: Extras::start(),

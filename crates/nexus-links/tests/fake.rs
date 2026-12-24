@@ -6,7 +6,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get, post};
 use axum::{Json, Router};
-use nexus_links::{Kind, Link, Links, Needs, Secret, Service, Services, State};
+use nexus_links::{Kind, Link, Links, Needs, Phase, Secret, Service, Services, State};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -587,4 +587,56 @@ async fn weather() {
         (w.temperature, w.min, w.max, w.text),
         (12, Some(7), Some(14), "Cloudy")
     );
+}
+
+#[tokio::test]
+async fn printers_are_only_read() {
+    // A fake Moonraker: any other request, a command above all, is a 404 and fails the test.
+    let answer = Arc::new(Mutex::new((200, "printing")));
+    let now = answer.clone();
+    let query = async move |uri: axum::http::Uri| {
+        assert!(uri.query().unwrap().contains("print_stats"));
+        let (status, state) = *now.lock().unwrap();
+        let body = json!({"result": {"status": {"webhooks": {"state": "ready"},
+            "print_stats": {"state": state, "filename": "vaso.gcode", "print_duration": 600.0},
+            "display_status": {"progress": 0.25}}}});
+        (
+            axum::http::StatusCode::from_u16(status).unwrap(),
+            Json(body),
+        )
+    };
+    let address = serve(Router::new().route("/printer/objects/query", get(query))).await;
+    let links = links("stampanti", Services::default());
+    // Changing the list asks again at once.
+    let follow = |printers: &[&str]| {
+        links.configure(Needs {
+            printers: printers.iter().map(|p| (*p).to_owned()).collect(),
+            ..Needs::default()
+        });
+    };
+    follow(&[&address, "127.0.0.1:1"]);
+    let phase = async |phase: Phase| {
+        let state = until(&links, |s| {
+            s.printers.get(&address).is_some_and(|p| p.phase == phase)
+        });
+        state.await.printers
+    };
+    let all = phase(Phase::Printing).await;
+    let p = &all[&address];
+    assert_eq!(
+        (p.percent, p.left, p.file.as_str()),
+        (Some(25), Some(30), "vaso")
+    );
+    assert_eq!(all["127.0.0.1:1"].phase, Phase::Off);
+
+    *answer.lock().unwrap() = (200, "complete");
+    follow(&[&address]);
+    assert_eq!(phase(Phase::Done).await[&address].percent, Some(100));
+    *answer.lock().unwrap() = (401, "");
+    follow(&[&address, "127.0.0.1:1"]);
+    phase(Phase::Denied).await;
+
+    // Off the pages, it's no longer asked.
+    links.configure(Needs::default());
+    until(&links, |s| s.printers.is_empty()).await;
 }

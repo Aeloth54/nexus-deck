@@ -43,6 +43,7 @@ pub fn router() -> Router<Arc<App>> {
         .route("/api/entities", get(entities))
         .route("/api/dashboards", get(boards))
         .route("/api/sensors", get(sensors))
+        .route("/api/printers", get(printers))
         .route("/api/entities/{id}/commands", get(commands))
         .route("/api/pico", post(pico))
         .route("/api/screens", get(screens).put(set_screens))
@@ -694,6 +695,15 @@ async fn phone_screen(State(app): Shared, Json(Screen { on }): Json<Screen>) -> 
 
 async fn entities(State(app): Shared) -> Result<Json<Vec<Listed>>, Oops> {
     Ok(Json(app.desk.links.home_entities().await?))
+}
+
+/// The 3D printers on the home network.
+async fn printers(State(app): Shared) -> Result<Json<Vec<nexus_links::Found>>, Oops> {
+    let home = match (app.host.home_address)() {
+        Some(std::net::IpAddr::V4(ip)) => ip,
+        _ => std::net::Ipv4Addr::UNSPECIFIED,
+    };
+    Ok(Json(app.desk.links.find_printers(home).await?))
 }
 
 /// `null` if the sensor service isn't there.

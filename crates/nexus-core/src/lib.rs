@@ -771,7 +771,7 @@ fn uses(config: &Config, actions: &[&str]) -> bool {
         })
 }
 
-/// Entities, cities and OBS inputs that appear somewhere.
+/// Entities, cities, printers and OBS inputs that appear somewhere.
 fn link_needs(config: &Config, settings: &Settings) -> nexus_links::Needs {
     let mut found = nexus_links::Needs::default();
     let slider = |target: &str| target.strip_prefix(HOME).map(str::to_owned);
@@ -787,6 +787,9 @@ fn link_needs(config: &Config, settings: &Settings) -> nexus_links::Needs {
             match b.element_type.as_str() {
                 "weather" if !data.trim().is_empty() => {
                     found.cities.extend([data.trim().to_owned()])
+                }
+                "printer" if !data.trim().is_empty() => {
+                    found.printers.extend([data.trim().to_owned()])
                 }
                 "category_volume" => found.entities.extend(slider(data)),
                 _ => {}
@@ -973,6 +976,7 @@ mod tests {
             "pages": {"Home": {"rows": 1, "cols": 1, "buttons": [
                 {"elementType": "category_volume", "widgetData": "ha:light.sala"},
                 {"elementType": "weather", "widgetData": "Milano"},
+                {"elementType": "printer", "widgetData": " 192.168.1.30 "}, {"elementType": "printer"},
                 {"elementType": "button", "actionType": "home_assistant", "actionValue": "script.a",
                  "holdAction": {"type": "home_assistant", "value": "lock.porta"}},
                 {"elementType": "folder", "folder": {"rows": 1, "cols": 1, "buttons": [
@@ -988,6 +992,7 @@ mod tests {
             "light.sala light.studio lock.porta script.a"
         );
         assert_eq!(all(&needs.cities), "Milano Roma");
+        assert_eq!(all(&needs.printers), "192.168.1.30");
         assert_eq!(all(&needs.obs_inputs), "Mic/Aux");
     }
 }

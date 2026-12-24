@@ -224,7 +224,7 @@
           <div class="uses">
             {#each used as u (u.name)}
               <button onclick={() => visit(u)}><span>{u.name}</span><small>{things(u)}</small><i class="fa-solid fa-chevron-right"></i></button>
-            {:else}<p>{tr('On no button, for now.')}</p>{/each}
+            {:else}<p>{now.id === 'phone' ? tr('No button turns the phone’s screen on or off.') : tr('On no button, for now.')}</p>{/each}
           </div>
           <div class="row end">
             <button disabled={busy} onclick={() => test(now)}>{busy ? tr('One moment…') : tr('Test')}</button>

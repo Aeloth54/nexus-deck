@@ -8,6 +8,7 @@
   import { iconOf, type HomeEntity } from './home.svelte'
   import IconPicker from './IconPicker.svelte'
   import PageSettings from './PageSettings.svelte'
+  import Printers from './Printers.svelte'
   import type { Program } from './ProgramPicker.svelte'
   import { api, attempt, commit, grid, remove, selected, studio } from './store.svelte'
   import TryIt from './TryIt.svelte'
@@ -48,6 +49,12 @@
     if (b!.name && b!.name !== tr('Home')) return
     b!.name = e.name
     b!.icon = iconOf(e.id)
+    commit()
+  }
+  /** The name comes from the printer, unless the user wrote one. */
+  function printer(address: string, name?: string) {
+    b!.widgetData = address
+    if (name && (!b!.name || b!.name === tr('3D printer'))) b!.name = name
     commit()
   }
   async function folder() {
@@ -112,6 +119,8 @@
         <label for="what">{tr('City')}</label>
         <input id="what" value={data} onchange={(e) => set('widgetData', e.currentTarget.value.trim())} />
         <p>{tr('The city name is sent to open-meteo.com.')}</p>
+      {:else if b.elementType === 'printer'}
+        <Printers value={data} onpick={printer} />
       {:else if b.elementType === 'timer'}
         <label for="what">{tr('Minutes')}</label>
         <input id="what" type="number" min="1" max="999" value={+data || 5} onchange={(e) => set('widgetData', e.currentTarget.value)} />

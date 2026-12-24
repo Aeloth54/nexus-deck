@@ -287,6 +287,7 @@ fn item(i: usize, b: &Button, walls: &[String]) -> ItemView {
             .position(|w| Some(w.as_str()) == data)
             .map(|n| n.to_string()),
         "category_volume" | "sys_stat" | "dice" | "weather" | "timer" => data.map(str::to_owned),
+        "printer" => data.map(|d| d.trim().to_owned()),
         _ => None,
     };
     let hidden = b.extra.get("hiddenDevices").and_then(Value::as_array);

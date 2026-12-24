@@ -99,6 +99,8 @@ pub struct Host {
     pub restart: Box<dyn Fn() + Send + Sync>,
     /// The address to open on the phone.
     pub phone_address: Box<dyn Fn() -> Option<String> + Send + Sync>,
+    /// The PC's address on the home network, even if phones can't connect.
+    pub home_address: Box<dyn Fn() -> Option<std::net::IpAddr> + Send + Sync>,
     /// Whoever connects from the PC itself comes in without approval. False only in tests.
     pub trust_local: bool,
     /// Updates. It may block for a few seconds.
@@ -113,6 +115,7 @@ impl Default for Host {
             autostart: Box::new(|_| false),
             restart: Box::new(|| {}),
             phone_address: Box::new(|| None),
+            home_address: Box::new(|| None),
             trust_local: true,
             update: Box::new(|_| Update::default()),
             installed: false,

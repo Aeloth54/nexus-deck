@@ -6,6 +6,7 @@
   import Icon from './Icon.svelte'
   import Meter from './Meter.svelte'
   import Player from './Player.svelte'
+  import Printer from './Printer.svelte'
   import { mute, openPanel, pc, press, tapId, type Item } from './link.svelte'
   import Timer from './Timer.svelte'
   import Volume from './Volume.svelte'
@@ -198,6 +199,8 @@
     </button>
   {:else if item.kind === 'weather' && item.target}
     <Weather city={item.target} />
+  {:else if item.kind === 'printer'}
+    <Printer {item} />
   {:else if item.kind === 'timer' || item.kind === 'stopwatch'}
     <Timer {item} id={tapId(page, ...at)} />
   {:else if item.kind === 'wallpaper' && desktop}

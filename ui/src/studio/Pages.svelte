@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tr } from '../tr'
+  import Icon from '../Icon.svelte'
   import { backdrop } from '../backdrop'
   import Tiles from '../Tiles.svelte'
   import BoardPicker from './BoardPicker.svelte'
@@ -325,7 +326,7 @@
             {#each section.kinds.filter((k) => studio.folder === null || k.id !== 'folder') as kind (kind.id)}
               <button draggable="true" ondragstart={(e) => e.dataTransfer?.setData('text/plain', kind.id)} onclick={() => put(kind.make)}
                 oncontextmenu={(e) => openMenu(e, [{ icon: 'fa-solid fa-plus', name: spot ? tr('Put in the selected cell') : tr('Add to the page'), run: () => put(kind.make) }])}>
-                <i class={kind.icon}></i><span>{kind.name}</span>
+                <span class="icon"><Icon icon={kind.icon} /></span><span>{kind.name}</span>
               </button>
             {/each}
           </div>
@@ -368,7 +369,7 @@
   .library button { background: var(--s1); text-align: left; display: flex; align-items: center; gap: 10px; cursor: grab; }
   .library button:hover { background: var(--s2); }
   .library .from { grid-column: span 2; cursor: pointer; }
-  .library i { width: 18px; text-align: center; color: var(--blue); flex: none; }
+  .library .icon { width: 18px; display: grid; place-items: center; color: var(--blue); flex: none; }
   .library span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .phone { position: relative; transform-origin: 0 0; }
   .look { position: absolute; inset: 0; background: var(--bg) center / cover; border-radius: 12px; padding-top: 9px; isolation: isolate; }

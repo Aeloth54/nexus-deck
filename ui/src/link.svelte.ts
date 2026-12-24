@@ -67,6 +67,13 @@ export interface Weather {
   text: string
   icon: string
 }
+export interface PrinterState {
+  phase: 'off' | 'denied' | 'starting' | 'idle' | 'printing' | 'paused' | 'done' | 'cancelled' | 'failed'
+  percent: number | null
+  /** Estimated minutes to the end. */
+  left: number | null
+  file: string
+}
 export interface EntityState {
   id: string
   text: string
@@ -173,6 +180,7 @@ type FromPc =
   | ({ t: 'panel' } & Panel)
   | { t: 'obs'; on: string[] }
   | { t: 'weather'; list: Record<string, Weather> }
+  | { t: 'printers'; list: Record<string, PrinterState> }
   | { t: 'spotify'; on: boolean; liked: boolean | null }
   | ({ t: 'list'; items: ListItem[] } & Source)
   | { t: 'openspotify' }
@@ -240,6 +248,7 @@ export const pc = $state({
   /** OBS commands of the buttons that are active now. */
   obs: [] as string[],
   weather: {} as Record<string, Weather>,
+  printers: {} as Record<string, PrinterState>,
   spotify: false,
   /** Is the current track among the favorites? null = not known. */
   liked: null as boolean | null,
@@ -391,6 +400,8 @@ export function connect(studio = false) {
       pc.obs = m.on
     } else if (m.t === 'weather') {
       pc.weather = m.list
+    } else if (m.t === 'printers') {
+      pc.printers = m.list
     } else if (m.t === 'spotify') {
       pc.spotify = m.on
       pc.liked = m.liked
