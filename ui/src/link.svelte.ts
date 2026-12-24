@@ -283,6 +283,10 @@ function enter(nonce: string) {
   return key ? hmac(key, `enter:${nonce}`) : ''
 }
 
+/** An Android phone never approved, outside the app: it can choose to install it. */
+export const stranger = () =>
+  !phoneApp && /Android/.test(navigator.userAgent) && !localStorage.getItem('nexus-key')
+
 let socket: WebSocket | undefined
 let silence = 0
 let retry = 500

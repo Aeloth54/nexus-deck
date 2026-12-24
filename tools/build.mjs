@@ -2,7 +2,7 @@
 // don't end up in the program. If `~/.nexus-firma` (or the `NEXUS_FIRMA` folder) has
 // `aggiornamenti.key`, the installer is signed too.
 import { execFileSync } from 'node:child_process'
-import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { copyFileSync, existsSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -33,4 +33,6 @@ for (const code of ['latin1', 'utf16le']) {
 const key = join(process.env.NEXUS_FIRMA ?? join(home, '.nexus-firma'), 'aggiornamenti.key')
 if (existsSync(key)) run(['tauri', 'signer', 'sign', '--app-version', version, '-f', key, '-p', process.env.NEXUS_FIRMA_PASSWORD ?? '', file])
 else console.log('No key: the installer is not signed, other Nexus copies won\'t accept it as an update.')
-console.log(readdirSync(out).filter((f) => f.includes(version)).join('\n'))
+// Published beside the installer, always with the same name: the links to it don't change.
+copyFileSync(join(root, 'crates', 'nexus-server', 'assets', 'nexus.apk'), join(out, 'Nexus.apk'))
+console.log(readdirSync(out).filter((f) => f.includes(version) || f === 'Nexus.apk').join('\n'))

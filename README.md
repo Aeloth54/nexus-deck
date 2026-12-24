@@ -17,9 +17,13 @@ The interface is in English and Italian.
 
 1. Download `Nexus_…_x64-setup.exe` from the [releases page](https://github.com/Aeloth54/nexus-deck/releases) and open it. It has no paid code-signing certificate, so Windows SmartScreen may say the publisher is unknown.
 2. Nexus lives next to the clock: click it to open the Studio.
-3. In **System → Phone**, turn on "Use Nexus from the phone" and scan the code.
-4. The phone shows a number: approve the matching one in the Studio.
-5. The PC serves the Android app at `http://<PC address>:8100/app/nexus.apk`.
+3. In **System → Phone**, turn on "Use Nexus from the phone" and scan the code with the phone's camera.
+4. The phone offers to install the Nexus app, straight from the PC: no cable, no developer options. You can also use Nexus in the browser.
+5. The phone shows a number: approve the matching one in the Studio.
+
+The same app is on the releases page: [`Nexus.apk`](https://github.com/Aeloth54/nexus-deck/releases/latest/download/Nexus.apk). After the first time, the phone updates from the PC.
+
+On Android 15 or later, the permission to turn the screen off can be blocked for apps installed by hand: open Nexus in the phone's app settings and choose "Allow restricted settings" from the menu.
 
 Updates install by themselves, and only if they are signed by the publisher of Nexus.
 

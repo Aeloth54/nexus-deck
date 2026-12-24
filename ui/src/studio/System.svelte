@@ -217,8 +217,9 @@
       <img src="/api/phone/qr.svg" alt={tr('QR code with the address of Nexus')} width="132" height="132" />
       <span>
         <b>{tr('Connect a phone')}</b>
-        <small>{tr('Scan the code with the phone, or open')} <code>{address}</code></small>
-        <small>{tr('The phone shows a number: approve the same one here.')}</small>
+        <small>{tr('Scan the code with the phone’s camera, or open')} <code>{address}</code></small>
+        <small>{tr('The phone offers to install the Nexus app, straight from this PC. No cable needed.')}</small>
+        <small>{tr('Then it shows a number: approve the same one here.')}</small>
         <span><button onclick={() => copyAddress(address)}>{tr('Copy address')}</button></span>
       </span>
     </div>
