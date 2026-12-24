@@ -1,12 +1,42 @@
 # Nexus
 
-A desk console for Windows: buttons and widgets on an old Android phone, app volumes on six physical faders.
+**Turn an old Android phone into a control deck for your Windows PC.** Free, open source, all on your home network: no cloud, no account.
 
-- **On the phone**: apps, macros, music, games, wallpapers, weather, batteries, temperatures, Spotify, OBS and your Home Assistant devices.
-- **On the PC**: Nexus Studio, where you lay out the pages and connect everything else.
-- **The faders** (optional): a Raspberry Pi Pico with six potentiometers. Nexus uploads the firmware for you.
+![The Nexus home page on the phone: music, weather, wallpapers, apps and volumes](.github/images/deck-home.png)
 
-The interface is in English and Italian.
+- **Apps and macros**: open programs, websites and folders, send shortcuts, chain actions, one page per game.
+- **A volume for every app**: browser, music, game and chat, each with its own slider. Real faders too, if you like building things.
+- **Home Assistant**: pick the pieces of the dashboards you already have. Names, icons and colors come along.
+- **Wallpapers**: one photo lined up across screens of different sizes, changed with a tap.
+- **And also**: Spotify, OBS, weather, timers, temperatures, batteries.
+
+| Home Assistant | Streaming |
+|---|---|
+| ![Lights, blinds, vacuum and heating](.github/images/deck-home-assistant.png) | ![OBS scenes, microphone and batteries](.github/images/deck-streaming.png) |
+
+## A volume for every app
+
+![Moving the volumes of the apps from the phone](.github/images/volumes.gif)
+
+The optional faders are a Raspberry Pi Pico with six potentiometers: Nexus uploads the firmware for you.
+
+## One photo on every screen
+
+![A photo dragged until it lines up on three screens](.github/images/wallpapers.gif)
+
+Nexus works out the real size of each screen, so the picture continues straight from one to the next, and the mouse does too.
+
+## Nexus Studio
+
+You lay out everything on the PC: drag the buttons, resize them, try them. The phone follows at once.
+
+![Nexus Studio, where the pages are laid out](.github/images/studio-pages.png)
+
+| Wallpapers | Volumes |
+|---|---|
+| ![Placing a photo behind the screens](.github/images/studio-screens.png) | ![The volumes and their apps](.github/images/studio-audio.png) |
+
+The interface is in English and Italian. The pictures show the real interface with sample data; the desk is drawn.
 
 ## Requirements
 
