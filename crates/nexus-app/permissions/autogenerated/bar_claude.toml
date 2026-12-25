@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-bar-claude"
+description = "Enables the bar_claude command without any pre-configured scope."
+commands.allow = ["bar_claude"]
+
+[[permission]]
+identifier = "deny-bar-claude"
+description = "Denies the bar_claude command without any pre-configured scope."
+commands.deny = ["bar_claude"]

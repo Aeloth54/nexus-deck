@@ -51,6 +51,10 @@ pub fn router() -> Router<Arc<App>> {
         .route("/api/screens/photos", get(photos))
         .route("/api/screens/preview", get(preview))
         .route("/api/screens/show", post(show_photo))
+        .route("/api/bar", get(bar).put(set_bar))
+        .route("/api/bar/pins", put(set_pins))
+        .route("/api/bar/icons", put(set_icons))
+        .route("/api/bar/icon", get(pin_icon))
         .route("/api/spotify", post(spotify_login).delete(spotify_logout))
         .route("/spotify/callback", get(spotify_back))
         .route("/api/update", axum::routing::post(update))
@@ -518,6 +522,57 @@ async fn screens(State(app): Shared) -> Json<Value> {
         "monitors": monitors.collect::<Vec<_>>(),
         "mouse": mouse, "shown": shown, "error": now.error,
     }))
+}
+
+/// The bar and the screens it can be on.
+async fn bar(State(app): Shared) -> Json<Value> {
+    let bar = app.desk.settings().borrow().bar.clone();
+    let monitors = app.desk.screens.state().monitors;
+    let monitors = monitors.iter().map(|m| {
+        json!({
+            "id": m.id, "name": m.name, "primary": m.primary, "place": m.place,
+            "wide": f64::from(m.area.w) / f64::from(m.area.h.max(1)),
+            "usual": nexus_config::snap::usual(m.area.w, m.area.h),
+        })
+    });
+    Json(json!({
+        "bar": bar, "monitors": monitors.collect::<Vec<_>>(),
+        "layouts": nexus_config::snap::ready(),
+    }))
+}
+
+async fn set_bar(State(app): Shared, Json(new): Json<nexus_config::Bar>) -> Answer {
+    blocking(move || {
+        app.desk.set_bar(new)?;
+        Ok(Json(json!({})))
+    })
+    .await?
+}
+
+/// The icon of a pinned app, for the bar in the Studio.
+async fn pin_icon(State(app): Shared, Query(IconOf { path }): Query<IconOf>) -> Answer {
+    let path = path.to_string_lossy().into_owned();
+    let pinned = |b: &nexus_config::Bar| b.pins.iter().any(|p| p.path == path);
+    if !pinned(&app.desk.settings().borrow().bar) {
+        return Err(oops(tr!("Program not found")));
+    }
+    blocking(move || Ok(Json(json!({ "icon": nexus_bar::icon(&path) })))).await?
+}
+
+async fn set_icons(State(app): Shared, Json(new): Json<Vec<String>>) -> Answer {
+    blocking(move || {
+        app.desk.set_icons(new)?;
+        Ok(Json(json!({})))
+    })
+    .await?
+}
+
+async fn set_pins(State(app): Shared, Json(new): Json<Vec<nexus_config::Pin>>) -> Answer {
+    blocking(move || {
+        app.desk.set_pins(new)?;
+        Ok(Json(json!({})))
+    })
+    .await?
 }
 
 #[derive(Deserialize)]

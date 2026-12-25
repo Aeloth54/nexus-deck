@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-bar-speed"
+description = "Enables the bar_speed command without any pre-configured scope."
+commands.allow = ["bar_speed"]
+
+[[permission]]
+identifier = "deny-bar-speed"
+description = "Denies the bar_speed command without any pre-configured scope."
+commands.deny = ["bar_speed"]

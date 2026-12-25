@@ -556,3 +556,11 @@ export function confirmVolume() {
   forget(false)
 }
 export const answerPhone = (id: number, ok: boolean) => send({ t: 'pair', id, ok })
+
+/** The mouse wheel on a volume. */
+export function wheel(e: WheelEvent, id: string) {
+  const level = pc.volumes[id]?.level
+  if (level === null || level === undefined) return
+  dragVolume(id, level - Math.sign(e.deltaY) * 2)
+  endDrag(id)
+}

@@ -1,0 +1,131 @@
+// The program that holds the bar (`crates/nexus-app/src/bar.rs`): windows, icons and the room for panels.
+import { attempt, api } from '../studio/store.svelte'
+
+export interface Task { id: number; title: string; path: string; exe: string; name: string; active: boolean; away: boolean; calls: boolean }
+export interface Pin { name: string; path: string; exe: string }
+export type Edge = 'top' | 'bottom' | 'left' | 'right'
+/** An icon next to the clock. */
+export interface TrayIcon { id: number; name: string; path: string; image: string }
+export interface Notice { id: number; app: string; path: string; title: string; text: string; when: number }
+export interface Program { name: string; path: string; exe: string }
+/** Attached to the edge, off it, or off it with its three zones apart. */
+export type Look = 'fixed' | 'floating' | 'pieces'
+interface View {
+  edge: Edge; look: Look
+  /** The Start menu is only a search, in the middle of the screen. */
+  search: boolean
+  start: string[]; center: string[]; end: string[]; pins: Pin[]; icons: string[]; tasks: Task[]
+  /** Whether the Start menu is on this bar. */
+  menu: boolean
+  /** Only on one of the bars. */
+  tray: TrayIcon[] | null
+  /** Nothing if Windows doesn't let them be read. */
+  notices: Notice[] | null
+  speed: Speed
+}
+export interface Speed { stage: 'never' | 'ping' | 'down' | 'up' | 'done' | 'busy' | 'failed'; ping: number | null; down: number | null; up: number | null; when: number }
+export interface Found { name: string; path: string; folder: boolean }
+export type Power = 'lock' | 'sleep' | 'restart' | 'shutdown' | 'signout'
+type Do = { t: 'toggle' | 'minimize' | 'close'; id: number } | { t: 'launch' | 'reveal'; path: string } | { t: 'back' | 'studio' }
+  | { t: 'hover'; id: number; on: boolean } | { t: 'show'; id: number } | { t: 'run'; text: string; admin: boolean }
+  | { t: 'dismiss'; id: number | null } | { t: 'power'; what: Power }
+
+/** The Studio shows the same bar, but only to arrange it. */
+const onBar = location.pathname.startsWith('/bar')
+const tauri = onBar && (window as { __TAURI_INTERNALS__?: { invoke<T>(name: string, values?: object): Promise<T> } }).__TAURI_INTERNALS__
+const ask = <T>(name: string, values?: object) => (tauri ? tauri.invoke<T>(name, values) : Promise.resolve(null))
+
+export const bar = $state<View>({ edge: 'top', look: 'fixed', search: false, start: [], center: [], end: [], pins: [], icons: [], tasks: [], menu: false, tray: null, notices: [], speed: { stage: 'never', ping: null, down: null, up: null, when: 0 } })
+Object.assign(window, { nexusBar: (piece: Partial<View>) => Object.assign(bar, piece) })
+ask<Partial<View>[]>('bar_state').then((pieces) => pieces?.forEach((piece) => Object.assign(bar, piece)))
+
+export const act = (what: Do) => void ask('bar_do', { what })
+/** Where the open panels are: the rest of the window lets the mouse through. */
+export const room = (panels: [number, number, number, number][]) => void ask('bar_open', { panels })
+
+export interface MenuItem { name: string; keys: string; line: boolean; main: boolean; on: boolean; off: boolean; items: MenuItem[] }
+export type Touch = 'left' | 'twice' | 'middle' | 'right'
+/** A click on an icon. Without items the app showed something of its own, now closed; `stay`: the user is still on the bar. */
+export const askMenu = (id: number, touch: Touch) => ask<{ items: MenuItem[] | null; stay: boolean }>('bar_menu', { id, touch })
+/** `false` if the item is no longer there. */
+export const chooseMenu = (id: number, touch: Touch, path: [number, string][]) => ask<boolean>('bar_choose', { id, touch, path })
+
+/** What can be seen of the bar; nothing means all its strip. */
+export const shape = (shapes: [number, number, number, number][]) => void ask('bar_shape', { shapes })
+
+export const icons = $state<Record<string, string | null>>({})
+/** `again`: also if it was already asked for in vain. */
+export function wantIcon(path: string, again = false) {
+  if (again ? icons[path] : path in icons) return
+  icons[path] = null
+  const asked = onBar ? ask<string>('bar_icon', { path }) : api<{ icon: string | null }>(`bar/icon?path=${encodeURIComponent(path)}`).then((a) => a.icon)
+  asked.then((icon) => (icons[path] = icon)).catch(() => {})
+}
+
+export const programs = async () => (await ask<Program[]>('bar_apps')) ?? []
+
+/** Files and folders by name, on every disk. A newer search makes the older ones return nothing. `ready`: every disk was read.
+ * `used`: how many times each file was opened from here. */
+export const find = async (text: string, used: [string, number][]) => (await ask<{ list: Found[]; ready: boolean }>('bar_find', { text, used })) ?? { list: [], ready: true }
+/** The paths of the documents with these words inside. */
+export const inside = async (text: string) => (await ask<string[]>('bar_inside', { text })) ?? []
+export interface Known { kind: 'folder' | 'file' | 'program' | 'console' | 'address'; path: string }
+/** Whether it's something for the Run box of Windows. */
+export const known = (text: string) => ask<Known>('bar_known', { text })
+/** The open windows of every screen. */
+export const windows = async () => (await ask<Task[]>('bar_windows')) ?? []
+
+export interface Link { kind: 'wire' | 'wifi' | 'none'; name: string }
+export interface Network { name: string; bars: number; secured: boolean; on: boolean; ghz: string }
+export interface Vpn { name: string; on: boolean }
+export type Trouble = 'missing' | 'denied' | 'gone' | 'password' | 'failed'
+export interface Net { networks: Network[]; trouble: Trouble | null; vpns: Vpn[] }
+export const link = $state<Link>({ kind: 'wire', name: '' })
+export const readLink = () => void ask<Link>('bar_link').then((now) => now && Object.assign(link, now)).catch(() => {})
+export const look = () => ask<Net>('bar_net')
+/** Without a name it leaves the network in use. Without a password it uses the one Windows remembers. */
+export const joinWifi = (name: string | null, password: string | null) => ask<Trouble>('bar_wifi', { name, password })
+/** Returns the number of the error of Windows. */
+export const setVpn = (name: string, on: boolean) => ask<number>('bar_vpn', { name, on })
+export const radio = (what: 'wifi' | 'bluetooth') => ask('bar_radio', { what })
+export const speedTest = () => void ask('bar_speed')
+
+/** `reset` and `seen`: seconds since 1970. */
+export interface Limit { name: string; used: number; reset: number | null }
+export interface Plan { limits: Limit[]; seen: number }
+export interface Ai { claude: Plan | null; link: 'missing' | 'reading' | 'on' | 'failed'; line: boolean; antigravity: Plan | null }
+export const ai = $state<{ now: Ai | null }>({ now: null })
+export const readAi = () => void ask<Ai>('bar_ai').then((now) => now && (ai.now = now)).catch(() => {})
+/** The status line that Nexus once added to Claude Code. */
+export const removeLine = () => ask('bar_claude')
+
+/** An app on the bar: pinned, open, or both. */
+export interface App { path: string; name: string; exe?: string; pin: Pin | null; tasks: Task[] }
+const low = (path: string) => path.toLowerCase()
+const file = (path: string) => low(path).split('\\').at(-1)!
+export function apps(): App[] {
+  const list: App[] = bar.pins.map((pin) => ({ path: pin.path, name: pin.name, pin, tasks: [] }))
+  for (const task of bar.tasks) {
+    const its = list.find((a) => low(a.path) === low(task.path)) ?? list.find((a) => a.pin?.exe && a.pin.exe === task.exe)
+      // Some open inside another program, such as those of the Control Panel.
+      ?? list.find((a) => a.pin && !a.pin.exe && a.name === task.title)
+    if (its) its.tasks.push(task)
+    else list.push({ path: task.path, name: task.name, pin: null, tasks: [task] })
+  }
+  return list
+}
+export function togglePin(app: App) {
+  const exe = app.exe ?? app.tasks[0]?.exe ?? file(app.path)
+  const pins = app.pin ? bar.pins.filter((p) => p.path !== app.pin!.path) : [...bar.pins, { name: app.name, path: app.path, exe: exe.endsWith('.exe') ? exe : '' }]
+  // Nexus saves it and tells every bar.
+  attempt(api('bar/pins', 'PUT', pins))
+}
+/** The pinned apps in a new order. */
+export function orderPins(paths: string[]) {
+  bar.pins = [...bar.pins].sort((a, b) => paths.indexOf(a.path) - paths.indexOf(b.path))
+  attempt(api('bar/pins', 'PUT', $state.snapshot(bar.pins)))
+}
+export function toggleIcon(icon: TrayIcon) {
+  const icons = bar.icons.includes(icon.path) ? bar.icons.filter((p) => p !== icon.path) : [...bar.icons, icon.path]
+  attempt(api('bar/icons', 'PUT', icons))
+}

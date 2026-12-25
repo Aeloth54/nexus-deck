@@ -18,6 +18,7 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 mime_guess = "2.0.5"
 nexus-actions = { version = "0.1.0", path = "../nexus-actions" }
 nexus-apps = { version = "0.1.0", path = "../nexus-apps" }
+nexus-bar = { version = "0.1.0", path = "../nexus-bar" }
 nexus-audio = { version = "0.1.0", path = "../nexus-audio" }
 nexus-config = { version = "0.1.0", path = "../nexus-config" }
 nexus-core = { version = "0.1.0", path = "../nexus-core" }

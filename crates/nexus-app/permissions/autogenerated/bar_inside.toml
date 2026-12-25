@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-bar-inside"
+description = "Enables the bar_inside command without any pre-configured scope."
+commands.allow = ["bar_inside"]
+
+[[permission]]
+identifier = "deny-bar-inside"
+description = "Denies the bar_inside command without any pre-configured scope."
+commands.deny = ["bar_inside"]

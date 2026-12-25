@@ -154,6 +154,7 @@ It uses the [PawnIO](https://pawnio.eu/) driver, installed separately.
 | [markup5ever](https://github.com/servo/html5ever) | 0.40.0 | MIT OR Apache-2.0 |
 | [matchit](https://github.com/ibraheemdev/matchit) | 0.8.4 | MIT AND BSD-3-Clause |
 | [memchr](https://github.com/BurntSushi/memchr) | 2.8.4 | Unlicense OR MIT |
+| [memmap2](https://github.com/RazrFalcon/memmap2-rs) | 0.9.12 | MIT OR Apache-2.0 |
 | [mime](https://github.com/hyperium/mime) | 0.3.18 | MIT OR Apache-2.0 |
 | [mime_guess](https://github.com/abonander/mime_guess) | 2.0.5 | MIT |
 | [minisign-verify](https://github.com/jedisct1/rust-minisign-verify) | 0.3.2 | MIT |

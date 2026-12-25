@@ -1,0 +1,263 @@
+<script module lang="ts">
+  export type Open = { what: 'start'; run?: boolean } | { what: 'media' | 'tray' | 'stats' | 'volume' | 'notices' | 'clock' | 'ai' | 'net' | 'blank' } | { what: 'windows' | 'menu'; path: string }
+  export interface On { show(e: Event, next: Open): void; menu(e: MouseEvent, next: Open): void; icon(e: MouseEvent, icon: TrayIcon, touch: Touch): void; shut(): void }
+</script>
+
+<!-- What can be seen of the bar: on the edge of the screen, and in the Studio where it's arranged. -->
+<script lang="ts">
+  import type { Snippet } from 'svelte'
+  import { tr, locale } from '../tr'
+  import { clock } from '../clock.svelte'
+  import { media, mute, pc, wheel } from '../link.svelte'
+  import type { Arranger } from './arrange.svelte'
+  import { act, ai, apps, bar, icons, link, orderPins, wantIcon, type App, type Touch, type TrayIcon } from './host.svelte'
+  import { modules, ZONES } from './modules'
+  import TrayButton from './TrayButton.svelte'
+
+  const nothing: On = { show() {}, menu() {}, icon() {}, shut() {} }
+  let { on = nothing, box = $bindable(), startKey = $bindable(), opened, edit, sample = false, children }: {
+    on?: On; box?: HTMLElement; startKey?: HTMLElement; opened?: string
+    /** Its pieces can be dragged. */
+    edit?: Arranger
+    /** Inside the Studio. */
+    sample?: boolean
+    children?: Snippet
+  } = $props()
+
+  const upright = $derived(bar.edge === 'left' || bar.edge === 'right')
+  const list = $derived(apps())
+  $effect(() => list.forEach((a) => wantIcon(a.path)))
+  const master = $derived(pc.volumes.master)
+  /** Loud, low, mute. */
+  const speaker = $derived(!master || master.muted ? 'fa-volume-xmark' : (master.level ?? 0) < 40 ? 'fa-volume-low' : 'fa-volume-high')
+  const meters = $derived([['CPU', pc.stats.cpu], ['GPU', pc.stats.gpu], ['RAM', pc.stats.ram]] as const)
+  const date = $derived(clock.day.toLocaleDateString(locale, upright ? { day: 'numeric', month: 'short' } : { weekday: 'short', day: 'numeric', month: 'short' }))
+  /** The limit closest to the end. */
+  const used = $derived(Math.max(-1, ...[ai.now?.claude, ai.now?.antigravity].flatMap((p) => p?.limits.map((l) => l.used) ?? [])))
+
+  const always = $derived((bar.tray ?? []).filter((i) => bar.icons.includes(i.path)))
+  const others = $derived((bar.tray?.length ?? 0) - always.length)
+  /** A pinned app that is moving, and the order it would leave. */
+  let held = $state<{ path: string; from: number; moving: boolean; order: string[] } | null>(null)
+  let dropped = false
+  function grab(e: PointerEvent, app: App) {
+    if (e.button || !app.pin) return
+    ;(e.currentTarget as Element).setPointerCapture(e.pointerId)
+    held = { path: app.path, from: upright ? e.clientY : e.clientX, moving: false, order: bar.pins.map((p) => p.path) }
+  }
+  function drag(e: PointerEvent) {
+    if (!held || !box) return
+    const here = upright ? e.clientY : e.clientX
+    if (!held.moving && Math.abs(here - held.from) < 6) return
+    if (!held.moving) on.shut()
+    held.moving = true
+    const before = (el: HTMLElement) => { const r = el.getBoundingClientRect(); return (upright ? r.top + r.height / 2 : r.left + r.width / 2) < here }
+    const others = [...box.querySelectorAll<HTMLElement>('[data-pin]')].filter((el) => el.dataset.pin !== held!.path)
+    const order = held.order.filter((p) => p !== held!.path)
+    order.splice(others.filter(before).length, 0, held.path)
+    held.order = order
+  }
+  function drop(save: boolean) {
+    if (held?.moving) {
+      if (save) orderPins(held.order)
+      act({ t: 'back' })
+      // The click that comes with letting go isn't a click on the app.
+      dropped = true
+      setTimeout(() => (dropped = false))
+    }
+    held = null
+  }
+  function touch(e: Event, app: App) {
+    if (dropped) return
+    if (!app.tasks.length) return act({ t: 'launch', path: app.path })
+    if (app.tasks.length > 1) return on.show(e, { what: 'windows', path: app.path })
+    on.shut()
+    const [task] = app.tasks
+    act({ t: 'toggle', id: task.id })
+  }
+  function middle(e: MouseEvent, app: App) {
+    if (e.button !== 1) return
+    e.preventDefault()
+    act({ t: 'launch', path: app.path })
+  }
+  function play(c: 'toggle' | 'next' | 'previous') {
+    media(c)
+    act({ t: 'back' })
+  }
+  /** Pieces that now have nothing to show. */
+  const blank = (id: string) => (id === 'start' && !bar.menu) || (id === 'tray' && !bar.tray?.length) || (id === 'media' && !pc.media) || (id === 'apps' && !list.length)
+</script>
+
+{#snippet piece(id: string)}
+  {#if id === 'start' && bar.menu}
+    <button class="key first" bind:this={startKey} onclick={(e) => on.show(e, { what: 'start' })} aria-label={tr('Start#menu')} aria-expanded={opened === 'start'}><i class="fa-solid fa-table-cells-large"></i></button>
+  {:else if id === 'tray' && bar.tray?.length}
+    <div class="icons">
+      {#each always as icon (icon.id)}<TrayButton {icon} touched={on.icon} />{/each}
+      {#if others}
+        <button class="key" onclick={(e) => on.show(e, { what: 'tray' })} aria-label={tr('Other icons')} title={tr('Other icons')}><i class={['fa-solid', { top: 'fa-chevron-down', bottom: 'fa-chevron-up', left: 'fa-chevron-right', right: 'fa-chevron-left' }[bar.edge]]}></i></button>
+      {/if}
+    </div>
+  {:else if id === 'notices'}
+    <button class="bell" onclick={(e) => on.show(e, { what: 'notices' })} aria-label={tr('Notifications')}>
+      <i class={['fa-solid fa-bell', { new: bar.notices?.length }]}></i>{#if bar.notices?.length}<b>{bar.notices.length}</b>{/if}
+    </button>
+  {:else if id === 'apps'}
+    <div class="apps">
+      {#each list as app (app.path)}
+        <button
+          class={['app', { run: app.tasks.length, on: app.tasks.some((t) => t.active), calls: app.tasks.some((t) => t.calls), held: held?.moving && held.path === app.path }]}
+          data-pin={app.pin?.path} style:order={held?.moving ? (app.pin ? held.order.indexOf(app.path) : list.length) : undefined}
+          onpointerdown={(e) => grab(e, app)} onpointermove={drag} onpointerup={() => drop(true)} onpointercancel={() => drop(false)}
+          title={app.tasks.length === 1 ? app.tasks[0].title : app.name}
+          aria-label={app.name}
+          onclick={(e) => touch(e, app)}
+          onmousedown={(e) => middle(e, app)}
+          oncontextmenu={(e) => on.menu(e, { what: 'menu', path: app.path })}
+        >
+          {#if icons[app.path]}<img src={icons[app.path]} alt="" draggable="false" />{:else}<i class="fa-solid fa-window-maximize"></i>{/if}
+          {#if app.tasks.length > 1}<small>{app.tasks.length}</small>{/if}
+        </button>
+      {/each}
+    </div>
+  {:else if id === 'media' && pc.media}
+    <div class="media">
+      {#if !upright}<button class="key" onclick={() => play('previous')} aria-label={tr('Previous track')}><i class="fa-solid fa-backward-step"></i></button>{/if}
+      <button class="key" onclick={() => play('toggle')} aria-label={pc.media.playing ? tr('Pause') : tr('Play')}><i class="fa-solid {pc.media.playing ? 'fa-pause' : 'fa-play'}"></i></button>
+      <button class="key" onclick={() => play('next')} aria-label={tr('Next track')}><i class="fa-solid fa-forward-step"></i></button>
+      {#if upright}
+        <button class="key" onclick={(e) => on.show(e, { what: 'media' })} aria-label={pc.media.title}><i class="fa-solid fa-music"></i></button>
+      {:else}
+        <button class="track" onclick={(e) => on.show(e, { what: 'media' })}><b>{pc.media.title}</b> <span>{pc.media.artist}</span></button>
+      {/if}
+    </div>
+  {:else if id === 'stats'}
+    <button class="stats" onclick={(e) => on.show(e, { what: 'stats' })}>
+      {#each meters as [name, value] (name)}
+        <span><em>{name}</em><u><i style:width="{value ?? 0}%"></i></u></span>
+      {/each}
+    </button>
+  {:else if id === 'ai'}
+    <button class="volume ai" title={tr('AI limits')} onclick={(e) => on.show(e, { what: 'ai' })}>
+      <i class="fa-solid fa-robot"></i><b class={{ full: used >= 90 }}>{used < 0 ? '–' : `${Math.round(used)}%`}</b>
+    </button>
+  {:else if id === 'net'}
+    <button class="key" title={link.name || tr('No internet')} aria-label={tr('Network')} onclick={(e) => on.show(e, { what: 'net' })}>
+      <i class={['fa-solid', { wire: 'fa-network-wired', wifi: 'fa-wifi', none: 'fa-plug-circle-xmark' }[link.kind]]}></i>
+    </button>
+  {:else if id === 'volume'}
+    <button class="volume" title={tr('Wheel: volume. Middle click: mute.')} onclick={(e) => on.show(e, { what: 'volume' })} onwheel={(e) => wheel(e, 'master')} onmousedown={(e) => e.button === 1 && (e.preventDefault(), mute('master'))}>
+      <i class="fa-solid {speaker}"></i><b>{master?.level ?? '–'}</b>
+    </button>
+  {:else if id === 'clock'}
+    <button class="clock" onclick={(e) => on.show(e, { what: 'clock' })}><span>{date}</span><b>{clock.time}</b></button>
+  {/if}
+{/snippet}
+
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div bind:this={box} class={['bar', bar.edge, bar.look, { upright, sample, edit, arranging: edit && !sample }]} oncontextmenu={(e) => !edit && on.menu(e, { what: 'blank' })}>
+  {#each ZONES as zone (zone)}
+    <div class="zone" data-zone={zone}>
+      {#each (edit?.layout ?? bar)[zone] as id (id)}
+        {#if edit}
+          <div class={['slot', { held: edit.held === id }]} data-id={id}>
+            <div class="hold" role="button" tabindex="0" title={modules[id]?.[0]} aria-label={modules[id]?.[0]} onpointerdown={(e) => edit.down(e, id)} onkeydown={(e) => edit.keys(e, id)}>
+              <div class="still" inert>
+                {#if blank(id)}<span class="ghost"><i class="fa-solid {modules[id]?.[1]}"></i></span>{:else}{@render piece(id)}{/if}
+              </div>
+            </div>
+            {#if sample}<button class="off" onclick={() => edit.remove(id)} aria-label={tr('Remove {0}', modules[id]?.[0] ?? id)} title={tr('Take off the bar')}><i class="fa-solid fa-xmark"></i></button>{/if}
+          </div>
+        {:else}{@render piece(id)}{/if}
+      {/each}
+    </div>
+  {/each}
+  {@render children?.()}
+</div>
+
+<style>
+  .bar { --off: 0px; position: fixed; inset: var(--off) var(--off) auto; height: 40px; background: var(--s1); padding: 0 6px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(min-content, 1fr); }
+  .bottom { inset: auto var(--off) var(--off); }
+  .upright { inset: var(--off) auto var(--off) var(--off); width: 56px; height: auto; padding: 6px 0; grid-template: minmax(0, 1fr) minmax(0, auto) minmax(min-content, 1fr) / 100%; }
+  .right { inset: var(--off) var(--off) var(--off) auto; }
+  .zone, .apps, .media { display: flex; align-items: center; min-width: 0; min-height: 0; gap: 2px; }
+  .zone { gap: 6px; }
+  .zone:nth-child(3) { justify-content: flex-end; }
+  .upright :is(.zone, .apps, .media) { flex-direction: column; }
+  .apps { overflow: auto; scrollbar-width: none; }
+  .floating, .pieces { --off: 6px; }
+  .floating, .pieces.arranging { border-radius: 12px; box-shadow: inset 0 0 0 1px var(--s3); overflow: hidden; }
+  .pieces { gap: 8px; }
+  .pieces:not(.arranging) { background: none; padding: 0; }
+  .pieces .zone { justify-self: start; max-width: 100%; padding: 0 6px; border-radius: 12px; background: var(--s1); box-shadow: inset 0 0 0 1px var(--s3); }
+  .pieces .zone:nth-child(2) { justify-self: center; }
+  .pieces .zone:nth-child(3) { justify-self: end; }
+  .pieces .zone:not(:has(> *)) { visibility: hidden; }
+  .upright.pieces .zone { align-self: start; justify-self: stretch; max-height: 100%; padding: 6px 0; }
+  .upright.pieces .zone:nth-child(2) { align-self: center; }
+  .upright.pieces .zone:nth-child(3) { align-self: end; }
+  button { border-radius: 7px; }
+  .bar button { flex: none; height: 32px; padding: 0 8px; display: flex; align-items: center; gap: 7px; }
+  .bar button:hover { background: var(--s3); }
+  .bar b { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .bar i { color: var(--dim); }
+  .upright button { width: 44px; height: auto; min-height: 36px; padding: 5px 0; flex-direction: column; justify-content: center; gap: 3px; }
+  .bar .app { position: relative; width: 40px; padding: 0; justify-content: center; }
+  .app img { width: 22px; height: 22px; }
+  .app::after { content: ''; position: absolute; left: 50%; bottom: 0; width: 0; height: 3px; border-radius: 2px; background: var(--dim); transform: translateX(-50%); transition: width 0.12s; }
+  .run::after { width: 6px; }
+  .on { background: var(--s2); }
+  .on::after { width: 18px; background: var(--blue); }
+  .calls::after { width: 18px; background: var(--gold); }
+  .calls { animation: call 0.9s ease-in-out 5 alternate; }
+  @keyframes call { to { background: var(--gold); } }
+  .first[aria-expanded='true'] { background: var(--s2); }
+  .bar .held { background: var(--s3); outline: 2px solid var(--gold); outline-offset: -2px; cursor: grabbing; }
+  .upright .app { height: 40px; }
+  .upright .app::after { left: 0; top: 50%; bottom: auto; width: 3px; height: 0; transform: translateY(-50%); }
+  .right .app::after { left: auto; right: 0; }
+  .upright .run::after { height: 6px; }
+  .upright :is(.on, .calls)::after { width: 3px; height: 18px; }
+  .app small { position: absolute; right: 3px; top: 1px; font-size: 10px; color: var(--dim); }
+  .bar .key { width: 32px; padding: 0; justify-content: center; }
+  .upright .key { width: 44px; min-height: 30px; }
+  .bar .first i { color: var(--blue); font-size: 16px; }
+  .icons { display: flex; flex: none; align-items: center; }
+  .upright .icons { flex-direction: column; }
+  .bar .new { color: var(--gold); }
+  .bar .track { flex: 0 1 auto; min-width: 0; max-width: 340px; display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .track span, .clock span { color: var(--dim); }
+  .stats span { display: flex; align-items: center; gap: 6px; margin-right: 5px; }
+  .stats em { font-style: normal; font-size: 11px; color: var(--dim); }
+  .stats u { width: 34px; height: 5px; border-radius: 3px; background: var(--s3); overflow: hidden; }
+  .stats u i { display: block; height: 100%; background: var(--blue); }
+  .upright .stats span { flex-direction: column; gap: 3px; margin: 0 0 3px; }
+  .bar .volume i { width: 18px; color: var(--blue); }
+  .volume b { min-width: 24px; text-align: right; }
+  .upright .volume b { text-align: center; }
+  .bar .full { color: var(--gold); }
+  .ai b { min-width: 0; }
+  .stats:hover u { background: var(--s1); }
+  .clock span { text-transform: capitalize; }
+  .upright .clock span { font-size: 11px; }
+  /* All of it can be seen: where there is less room than on the screen, it scrolls. */
+  .sample { position: absolute; min-width: max-content; grid-template-columns: repeat(3, max-content); justify-content: space-between; }
+  .upright.sample { min-width: 0; min-height: max-content; grid-template: repeat(3, max-content) / 100%; align-content: space-between; }
+  .arranging { grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(min-content, 1fr) auto; }
+  .upright.arranging { grid-template: minmax(0, 1fr) minmax(0, auto) minmax(min-content, 1fr) auto / 100%; }
+  .edit { gap: 6px; }
+  .edit .zone { outline: 1px dashed var(--dim); outline-offset: -3px; border-radius: 10px; min-width: 70px; }
+  .pieces.edit .zone { visibility: visible; }
+  .upright.edit .zone { min-width: 0; min-height: 60px; }
+  .slot, .hold, .still { display: flex; align-items: center; min-width: 0; min-height: 0; }
+  .slot { position: relative; border-radius: 7px; }
+  .hold { cursor: grab; touch-action: none; border-radius: 7px; }
+  .hold:hover { background: var(--s3); }
+  .slot.held { outline: 2px solid var(--gold); outline-offset: -2px; background: var(--s3); }
+  .slot.held .hold { cursor: grabbing; }
+  .ghost { display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 8px; color: var(--dim); white-space: nowrap; }
+  .bar .off { position: absolute; z-index: 1; right: -4px; top: -3px; width: 18px; height: 18px; min-height: 0; padding: 0; justify-content: center; border-radius: 50%; background: var(--dim); font-size: 10px; opacity: 0; }
+  .bar .off i { color: var(--bg); }
+  .bar .off:hover { background: var(--bad); }
+  .slot:hover .off, .off:focus-visible { opacity: 1; }
+</style>

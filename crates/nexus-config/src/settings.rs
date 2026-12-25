@@ -1,6 +1,6 @@
 //! Settings of the new Nexus, in a file of its own: the Python app's `config.json` isn't touched.
 
-use crate::{Config, ConfigError, Screens};
+use crate::{Bar, Config, ConfigError, Screens};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::path::Path;
@@ -30,6 +30,8 @@ pub struct Settings {
     pub language: Option<String>,
     #[serde(default)]
     pub screens: Screens,
+    #[serde(default)]
+    pub bar: Bar,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -72,6 +74,7 @@ impl Settings {
             use_faders: false,
             language: None,
             screens: Screens::default(),
+            bar: Bar::default(),
             extra: Map::new(),
         };
         settings.resize(settings.faders.len().max(FADERS));

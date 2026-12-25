@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-bar-icon"
+description = "Enables the bar_icon command without any pre-configured scope."
+commands.allow = ["bar_icon"]
+
+[[permission]]
+identifier = "deny-bar-icon"
+description = "Denies the bar_icon command without any pre-configured scope."
+commands.deny = ["bar_icon"]

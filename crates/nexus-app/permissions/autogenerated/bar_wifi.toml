@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-bar-wifi"
+description = "Enables the bar_wifi command without any pre-configured scope."
+commands.allow = ["bar_wifi"]
+
+[[permission]]
+identifier = "deny-bar-wifi"
+description = "Denies the bar_wifi command without any pre-configured scope."
+commands.deny = ["bar_wifi"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-bar-open"
+description = "Enables the bar_open command without any pre-configured scope."
+commands.allow = ["bar_open"]
+
+[[permission]]
+identifier = "deny-bar-open"
+description = "Denies the bar_open command without any pre-configured scope."
+commands.deny = ["bar_open"]

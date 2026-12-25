@@ -1,0 +1,353 @@
+<script lang="ts">
+  import { tick, untrack } from 'svelte'
+  import { tr, locale } from './tr'
+  import Calendar from './Calendar.svelte'
+  import { clock } from './clock.svelte'
+  import Icon from './Icon.svelte'
+  import { connect, dragVolume, endDrag, mute, pc, wheel } from './link.svelte'
+  import Meter from './Meter.svelte'
+  import Player from './Player.svelte'
+  import { act, apps, askMenu, bar, chooseMenu, icons, readAi, readLink, room, shape, toggleIcon, togglePin, wantIcon, type MenuItem, type Touch, type TrayIcon } from './bar/host.svelte'
+  import Ai from './bar/Ai.svelte'
+  import { Arranger } from './bar/arrange.svelte'
+  import Net from './bar/Net.svelte'
+  import Start from './bar/Start.svelte'
+  import TrayButton from './bar/TrayButton.svelte'
+  import TrayMenu from './bar/TrayMenu.svelte'
+  import Zones, { type On, type Open } from './bar/Zones.svelte'
+  import { api, attempt } from './studio/store.svelte'
+
+  connect(true)
+
+  const upright = $derived(bar.edge === 'left' || bar.edge === 'right')
+  const list = $derived(apps())
+  $effect(() => list.forEach((a) => wantIcon(a.path)))
+  const channels = $derived((pc.faders?.choices ?? []).filter((c) => !c.id.startsWith('ha:') && pc.volumes[c.id]))
+
+  const has = (id: string) => [bar.start, bar.center, bar.end].some((zone) => zone.includes(id))
+  const every = (seconds: number, read: () => void) => {
+    read()
+    const timer = setInterval(read, seconds * 1000)
+    return () => clearInterval(timer)
+  }
+  $effect(() => (has('net') ? every(5, readLink) : undefined))
+  $effect(() => (has('ai') ? every(30, readAi) : undefined))
+  let open = $state<Open | null>(null)
+  let arranging = $state(false)
+  let from: { getBoundingClientRect(): DOMRect } | undefined
+  let panel = $state<HTMLElement>()
+  let spot = $state({ x: 0, y: 0 })
+  const chosen = $derived(open && 'path' in open ? list.find((a) => a.path === (open as { path: string }).path) : undefined)
+
+  function show(e: Event, next: Open) {
+    const same = open && JSON.stringify(open) === JSON.stringify(next)
+    from = e.currentTarget as Element
+    open = same ? null : next
+    if (same) act({ t: 'back' })
+  }
+  /** The menu of an icon, above the panel with the icons. */
+  let asked = $state<{ icon: TrayIcon; touch: Touch; items: MenuItem[]; x: number; y: number } | null>(null)
+  let paper = $state<HTMLElement>()
+  /** While the app has the keyboard for its menu, the panel stays. Counts the questions. */
+  let asking = $state(0)
+  let turn = 0
+  async function ask(e: { clientX: number; clientY: number }, icon: TrayIcon, touch: Touch) {
+    const mine = ++turn
+    const { clientX: x, clientY: y } = e
+    asked = null
+    asking++
+    const answer = await askMenu(icon.id, touch).catch(() => null).finally(() => asking--)
+    if (mine !== turn) return
+    unmark()
+    if (answer?.items) asked = { icon, touch, items: answer.items, x, y }
+    else if (!answer?.stay) shut()
+  }
+  async function choose(path: [number, string][]) {
+    if (!asked) return
+    const { icon, touch, x, y } = asked
+    asked = null
+    asking++
+    const done = await chooseMenu(icon.id, touch, path).catch(() => false).finally(() => asking--)
+    // It changed in the meantime: here is the new one.
+    if (done) shut()
+    else ask({ clientX: x, clientY: y }, icon, touch)
+  }
+  function shut() {
+    turn++
+    asked = null
+    open = null
+    unmark()
+  }
+  /** Or the next touch would show the frame of the keyboard. */
+  const unmark = () => (document.activeElement as HTMLElement | null)?.blur()
+  let box = $state<HTMLElement>()
+  /** Between a bar and its edge. */
+  const gap = $derived(bar.look === 'fixed' ? 0 : 6)
+  $effect(() => {
+    void bar.edge
+    if (!box) return
+    const zones = [...box.querySelectorAll<HTMLElement>(':scope > .zone')]
+    // While its pieces move the bar is whole.
+    const parts = bar.look === 'pieces' && !arranging ? zones : [box]
+    const tell = () => shape(gap ? parts.filter((p) => p.childElementCount).map((p) => { const r = p.getBoundingClientRect(); return [r.x, r.y, r.width, r.height] }) : [])
+    const watch = new ResizeObserver(tell)
+    for (const one of [box, ...zones]) watch.observe(one)
+    // Music starts and ends without the size of the zone changing first.
+    const inside = new MutationObserver(tell)
+    for (const zone of zones) inside.observe(zone, { childList: true })
+    return () => (watch.disconnect(), inside.disconnect())
+  })
+  let startKey = $state<HTMLElement>()
+  // The Win key, and Win+R for a command: the program calls it after bringing the bar to the front.
+  Object.assign(window, {
+    nexusStart: (run: boolean) => {
+      if (open?.what === 'start' && !!open.run === run) {
+        shut()
+        return act({ t: 'back' })
+      }
+      asked = null
+      from = startKey
+      open = { what: 'start', run }
+    },
+  })
+  $effect(() => bar.notices?.forEach((n) => n.path && wantIcon(n.path)))
+  const ago = new Intl.RelativeTimeFormat(locale, { numeric: 'auto', style: 'short' })
+  function age(when: number) {
+    // Read again every minute.
+    void clock.time
+    const minutes = Math.round((when - Date.now()) / 60_000)
+    if (minutes > -60) return ago.format(Math.min(0, minutes), 'minute')
+    return minutes > -1440 ? ago.format(Math.round(minutes / 60), 'hour') : ago.format(Math.round(minutes / 1440), 'day')
+  }
+  $effect(() => {
+    if (open && 'path' in open && !chosen) open = null
+  })
+  /** The search in the middle of the screen. */
+  const middling = $derived(open?.what === 'start' && bar.search)
+  /** Next to what was touched, without going out of the window. */
+  function settle() {
+    if (!panel || !from) return tellRoom()
+    const a = from.getBoundingClientRect()
+    const [w, h] = [panel.offsetWidth, panel.offsetHeight]
+    const keep = (at: number, size: number, all: number) => Math.max(gap || 8, Math.min(at, all - size - (gap || 8)))
+    const { innerWidth: W, innerHeight: H } = window
+    if (middling) {
+      // The window begins from the edge of the bar and doesn't reach the other one.
+      const { width: sw, height: sh } = window.screen
+      const x = { top: (W - w) / 2, bottom: (W - w) / 2, left: (sw - w) / 2, right: W - (sw + w) / 2 }[bar.edge]
+      const y = { top: sh * 0.24, bottom: H - sh * 0.76, left: H * 0.24, right: H * 0.24 }[bar.edge]
+      spot = { x: Math.round(x), y: Math.round(y) }
+      return tellRoom()
+    }
+    spot = upright
+      ? { x: bar.edge === 'left' ? gap + 56 + 8 : W - gap - 56 - 8 - w, y: keep(a.top + a.height / 2 - h / 2, h, H) }
+      : { x: keep(a.left + a.width / 2 - w / 2, w, W), y: bar.edge === 'top' ? gap + 40 + 8 : H - gap - 40 - 8 - h }
+    tellRoom()
+  }
+  let corner = $state({ x: 0, y: 0 })
+  function tellRoom() {
+    const all: [number, number, number, number][] = []
+    if (panel && from) all.push([spot.x, spot.y, panel.offsetWidth, panel.offsetHeight])
+    if (paper && asked) {
+      const [w, h] = [paper.offsetWidth, paper.offsetHeight]
+      const { innerWidth: W, innerHeight: H } = window
+      // At the mouse, but never on the bar.
+      const thick = gap + (upright ? 56 : 40) + 8
+      const side = (edge: string) => (bar.edge === edge ? thick : gap || 8)
+      const fit = (at: number, size: number, all: number, low: number, high: number) => Math.max(low, Math.min(at, all - size - high))
+      const [x, y] = [fit(asked.x, w, W, side('left'), side('right')), fit(asked.y, h, H, side('top'), side('bottom'))]
+      corner = { x, y }
+      all.push([x, y, w, h])
+    }
+    room(all)
+  }
+  $effect(() => {
+    void [asked, bar.edge, gap]
+    if (!paper) return untrack(tellRoom)
+    const watch = new ResizeObserver(tellRoom)
+    watch.observe(paper)
+    return () => watch.disconnect()
+  })
+  $effect(() => {
+    void [open, bar.edge, gap]
+    if (!panel) return untrack(tellRoom)
+    const watch = new ResizeObserver(settle)
+    watch.observe(panel)
+    tick().then(settle)
+    return () => watch.disconnect()
+  })
+
+  function menu(e: MouseEvent, next: Open) {
+    e.preventDefault()
+    e.stopPropagation()
+    show(e, next)
+    // The bar itself is as long as the screen: what counts is where the mouse is.
+    if (next.what === 'blank') from = { getBoundingClientRect: () => new DOMRect(e.clientX, e.clientY, 0, 0) }
+  }
+  /** An icon on the bar itself: no other panel has to stay open. */
+  function icon(e: MouseEvent, icon: TrayIcon, touch: Touch) {
+    open = null
+    ask(e, icon, touch)
+  }
+  const on: On = { show, menu, icon, shut }
+  function escape() {
+    if (asked) return (asked = null)
+    shut()
+    arranging = false
+    act({ t: 'back' })
+  }
+  const arrange = new Arranger({
+    now: () => bar, box: () => box, upright: () => upright,
+    async save(layout) {
+      Object.assign(bar, layout)
+      const now = await api<{ bar: object }>('bar').catch(() => null)
+      if (now) attempt(api('bar', 'PUT', { ...now.bar, ...layout }))
+    },
+  })
+  function pick(run: () => void) {
+    run()
+    shut()
+  }
+</script>
+
+<svelte:window onpointermove={arrange.move} onpointerup={arrange.up} onpointercancel={arrange.up} onblur={() => asking || shut()} oncontextmenu={(e) => e.preventDefault()} onkeydown={(e) => e.key === 'Escape' && escape()} onpointerdown={(e) => asked && !paper?.contains(e.target as Node) && (asked = null)} />
+
+
+<Zones {on} bind:box bind:startKey opened={open?.what} edit={arranging ? arrange : undefined}>
+  {#if arranging}<button class="done" onclick={() => ((arranging = false), act({ t: 'back' }))}><i class="fa-solid fa-check"></i>{#if !upright}{tr('Done')}{/if}</button>{/if}
+</Zones>
+
+{#if open}
+  <div class={['panel', open.what, { center: middling }]} bind:this={panel} style:left="{spot.x}px" style:top="{spot.y}px">
+    {#if open.what === 'volume'}
+      <header><h2>{tr('Volume')}</h2><span>{pc.output ?? ''}</span></header>
+      {#each channels as c (c.id)}
+        {const v = $derived(pc.volumes[c.id])}
+        <div class={['channel', { off: v.muted || !v.active }]}>
+          <button onclick={() => mute(c.id)} aria-label={tr('Mute {0}', c.name)} aria-pressed={v.muted}>
+            {#if v.muted}<i class="fa-solid fa-volume-xmark"></i>{:else}<Icon icon={c.icon} />{/if}
+          </button>
+          <span class="name">{c.name}</span>
+          <input
+            type="range" min="0" max="100" value={v.level ?? 0} aria-label={c.name} style:--v="{v.level ?? 0}%"
+            oninput={(e) => dragVolume(c.id, e.currentTarget.valueAsNumber)} onchange={() => endDrag(c.id)} onwheel={(e) => wheel(e, c.id)}
+          />
+          <b>{v.level ?? '–'}</b>
+        </div>
+      {/each}
+    {:else if open.what === 'stats'}
+      <Meter icon="fa-solid fa-microchip" name="CPU" value={pc.stats.cpu} />
+      <Meter icon="fa-solid fa-display" name="GPU" value={pc.stats.gpu} />
+      <Meter icon="fa-solid fa-memory" name="RAM" value={pc.stats.ram} />
+      {#if pc.stats.gpu_temp !== null}<Meter icon="fa-solid fa-temperature-half" name={tr('GPU temperature')} value={pc.stats.gpu_temp} unit="°" part={null} />{/if}
+      <button class="line" onclick={() => pick(() => act({ t: 'launch', path: 'taskmgr.exe' }))}><i class="fa-solid fa-chart-line"></i>{tr('Task Manager')}</button>
+    {:else if open.what === 'start'}<Start onclose={shut} center={bar.search} run={open.run} />
+    {:else if open.what === 'tray'}
+      {#each bar.tray ?? [] as icon (icon.id)}
+        <div class="window">
+          <TrayButton {icon} named touched={ask} />
+          <button class={['x', { on: bar.icons.includes(icon.path) }]} onclick={() => toggleIcon(icon)} aria-label={tr('Always visible: {0}', icon.name)} aria-pressed={bar.icons.includes(icon.path)} title={tr('Always visible')}><i class="fa-solid fa-thumbtack"></i></button>
+        </div>
+      {/each}
+    {:else if open.what === 'notices'}
+      <header>
+        <h2>{tr('Notifications')}</h2>
+        {#if bar.notices?.length}<button class="all" onclick={() => act({ t: 'dismiss', id: null })}>{tr('Clear all')}</button>{/if}
+      </header>
+      {#if !bar.notices}
+        <p>{tr('Windows doesn’t let Nexus read the notifications.')}</p>
+        <button class="line" onclick={() => pick(() => act({ t: 'launch', path: 'ms-settings:privacy-notifications' }))}><i class="fa-solid fa-gear"></i>{tr('Open the Windows settings')}</button>
+      {/if}
+      {#each bar.notices ?? [] as n (n.id)}
+        <div class="notice">
+          <button class="body" disabled={!n.path} onclick={() => pick(() => (act({ t: 'launch', path: n.path }), act({ t: 'dismiss', id: n.id })))}>
+            <small>{#if icons[n.path]}<img src={icons[n.path]} alt="" />{/if}{n.app}<time>{age(n.when)}</time></small>
+            <b>{n.title}</b>
+            {#if n.text}<span>{n.text}</span>{/if}
+          </button>
+          <button class="x" onclick={() => act({ t: 'dismiss', id: n.id })} aria-label={tr('Remove {0}', n.title)}><i class="fa-solid fa-xmark"></i></button>
+        </div>
+      {:else}{#if bar.notices}<p>{tr('Nothing new')}</p>{/if}{/each}
+    {:else if open.what === 'net'}<Net onclose={shut} />
+    {:else if open.what === 'ai'}<Ai />
+    {:else if open.what === 'media'}<Player />
+    {:else if open.what === 'clock'}<Calendar browse />
+    {:else if open.what === 'windows' && chosen}
+      {#each chosen.tasks as task (task.id)}
+        <div class="window">
+          <button class={['line', { on: task.active, away: task.away }]} onclick={() => pick(() => act({ t: 'toggle', id: task.id }))}><span>{task.title}</span></button>
+          <button class="x" onclick={() => act({ t: 'close', id: task.id })} aria-label={tr('Close {0}', task.title)}><i class="fa-solid fa-xmark"></i></button>
+        </div>
+      {/each}
+    {:else if open.what === 'menu' && chosen}
+      {const app = $derived(chosen)}
+      <button class="line" onclick={() => pick(() => act({ t: 'launch', path: app.path }))}><i class="fa-solid fa-plus"></i>{app.tasks.length ? tr('New window') : tr('Open')}</button>
+      <button class="line" onclick={() => pick(() => (togglePin(app), act({ t: 'back' })))}><i class="fa-solid {app.pin ? 'fa-link-slash' : 'fa-thumbtack'}"></i>{app.pin ? tr('Remove from the bar') : tr('Keep on the bar')}</button>
+      {#if app.tasks.length}
+        <button class="line" onclick={() => pick(() => app.tasks.forEach((t) => act({ t: 'close', id: t.id })))}><i class="fa-solid fa-xmark"></i>{app.tasks.length > 1 ? tr('Close all windows') : tr('Close#window')}</button>
+      {/if}
+    {:else}
+      <button class="line" onclick={() => pick(() => (arranging = true))}><i class="fa-solid fa-arrows-left-right"></i>{tr('Move the pieces')}</button>
+      <button class="line" onclick={() => pick(() => act({ t: 'studio' }))}><i class="fa-solid fa-gear"></i>{tr('Open the Studio')}</button>
+      <button class="line" onclick={() => pick(() => act({ t: 'launch', path: 'taskmgr.exe' }))}><i class="fa-solid fa-chart-line"></i>{tr('Task Manager')}</button>
+    {/if}
+  </div>
+{/if}
+{#if asked}
+  <div class="panel paper" bind:this={paper} style:left="{corner.x}px" style:top="{corner.y}px"><TrayMenu icon={asked.icon} items={asked.items} {choose} /></div>
+{/if}
+
+<style>
+  :global(html), :global(body) { background: transparent; font-size: 13px; }
+  .notices header { position: sticky; top: -14px; margin: -14px -14px 0; padding: 14px 14px 8px; background: var(--s1); }
+  .net.panel { width: 340px; }
+  .ai.panel { width: 300px; }
+  button { border-radius: 7px; }
+  .done { height: 26px; align-self: center; margin-left: 6px; padding: 0 10px; display: flex; align-items: center; justify-content: center; gap: 7px; background: var(--gold); color: #1b1508; font-weight: 600; }
+  .panel { position: fixed; width: 260px; max-height: calc(100vh - 56px); overflow-y: auto; scrollbar-width: none; padding: 14px; border-radius: 12px; background: var(--s1); border: 1px solid var(--s3); }
+  .volume.panel { width: 330px; }
+  .media.panel { display: block; width: 330px; height: 124px; padding: 4px; }
+  .clock.panel { height: 270px; display: flex; flex-direction: column; gap: 10px; }
+  .stats.panel { display: grid; gap: 12px; }
+  .windows, .menu, .blank { padding: 6px; }
+  .panel.paper { width: max-content; min-width: 200px; max-width: 320px; padding: 6px; background: var(--s2); }
+  .windows { width: 340px; }
+  .panel.start { width: 360px; height: 560px; display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+  .panel.start.center { width: 640px; height: auto; max-height: min(520px, 50vh); }
+  .tray { width: 300px; padding: 6px; }
+  .tray .window { align-items: center; gap: 6px; }
+  .tray .x { height: 34px; }
+  .x.on { color: var(--gold); background: none; }
+  .notices.panel { width: 360px; }
+  .notices p { color: var(--dim); margin: 4px 0 8px; }
+  .all { color: var(--blue); padding: 4px 8px; }
+  .notice { display: flex; margin: 0 -6px; border-radius: 8px; }
+  .notice:hover { background: var(--s2); }
+  .body { flex: 1; min-width: 0; display: grid; gap: 2px; padding: 8px; text-align: left; }
+  .body small { display: flex; align-items: center; gap: 6px; color: var(--dim); }
+  .body small img { width: 14px; height: 14px; }
+  .body time { margin-left: auto; }
+  .body b { font-weight: 600; }
+  .body span { color: var(--dim); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden; white-space: pre-line; overflow-wrap: anywhere; }
+  header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 8px; }
+  h2 { font-size: 14px; font-weight: 600; }
+  header span { color: var(--dim); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .channel { display: grid; grid-template-columns: 32px 76px 1fr 28px; gap: 8px; align-items: center; height: 38px; }
+  .channel button { height: 32px; display: grid; place-items: center; color: var(--blue); font-size: 15px; }
+  .channel button:hover, .line:hover, .x:hover { background: var(--s2); }
+  .channel.off { color: var(--dim); }
+  .channel.off button { color: var(--dim); }
+  .channel b { text-align: right; font-variant-numeric: tabular-nums; }
+  .name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  input { appearance: none; width: 100%; height: 22px; background: none; cursor: pointer; }
+  input::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--blue) var(--v), var(--s3) var(--v)); }
+  input::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; margin-top: -4px; border-radius: 50%; background: var(--tx); }
+  .line { width: 100%; height: 34px; padding: 0 10px; display: flex; align-items: center; gap: 10px; text-align: left; }
+  .line i { width: 16px; text-align: center; color: var(--dim); }
+  .line span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .line.on { color: var(--blue); }
+  .line.away { color: var(--dim); }
+  .window { display: flex; }
+  .window .line { flex: 1; min-width: 0; }
+  .x { width: 32px; color: var(--dim); }
+</style>

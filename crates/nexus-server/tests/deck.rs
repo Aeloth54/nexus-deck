@@ -341,7 +341,7 @@ async fn a_phone_gets_in_with_its_key_and_can_be_forgotten() {
             .as_str()
             .unwrap()
             .len(),
-        26
+        38
     );
     let code = next(&mut phone, "waiting").await["code"].clone();
     let asked = app.pairing.subscribe().borrow()[0].clone();
@@ -453,7 +453,7 @@ async fn from_the_tap_to_the_action_on_the_pc() {
         ],
         "only hidden pages that something can open are sent"
     );
-    assert_eq!(layout["build"].as_str().unwrap().len(), 26);
+    assert_eq!(layout["build"].as_str().unwrap().len(), 38);
     assert_eq!(layout["pages"][0]["items"][0]["i"], 1);
     assert!(
         !layout.to_string().contains("echo"),
@@ -966,6 +966,45 @@ async fn the_studio_saves_and_the_decks_update() {
         .post(format!("{links}/open"))
         .json(&json!({"service": "obs"}));
     assert_eq!(open.send().await.unwrap().status(), 400);
+}
+
+#[tokio::test]
+async fn the_bar_keeps_its_pins() {
+    let (address, _) = start("bar").await;
+    let http = reqwest::Client::new();
+    let url = format!("http://{address}/api/bar");
+    let read = async || -> Value { http.get(&url).send().await.unwrap().json().await.unwrap() };
+    let put = async |url: String, body: Value| {
+        let answer = http.put(url).json(&body).send().await.unwrap();
+        answer.status()
+    };
+    let first = read().await;
+    assert_eq!(first["bar"]["on"], false, "off until someone wants it");
+    assert_eq!(first["monitors"].as_array().unwrap().len(), 3);
+
+    let pins = json!([{"name": "Editor", "path": "C:\\e.lnk", "exe": "e.exe"}]);
+    assert_eq!(put(format!("{url}/pins"), pins.clone()).await, 200);
+    let new = json!({"on": true, "screens": {"a": "left"}, "end": ["clock", "clock", "what"], "pins": []});
+    assert_eq!(put(url.clone(), new).await, 200);
+    assert_eq!(put(format!("{url}/icons"), json!(["chat.exe"])).await, 200);
+    assert_eq!(put(url.clone(), read().await["bar"].take()).await, 200);
+    let bar = read().await["bar"].take();
+    assert_eq!(bar["pins"], pins);
+    assert_eq!(bar["icons"], json!(["chat.exe"]));
+    assert_eq!(bar["screens"], json!({"a": "left"}));
+    assert_eq!(bar["end"], json!(["clock"]));
+    assert_eq!(
+        put(url.clone(), json!({"screens": {"a": "middle"}})).await,
+        422
+    );
+
+    let page = http
+        .get(format!("http://{address}/bar.html"))
+        .send()
+        .await
+        .unwrap();
+    let policy = page.headers()["content-security-policy"].to_str().unwrap();
+    assert!(policy.contains("data:") && policy.contains("frame-ancestors 'none'"));
 }
 
 #[tokio::test]

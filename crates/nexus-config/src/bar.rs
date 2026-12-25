@@ -1,0 +1,164 @@
+//! The bar on the edge of the screen, in place of the Windows taskbar.
+
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+/// What can be on the bar.
+pub const MODULES: [&str; 10] = [
+    "start", "apps", "media", "tray", "stats", "ai", "net", "volume", "notices", "clock",
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Edge {
+    Top,
+    Bottom,
+    Left,
+    Right,
+}
+
+/// How it stays on its edge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Look {
+    /// Attached, from one corner to the other.
+    #[default]
+    Fixed,
+    /// Off the edge, with round corners.
+    Floating,
+    /// The same, with its three zones apart.
+    Pieces,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Bar {
+    pub on: bool,
+    pub look: Look,
+    /// Screen → edge. Empty: at the top of the main one.
+    pub screens: BTreeMap<String, Edge>,
+    /// Left or top, middle, right or bottom.
+    pub start: Vec<String>,
+    pub center: Vec<String>,
+    pub end: Vec<String>,
+    pub pins: Vec<Pin>,
+    /// Apps whose icon next to the clock is always visible: the executable, lowercase.
+    pub icons: Vec<String>,
+    /// The screen with the Start menu: empty is the main one, `*` all of them.
+    pub start_on: String,
+    /// The Start menu is only a search, in the middle of the screen.
+    pub start_center: bool,
+    /// The Win key opens the menu of the bar, if the bar has one.
+    pub win_key: bool,
+    /// Hides the taskbar of Windows while the bar is there.
+    pub alone: bool,
+    /// With a bar that floats the windows also keep off the edges and off each other.
+    pub gaps: bool,
+    /// Dragging a window to the top offers the places it can go to, instead of what Windows does.
+    pub snap: bool,
+    /// Screen → layouts offered there, in their order. Without one: the usual ones for its shape.
+    pub layouts: BTreeMap<String, Vec<String>>,
+}
+
+/// An app that stays on the bar even when it's closed.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Pin {
+    pub name: String,
+    /// What to open.
+    pub path: String,
+    /// The executable, lowercase: a shortcut opens something else.
+    pub exe: String,
+}
+
+impl Default for Bar {
+    fn default() -> Self {
+        let list = |names: &[&str]| names.iter().map(|n| (*n).to_owned()).collect();
+        Self {
+            on: false,
+            look: Look::Fixed,
+            screens: BTreeMap::new(),
+            start: list(&["start", "apps"]),
+            center: list(&["media"]),
+            end: list(&["tray", "stats", "net", "volume", "notices", "clock"]),
+            pins: Vec::new(),
+            icons: Vec::new(),
+            start_on: String::new(),
+            start_center: false,
+            win_key: true,
+            alone: false,
+            gaps: true,
+            snap: true,
+            layouts: BTreeMap::new(),
+        }
+    }
+}
+
+impl Bar {
+    /// Whether a module is on the bar.
+    pub fn has(&self, module: &str) -> bool {
+        let mut all = self.start.iter().chain(&self.center).chain(&self.end);
+        all.any(|m| m == module)
+    }
+
+    /// The layouts offered on a screen of this size.
+    pub fn layouts_on(&self, screen: &str, w: i32, h: i32) -> Vec<crate::snap::Layout> {
+        let usual = || {
+            let all = crate::snap::usual(w, h).into_iter();
+            all.filter_map(crate::snap::find).collect()
+        };
+        self.layouts.get(screen).map_or_else(usual, |list| {
+            list.iter().filter_map(|id| crate::snap::find(id)).collect()
+        })
+    }
+
+    /// Each module and layout only once, and only those that exist.
+    pub fn tidy(&mut self) {
+        let mut seen = Vec::new();
+        for zone in [&mut self.start, &mut self.center, &mut self.end] {
+            zone.retain(|m| {
+                let good = MODULES.contains(&m.as_str()) && !seen.contains(m);
+                seen.push(m.clone());
+                good
+            });
+        }
+        for list in self.layouts.values_mut() {
+            let mut seen = Vec::new();
+            list.retain(|id| {
+                let good = !seen.contains(id) && crate::snap::find(id).is_some();
+                seen.push(id.clone());
+                good
+            });
+            list.truncate(crate::snap::MOST);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn modules_stay_once() {
+        let mut bar = Bar {
+            end: vec!["clock".into(), "apps".into(), "what".into(), "clock".into()],
+            layouts: [(
+                "a".into(),
+                ["rows", "no", "7:1,17:2", "full", "rows"]
+                    .map(Into::into)
+                    .into(),
+            )]
+            .into(),
+            ..Bar::default()
+        };
+        bar.tidy();
+        assert_eq!(bar.start, ["start", "apps"]);
+        assert_eq!(bar.end, ["clock"]);
+        let ids = |screen| -> Vec<_> {
+            let all = bar.layouts_on(screen, 100, 200);
+            all.into_iter().map(|l| l.id).collect()
+        };
+        assert_eq!(ids("a"), ["rows", "7:1,17:2", "full"]);
+        assert_eq!(ids("b"), ["full", "rows", "rows3", "quarters"]);
+    }
+}

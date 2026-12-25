@@ -6,7 +6,7 @@ mod processes;
 mod steam;
 mod windows_of;
 
-pub use processes::{CloseError, close_game};
+pub use processes::{CloseError, close_game, path as exe_of};
 pub use steam::Game;
 pub use windows_of::{close, focus};
 

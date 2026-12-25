@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-bar-radio"
+description = "Enables the bar_radio command without any pre-configured scope."
+commands.allow = ["bar_radio"]
+
+[[permission]]
+identifier = "deny-bar-radio"
+description = "Denies the bar_radio command without any pre-configured scope."
+commands.deny = ["bar_radio"]

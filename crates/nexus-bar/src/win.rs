@@ -1,0 +1,189 @@
+//! The Win key pressed alone, and Ctrl+Esc and Win+S, that do the same; Win+R, for a command.
+//! Together with other keys it stays with Windows.
+
+use std::sync::Mutex;
+use std::sync::PoisonError;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
+use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT,
+    KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY, VK_CONTROL, VK_ESCAPE, VK_LWIN, VK_MENU, VK_R,
+    VK_RWIN, VK_S, VK_SHIFT,
+};
+use windows::Win32::UI::WindowsAndMessaging::*;
+
+/// `true` for Win+R.
+type Pressed = Box<dyn Fn(bool) -> bool + Send>;
+
+static PRESSED: Mutex<Option<Pressed>> = Mutex::new(None);
+static KEY: Mutex<Key> = Mutex::new(Key::new());
+static THREAD: AtomicU32 = AtomicU32::new(0);
+
+/// Marks the keys pressed by `blank`.
+const MINE: usize = 0x4E58_5553;
+
+/// Whether the key went down and up with nothing in between.
+struct Key {
+    down: bool,
+    alone: bool,
+    since: u32,
+}
+
+impl Key {
+    const fn new() -> Self {
+        Self {
+            down: false,
+            alone: false,
+            since: 0,
+        }
+    }
+
+    /// `true` when it's released after being alone. `time` is in milliseconds.
+    fn hear(&mut self, win: bool, down: bool, time: u32) -> bool {
+        match (win, down) {
+            (true, true) => {
+                // Held down it repeats. After a longer pause it's a new press: with Win+L the
+                // release ends up on the lock screen.
+                if !self.down || time.wrapping_sub(self.since) > 1500 {
+                    (self.down, self.alone) = (true, true);
+                }
+                self.since = time;
+                false
+            }
+            (true, false) => std::mem::take(&mut self.down) && self.alone,
+            (false, down) => {
+                self.alone &= !down;
+                false
+            }
+        }
+    }
+}
+
+/// `pressed` is told whether it's for a command, and says whether the bar takes care of it; otherwise the menu of Windows opens. It must
+/// be quick: the whole keyboard waits for it.
+pub fn start(pressed: impl Fn(bool) -> bool + Send + 'static) {
+    if THREAD.load(Ordering::Relaxed) != 0 {
+        return;
+    }
+    *PRESSED.lock().unwrap_or_else(PoisonError::into_inner) = Some(Box::new(pressed));
+    std::thread::spawn(|| {
+        // SAFETY: `hear` lives as long as the program; Windows calls it on this thread, which
+        // reads its messages below and removes it before ending.
+        unsafe {
+            let hook = match SetWindowsHookExW(WH_KEYBOARD_LL, Some(hear), None, 0) {
+                Ok(hook) => hook,
+                Err(e) => return tracing::error!("the Win key stays with Windows: {e}"),
+            };
+            THREAD.store(GetCurrentThreadId(), Ordering::Relaxed);
+            let mut message = MSG::default();
+            while GetMessageW(&mut message, None, 0, 0).0 > 0 {}
+            let _ = UnhookWindowsHookEx(hook);
+        }
+    });
+}
+
+pub fn stop() {
+    let thread = THREAD.swap(0, Ordering::Relaxed);
+    if thread != 0 {
+        // SAFETY: a message without pointers; if the thread is gone it fails.
+        let _ = unsafe { PostThreadMessageW(thread, WM_QUIT, WPARAM(0), LPARAM(0)) };
+    }
+}
+
+unsafe extern "system" fn hear(code: i32, wide: WPARAM, long: LPARAM) -> LRESULT {
+    if code >= 0 {
+        // SAFETY: for this hook Windows passes this structure.
+        let key = unsafe { &*(long.0 as *const KBDLLHOOKSTRUCT) };
+        // Those of other programs count: they may be a key moved elsewhere with PowerToys or by the
+        // keyboard's own software.
+        if key.dwExtraInfo != MINE {
+            let win = [VK_LWIN.0, VK_RWIN.0].contains(&(key.vkCode as u16));
+            let down = matches!(wide.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
+            let alone = KEY
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .hear(win, down, key.time);
+            let pressed = PRESSED.lock().unwrap_or_else(PoisonError::into_inner);
+            let is = |k: VIRTUAL_KEY| key.vkCode == u32::from(k.0);
+            let with_win = is(VK_S) || is(VK_R);
+            if with_win || is(VK_ESCAPE) {
+                static HELD: AtomicBool = AtomicBool::new(false);
+                if !down {
+                    HELD.store(false, Ordering::Relaxed);
+                } else if HELD.load(Ordering::Relaxed) {
+                    // Held down it repeats.
+                    return LRESULT(1);
+                } else if only(if with_win { WIN } else { CTRL })
+                    && pressed.as_ref().is_some_and(|p| p(is(VK_R)))
+                {
+                    HELD.store(true, Ordering::Relaxed);
+                    if with_win {
+                        // Windows doesn't see the letter: its menu would open.
+                        blank();
+                    }
+                    return LRESULT(1);
+                }
+            }
+            if alone && pressed.as_ref().is_some_and(|p| p(false)) {
+                blank();
+            }
+        }
+    }
+    // SAFETY: what arrived is passed on as it is.
+    unsafe { CallNextHookEx(None, code, wide, long) }
+}
+
+const CTRL: &[VIRTUAL_KEY] = &[VK_CONTROL];
+const WIN: &[VIRTUAL_KEY] = &[VK_LWIN, VK_RWIN];
+
+/// One of these is held and none of the others: Ctrl+Shift+Esc is the Task Manager, Win+Shift+S
+/// takes a picture of the screen.
+fn only(keys: &[VIRTUAL_KEY]) -> bool {
+    // SAFETY: numbers only.
+    let held = |key: &VIRTUAL_KEY| unsafe { GetAsyncKeyState(i32::from(key.0)) } < 0;
+    let all = [VK_CONTROL, VK_SHIFT, VK_MENU, VK_LWIN, VK_RWIN];
+    keys.iter().any(held) && !all.iter().any(|k| !keys.contains(k) && held(k))
+}
+
+/// A key that does nothing, in between: for Windows the Win key was no longer alone.
+fn blank() {
+    let key = |flags| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: VIRTUAL_KEY(0xE8),
+                dwFlags: flags,
+                dwExtraInfo: MINE,
+                ..Default::default()
+            },
+        },
+    };
+    let both = [key(KEYBD_EVENT_FLAGS(0)), key(KEYEVENTF_KEYUP)];
+    // SAFETY: the list lives for the whole call and declares its size.
+    unsafe { SendInput(&both, size_of::<INPUT>() as i32) };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_win_key_alone() {
+        let mut key = Key::new();
+        assert!(!key.hear(true, true, 0));
+        assert!(!key.hear(true, true, 500), "held down");
+        assert!(key.hear(true, false, 600));
+        // Win+E, with the E released after.
+        key.hear(true, true, 1000);
+        key.hear(false, true, 1100);
+        assert!(!key.hear(true, false, 1200));
+        assert!(!key.hear(false, false, 1300));
+        // Win+L: the release never arrives.
+        key.hear(true, true, 2000);
+        key.hear(false, true, 2100);
+        key.hear(true, true, 9000);
+        assert!(key.hear(true, false, 9100));
+        assert!(!key.hear(true, false, 9200));
+    }
+}

@@ -205,7 +205,7 @@ struct Ui;
 
 /// Hash of the interface: if it changes, decks already open reload.
 fn ui_build() -> String {
-    let pages = ["index.html", "studio.html"]
+    let pages = ["index.html", "studio.html", "bar.html"]
         .into_iter()
         .filter_map(Ui::get);
     pages
@@ -251,6 +251,8 @@ async fn guard(mut request: Request, next: Next) -> Response {
         let peer = ConnectInfo(peer.0);
         request.extensions_mut().insert(peer);
     }
+    // The bar also talks to the program that holds it, which gives it the icons of the open apps.
+    let bar = request.uri().path() == "/bar.html";
     if !access::same_site(request.headers()) {
         return StatusCode::FORBIDDEN.into_response();
     }
@@ -258,9 +260,11 @@ async fn guard(mut request: Request, next: Next) -> Response {
     let headers = response.headers_mut();
     headers.insert(
         header::CONTENT_SECURITY_POLICY,
-        header::HeaderValue::from_static(
-            "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
-        ),
+        header::HeaderValue::from_static(if bar {
+            "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost; frame-ancestors 'none'"
+        } else {
+            "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'"
+        }),
     );
     headers.insert(
         header::X_CONTENT_TYPE_OPTIONS,

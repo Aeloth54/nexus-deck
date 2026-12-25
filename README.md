@@ -1,6 +1,6 @@
 # Nexus
 
-**Turn an old Android phone into a control deck for your Windows PC.** Free, open source, all on your home network: no cloud, no account.
+**Turn an old Android phone into a control deck for your Windows PC**, and give the PC a new taskbar and a search that finds everything. Free, open source, all on your home network: no cloud, no account.
 
 ![The Nexus home page on the phone: music, weather, wallpapers, apps and volumes](.github/images/deck-home.png)
 
@@ -8,6 +8,7 @@
 - **A volume for every app**: browser, music, game and chat, each with its own slider. Real faders too, if you like building things.
 - **Home Assistant**: pick the pieces of the dashboards you already have. Names, icons and colors come along.
 - **Wallpapers**: one photo lined up across screens of different sizes, changed with a tap.
+- **A bar for the PC** (optional): apps, search, volumes, notifications and places for the windows, instead of the Windows taskbar.
 - **And also**: Spotify, OBS, 3D printers with Klipper, weather, timers, temperatures, batteries.
 
 | Home Assistant | Streaming |
@@ -26,6 +27,35 @@ The optional faders are a Raspberry Pi Pico with six potentiometers: Nexus uploa
 
 Nexus works out the real size of each screen, so the picture continues straight from one to the next, and the mouse does too.
 
+## A bar for the PC
+
+Turn it on in **Studio → Bar**: it's off until you want it. It goes on any edge of each screen, attached, floating or in pieces, and it can hide the Windows taskbar. Turn it off and everything is as before.
+
+![Volumes, temperatures and calendar open from the bar](.github/images/bar.png)
+
+It holds the open and pinned apps, music, the icons next to the clock with their menus, notifications, network with Wi-Fi, VPN and a speed test, and, if you use them, the limits of Claude and Antigravity.
+
+### A search that finds everything
+
+![Searching for a sum, a conversion, files and a command](.github/images/search.gif)
+
+Press **Win**, **Win+S** or **Win+R** and write:
+
+| You write | You get |
+|---|---|
+| `12 plus 5`, `20% of 80`, `10 km in miles` | The result: Enter copies it |
+| Part of a name | Apps, open windows, settings, and files on every internal disk |
+| A few words | Documents that have them inside, where Windows indexes them |
+| `cmd`, `%appdata%`, `D:\Photos`, `example.com` | It runs or opens, as from the Run box |
+
+**Ctrl+Enter** opens the folder of a file, **Ctrl+Shift+Enter** runs as administrator. The names of the files are read once in the background, without administrator rights: with 4 million files it takes about a minute and 220 MB of disk, and each search a few hundredths of a second.
+
+### A place for every window
+
+![Dragging three windows to the top of the screen, side by side](.github/images/windows.gif)
+
+Drag a window to the top and choose where it goes. The layouts offered on each screen are up to you, and with a floating bar the windows keep the same gap from the edges and from each other.
+
 ## Nexus Studio
 
 You lay out everything on the PC: drag the buttons, resize them, try them. The phone follows at once.
@@ -35,6 +65,8 @@ You lay out everything on the PC: drag the buttons, resize them, try them. The p
 | Wallpapers | Volumes |
 |---|---|
 | ![Placing a photo behind the screens](.github/images/studio-screens.png) | ![The volumes and their apps](.github/images/studio-audio.png) |
+
+![Where the bar goes and how it looks](.github/images/studio-bar.png)
 
 The interface is in English and Italian. The pictures show the real interface with sample data; the desk is drawn.
 
@@ -63,7 +95,7 @@ Updates install by themselves, and only if they are signed by the publisher of N
 
 ## Where things are stored
 
-Files are in `%APPDATA%\Nexus`. Service credentials are in `secrets.bin`, encrypted by Windows for your user. Nexus only contacts GitHub for updates and the services you connect: Spotify, Home Assistant, Open-Meteo, micropython.org.
+Files are in `%APPDATA%\Nexus`. The list of file names for the search is in `%LOCALAPPDATA%\it.nexus.deck\files`: it is made only if you use the bar with its menu, and never leaves the PC. Service credentials are in `secrets.bin`, encrypted by Windows for your user. Nexus only contacts GitHub for updates and the services you connect: Spotify, Home Assistant, Open-Meteo, micropython.org. The speed test of the bar uses Cloudflare, only when you start it.
 
 ## Build
 
@@ -104,4 +136,4 @@ Copyright © 2026 Aeloth54. Nexus is free software under the [GNU General Public
 
 ## Components and trademarks
 
-Libraries and their licenses are listed in [THIRD-PARTY.md](THIRD-PARTY.md). Nexus is not affiliated with Spotify, Home Assistant, OBS, Microsoft, Google or Raspberry Pi: names and trademarks belong to their owners.
+Libraries and their licenses are listed in [THIRD-PARTY.md](THIRD-PARTY.md). Nexus is not affiliated with Spotify, Home Assistant, OBS, Microsoft, Google, Anthropic, Cloudflare or Raspberry Pi: names and trademarks belong to their owners.

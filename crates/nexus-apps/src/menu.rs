@@ -134,8 +134,13 @@ fn target(link: &Path) -> Option<(PathBuf, bool)> {
 /// A file's icon: width, height and RGBA pixels. It blocks.
 pub fn icon(file: &Path) -> Option<(u32, u32, Vec<u8>)> {
     com();
-    // Windows doesn't accept forward slashes here.
-    let file = HSTRING::from(file.to_string_lossy().replace('/', "\\"));
+    let file = file.to_string_lossy();
+    // Windows doesn't accept forward slashes here, except in the names of its own list of apps.
+    let file = HSTRING::from(if file.starts_with("shell:") {
+        file.into_owned()
+    } else {
+        file.replace('/', "\\")
+    });
     const SIDE: i32 = 128;
     // SAFETY: the bitmap is ours and freed here; `points` has exactly the bytes asked for.
     unsafe {

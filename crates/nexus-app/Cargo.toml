@@ -13,11 +13,13 @@ path = "src/main.rs"
 nexus-text.workspace = true
 nexus-actions = { version = "0.1.0", path = "../nexus-actions" }
 nexus-apps = { version = "0.1.0", path = "../nexus-apps" }
+nexus-bar = { version = "0.1.0", path = "../nexus-bar" }
 nexus-audio = { version = "0.1.0", path = "../nexus-audio" }
 nexus-config.workspace = true
 nexus-core = { version = "0.1.0", path = "../nexus-core" }
 nexus-extras = { version = "0.1.0", path = "../nexus-extras" }
 nexus-faders = { version = "0.1.0", path = "../nexus-faders" }
+nexus-files = { version = "0.1.0", path = "../nexus-files" }
 nexus-links = { version = "0.1.0", path = "../nexus-links" }
 nexus-screens = { version = "0.1.0", path = "../nexus-screens" }
 nexus-server = { version = "0.1.0", path = "../nexus-server" }
@@ -25,9 +27,9 @@ rfd = { version = "0.18.0", default-features = false }
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
 tauri-plugin-single-instance = "2"
 serde = { workspace = true, features = ["derive"] }
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
 sha2 = "0.11.3"
-tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros", "signal"] }
+tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros", "signal", "process", "io-util"] }
 tracing = "0.1.45"
 tracing-subscriber = "0.3.24"
 windows = { version = "0.101", features = ["Win32_Foundation", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock", "Win32_System_Registry", "Win32_System_Console", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse"] }

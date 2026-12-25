@@ -123,6 +123,246 @@
       "description": "Permission identifier",
       "oneOf": [
         {
+          "description": "Enables the bar_ai command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-bar-ai",
+          "markdownDescription": "Enables the bar_ai command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the bar_apps command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-bar-apps",
+          "markdownDescription": "Enables the bar_apps command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the bar_choose command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-bar-choose",
+          "markdownDescription": "Enables the bar_choose command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the bar_claude command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-bar-claude",
+          "markdownDescription": "Enables the bar_claude command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the bar_do command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-bar-do",
+          "markdownDescription": "Enables the bar_do command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the bar_find command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-bar-find",
+          "markdownDescription": "Enables the bar_find command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the bar_icon command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-bar-icon",
+          "markdownDescription": "Enables the bar_icon command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the bar_inside command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-bar-inside",
+          "markdownDescription": "Enables the bar_inside command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the bar_known command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-bar-known",
+          "markdownDescription": "Enables the bar_known command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the bar_link command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-bar-link",
+          "markdownDescription": "Enables the bar_link command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the bar_menu command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-bar-menu",
+          "markdownDescription": "Enables the bar_menu command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the bar_net command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-bar-net",
+          "markdownDescription": "Enables the bar_net command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the bar_open command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-bar-open",
+          "markdownDescription": "Enables the bar_open command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the bar_radio command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-bar-radio",
+          "markdownDescription": "Enables the bar_radio command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the bar_shape command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-bar-shape",
+          "markdownDescription": "Enables the bar_shape command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the bar_speed command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-bar-speed",
+          "markdownDescription": "Enables the bar_speed command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the bar_state command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-bar-state",
+          "markdownDescription": "Enables the bar_state command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the bar_vpn command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-bar-vpn",
+          "markdownDescription": "Enables the bar_vpn command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the bar_wifi command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-bar-wifi",
+          "markdownDescription": "Enables the bar_wifi command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the bar_windows command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-bar-windows",
+          "markdownDescription": "Enables the bar_windows command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the bar_ai command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-bar-ai",
+          "markdownDescription": "Denies the bar_ai command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the bar_apps command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-bar-apps",
+          "markdownDescription": "Denies the bar_apps command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the bar_choose command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-bar-choose",
+          "markdownDescription": "Denies the bar_choose command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the bar_claude command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-bar-claude",
+          "markdownDescription": "Denies the bar_claude command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the bar_do command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-bar-do",
+          "markdownDescription": "Denies the bar_do command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the bar_find command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-bar-find",
+          "markdownDescription": "Denies the bar_find command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the bar_icon command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-bar-icon",
+          "markdownDescription": "Denies the bar_icon command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the bar_inside command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-bar-inside",
+          "markdownDescription": "Denies the bar_inside command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the bar_known command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-bar-known",
+          "markdownDescription": "Denies the bar_known command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the bar_link command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-bar-link",
+          "markdownDescription": "Denies the bar_link command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the bar_menu command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-bar-menu",
+          "markdownDescription": "Denies the bar_menu command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the bar_net command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-bar-net",
+          "markdownDescription": "Denies the bar_net command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the bar_open command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-bar-open",
+          "markdownDescription": "Denies the bar_open command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the bar_radio command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-bar-radio",
+          "markdownDescription": "Denies the bar_radio command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the bar_shape command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-bar-shape",
+          "markdownDescription": "Denies the bar_shape command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the bar_speed command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-bar-speed",
+          "markdownDescription": "Denies the bar_speed command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the bar_state command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-bar-state",
+          "markdownDescription": "Denies the bar_state command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the bar_vpn command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-bar-vpn",
+          "markdownDescription": "Denies the bar_vpn command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the bar_wifi command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-bar-wifi",
+          "markdownDescription": "Denies the bar_wifi command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the bar_windows command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-bar-windows",
+          "markdownDescription": "Denies the bar_windows command without any pre-configured scope."
+        },
+        {
           "description": "Default core plugins set.\n#### This default permission set includes:\n\n- `core:path:default`\n- `core:event:default`\n- `core:window:default`\n- `core:webview:default`\n- `core:app:default`\n- `core:image:default`\n- `core:resources:default`\n- `core:menu:default`\n- `core:tray:default`",
           "type": "string",
           "const": "core:default",

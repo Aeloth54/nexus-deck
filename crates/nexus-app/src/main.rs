@@ -2,9 +2,12 @@
 //! terminal.
 #![windows_subsystem = "windows"]
 
+mod ai;
 mod autostart;
+mod bar;
 mod discover;
 mod engine;
+mod speed;
 mod tray;
 mod updates;
 
@@ -25,6 +28,10 @@ const USAGE: &str = "Usage:
     --port N                  instead of 8100
     --config FILE             another configuration
     --settings FILE           another settings file
+  nexus bar [--port N]        only the bar; reads its settings from the input, a line each time
+  nexus claude-status         the status line of Claude Code: tells the bar how much is used
+  nexus windows-snap-bar on   the panel of Windows for dragged windows: on or off
+  nexus give-back-taskbar     shows the taskbar of Windows again, if the bar had hidden it
   nexus check-config [FILE]   reads the configuration and sums it up";
 
 fn main() -> ExitCode {
@@ -33,12 +40,25 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let hidden = args == [tray::HIDDEN] || args == [tray::HIDDEN_BEFORE];
     let windowed = args.is_empty() || hidden;
-    if !windowed {
+    let bar = args.first().is_some_and(|a| a == "bar");
+    if !windowed && !bar && args[0] != "claude-status" {
         // SAFETY: no pointers. Without a terminal nothing happens.
         let _ = unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
     }
     let result = match args.split_first() {
         _ if windowed => tray::run(hidden),
+        Some((c, [])) if c == "claude-status" => ai::status_line(),
+        Some((c, [])) if c == "give-back-taskbar" => {
+            bar::restore();
+            Ok(())
+        }
+        Some((c, [on])) if c == "windows-snap-bar" => {
+            nexus_bar::snapbar::switch(on == "on").map_err(Into::into)
+        }
+        Some((c, [])) if c == "bar" => bar::run(PORT),
+        Some((c, [flag, port])) if c == "bar" && flag == "--port" => {
+            port.parse().map_err(Into::into).and_then(bar::run)
+        }
         Some((c, rest)) if c == "run" => options(rest).and_then(start),
         Some((c, [])) if c == "check-config" => engine::python_config().and_then(|p| check(&p)),
         Some((c, [path])) if c == "check-config" => check(Path::new(path)),

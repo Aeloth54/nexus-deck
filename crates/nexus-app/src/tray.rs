@@ -23,6 +23,9 @@ pub fn run(hidden: bool) -> Outcome<()> {
         .build()?;
     tauri::async_runtime::set(runtime.handle().clone());
     let app = tauri::Builder::default()
+        // Or, with a window of this program in front, Windows would hide the keyboard and the mouse
+        // from the hooks.
+        .device_event_filter(tauri::DeviceEventFilter::Always)
         // A second start opens the Studio of the one already running.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| studio(app)))
         .setup(move |app| {
@@ -55,6 +58,7 @@ pub fn run(hidden: bool) -> Outcome<()> {
             }
             app.manage(engine.app.clone());
             updates.watch(engine.app.clone());
+            tauri::async_runtime::spawn(crate::bar::keep(engine.app.clone()));
             tauri::async_runtime::spawn(async move {
                 if let Err(e) = engine.run().await {
                     tracing::error!("server stopped: {e}");
@@ -66,8 +70,11 @@ pub fn run(hidden: bool) -> Outcome<()> {
             }
             Ok(())
         })
-        .build(tauri::generate_context!())?;
+        .build(context())?;
     app.run(|_, event| {
+        if let RunEvent::Exit = event {
+            crate::bar::close();
+        }
         // Closing the Studio doesn't turn off the deck.
         if let RunEvent::ExitRequested {
             code: None, api, ..
@@ -77,6 +84,10 @@ pub fn run(hidden: bool) -> Outcome<()> {
         }
     });
     Ok(())
+}
+
+pub fn context() -> tauri::Context {
+    tauri::generate_context!()
 }
 
 fn open(host: Host) -> Outcome<Engine> {
@@ -123,6 +134,8 @@ fn studio(app: &AppHandle) {
             .zoom_hotkeys_enabled(false)
             .general_autofill_enabled(false)
             .devtools(false)
+            // Or WebView2 would take every drag for a file from outside.
+            .disable_drag_drop_handler()
             // Needed by "Paste": without it, WebView2 would ask for permission every time.
             .enable_clipboard_access()
             // The Studio stays on this PC: any other address opens in the browser.

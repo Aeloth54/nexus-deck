@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-bar-windows"
+description = "Enables the bar_windows command without any pre-configured scope."
+commands.allow = ["bar_windows"]
+
+[[permission]]
+identifier = "deny-bar-windows"
+description = "Denies the bar_windows command without any pre-configured scope."
+commands.deny = ["bar_windows"]

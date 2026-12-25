@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-bar-net"
+description = "Enables the bar_net command without any pre-configured scope."
+commands.allow = ["bar_net"]
+
+[[permission]]
+identifier = "deny-bar-net"
+description = "Denies the bar_net command without any pre-configured scope."
+commands.deny = ["bar_net"]

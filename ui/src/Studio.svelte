@@ -2,6 +2,7 @@
   import { tr } from './tr'
   import './studio/studio.css'
   import { answerPhone, connect, pc } from './link.svelte'
+  import BarView from './studio/BarView.svelte'
   import Audio from './studio/Audio.svelte'
   import Games from './studio/Games.svelte'
   import { fieldMenu, openMenu, writable } from './studio/context.svelte'
@@ -19,6 +20,7 @@
     ['pages', tr('Pages'), 'fa-table-cells-large', Pages],
     ['audio', tr('Audio and faders'), 'fa-sliders', Audio],
     ['screens', tr('Screens'), 'fa-display', Screens],
+    ['bar', tr('Bar'), 'fa-window-maximize', BarView],
     ['games', tr('Games'), 'fa-gamepad', Games],
     ['links', tr('Connections'), 'fa-link', Links],
     ['system', tr('System'), 'fa-gear', System],

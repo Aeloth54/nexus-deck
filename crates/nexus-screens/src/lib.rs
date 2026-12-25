@@ -5,7 +5,7 @@ mod mouse;
 mod thumbs;
 mod walls;
 
-pub use monitors::{Area, Monitor};
+pub use monitors::{Area, Monitor, list as monitors};
 use nexus_text::tr;
 pub use walls::photos;
 

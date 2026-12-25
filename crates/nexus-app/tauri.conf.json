@@ -16,6 +16,6 @@
       "../../THIRD-PARTY-LICENSES.txt": "THIRD-PARTY-LICENSES.txt"
     },
     "icon": ["icons/icon.png", "icons/icon.ico"],
-    "windows": { "nsis": { "installMode": "currentUser", "languages": ["English", "Italian"] } }
+    "windows": { "nsis": { "installMode": "currentUser", "languages": ["English", "Italian"], "installerHooks": "installer.nsh" } }
   }
 }

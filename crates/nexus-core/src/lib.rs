@@ -383,6 +383,25 @@ impl Desk {
         Ok(())
     }
 
+    /// The bar, without its pinned apps and icons: those change from the bar itself.
+    pub fn set_bar(&self, mut bar: nexus_config::Bar) -> Result<(), ConfigError> {
+        bar.tidy();
+        self.change(|s| {
+            bar.pins = std::mem::take(&mut s.bar.pins);
+            bar.icons = std::mem::take(&mut s.bar.icons);
+            s.bar = bar;
+        })
+    }
+
+    pub fn set_pins(&self, pins: Vec<nexus_config::Pin>) -> Result<(), ConfigError> {
+        self.change(|s| s.bar.pins = pins)
+    }
+
+    /// The icons next to the clock that are always visible.
+    pub fn set_icons(&self, icons: Vec<String>) -> Result<(), ConfigError> {
+        self.change(|s| s.bar.icons = icons)
+    }
+
     /// A slider on the deck: Windows volume or Home Assistant entity. `sure`: confirmed. `false` if
     /// a confirmation was needed and wasn't there.
     pub fn set_level(&self, id: &str, level: u8, sure: bool) -> bool {
@@ -963,6 +982,7 @@ mod tests {
                 use_faders: false,
                 auto_update: false,
                 screens: Default::default(),
+                bar: Default::default(),
                 extra: Default::default(),
             },
             &["cs2.exe".to_owned(), "tidal.exe".to_owned()].into(),

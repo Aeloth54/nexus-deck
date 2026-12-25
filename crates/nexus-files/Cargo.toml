@@ -1,0 +1,16 @@
+[package]
+name = "nexus-files"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+memchr = "2.8.4"
+memmap2 = "0.9"
+serde.workspace = true
+tracing = "0.1.45"
+windows = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Ioctl", "Win32_System_Threading", "Win32_System_WindowsProgramming"] }

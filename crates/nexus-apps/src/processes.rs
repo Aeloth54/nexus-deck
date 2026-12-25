@@ -77,7 +77,8 @@ pub fn started(pid: u32) -> Option<i64> {
     (ticks > 0).then_some(ticks / 10_000 - 11_644_473_600_000)
 }
 
-fn path(pid: u32) -> Option<PathBuf> {
+/// The executable of a process.
+pub fn path(pid: u32) -> Option<PathBuf> {
     let process = open(pid, PROCESS_QUERY_LIMITED_INFORMATION).ok()?;
     let mut buffer = [0u16; 1024];
     let mut length = buffer.len() as u32;

@@ -2,10 +2,13 @@
 //!
 //! Fields without a type here end up in `extra`, so saving loses nothing.
 
+mod bar;
 mod screens;
 mod settings;
+pub mod snap;
 pub mod store;
 
+pub use bar::{Bar, Edge, Look, Pin};
 use nexus_text::tr;
 pub use screens::{Panel, Place, Screens, View, WallSet};
 pub use settings::{FADERS_MAX, Settings};
