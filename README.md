@@ -102,13 +102,15 @@ Drag a window to the top and choose where it goes. The layouts offered on each s
 
 You lay out everything on the PC: drag the buttons, resize them, try them. The phone follows at once.
 
+In **Games and apps** you find the games and every app installed on the PC. Choose a page for one: when you open it, the phone goes to that page by itself. A game can also have a profile: a page, and actions that run when it starts and when it closes.
+
 ![Nexus Studio, where the pages are laid out](.github/images/studio-pages.png)
 
 | Wallpapers | Volumes |
 |---|---|
 | ![Placing a photo behind the screens](.github/images/studio-screens.png) | ![The volumes and their apps](.github/images/studio-audio.png) |
 
-![Where the bar goes and how it looks](.github/images/studio-bar.png)
+![The switches of the bar, and its pieces to drag](.github/images/studio-bar.png)
 
 The interface is in English and Italian. The pictures show the real interface with sample data; the desk is drawn.
 
