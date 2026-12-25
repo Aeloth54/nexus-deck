@@ -35,10 +35,25 @@ Turn it on in **Studio → Bar**: it's off until you want it. It goes on any edg
 
 It holds the open and pinned apps, music, the icons next to the clock with their menus, notifications, network with Wi-Fi, VPN and a speed test, and, if you use them, the limits of Claude and Antigravity.
 
-- **Live previews**: stop on an app to see its windows, small and moving. **Win+1** to **Win+9** open the apps in their order.
-- **Desktops**: the virtual desktops of Windows as numbers. Click or turn the wheel to change; right click an app to move it to another one.
-- **Microphone and camera**: an icon appears while an app is using them, and says which one.
-- **What you copied**: with **Win+V**, the last 60 texts and pictures. Write to search, Enter pastes. It's off until you turn it on.
+**Microphone and camera**: an icon appears while an app is using them, and says which one.
+
+### Live previews
+
+![Stopping on an app to see its windows, then opening one](.github/images/previews.gif)
+
+Stop on an app to see its windows, small and moving. **Win+1** to **Win+9** open the apps in their order.
+
+### Desktops
+
+![Moving two windows to another desktop and following them](.github/images/desktops.gif)
+
+The virtual desktops of Windows as numbers: click or turn the wheel to change, right click an app to move it to another one.
+
+### What you copied
+
+![Finding a text and a picture copied before, and pasting them](.github/images/clipboard.gif)
+
+**Win+V** opens the last 60 texts and pictures: write to search, Enter pastes. They stay in memory, never on disk. It's off until you turn it on.
 
 ### A search that finds everything
 
