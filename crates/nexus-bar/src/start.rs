@@ -1,7 +1,9 @@
 //! Every installed app, those of the store too: the same list as the Start menu of Windows.
 
+use crate::reg::Key;
 use crate::tasks::{STORE, text};
 use serde::Serialize;
+use std::path::PathBuf;
 use windows::Win32::Storage::EnhancedStorage::PKEY_Link_TargetParsingPath;
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
 use windows::Win32::UI::Shell::{
@@ -90,6 +92,64 @@ pub(crate) fn in_store(path: &str) -> Option<String> {
     (!its.is_empty()).then(|| its.swap_remove(named.unwrap_or(0)))
 }
 
+/// The apps of the store with their executable, where it can be known. It blocks.
+pub fn from_store() -> Vec<App> {
+    const PACKAGES: &str = "Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\Repository\\Packages";
+    let Some(packages) = Key::open(PACKAGES) else {
+        return Vec::new();
+    };
+    let names = packages.names();
+    let mut found = apps();
+    found.retain_mut(|app| {
+        let id = app.path.strip_prefix(STORE).unwrap_or_default();
+        let Some((family, its)) = id.split_once('!').filter(|_| app.exe.is_empty()) else {
+            return false;
+        };
+        // The other packages of the same app hold only its pictures and languages.
+        let mut folders = names.iter().filter(|n| of(n, family)).filter_map(|n| {
+            let folder = packages.inside(n)?.text("PackageRootFolder")?;
+            Some(PathBuf::from(folder))
+        });
+        let exe = folders.find_map(|folder| {
+            let text = std::fs::read_to_string(folder.join("AppxManifest.xml")).ok()?;
+            // Some start from a helper, next to the program with the name of the app.
+            let own = format!("{its}.exe");
+            if folder.join(&own).is_file() {
+                return Some(own);
+            }
+            program(&text, its)
+        });
+        app.exe = exe.unwrap_or_default().to_lowercase();
+        !app.exe.is_empty()
+    });
+    found
+}
+
+/// Whether a package, with its version, is of that family.
+fn of(package: &str, family: &str) -> bool {
+    let (Some((name, _)), Some((_, publisher))) =
+        (package.split_once('_'), package.rsplit_once('_'))
+    else {
+        return false;
+    };
+    family.split_once('_') == Some((name, publisher))
+}
+
+/// The executable of an app in the manifest of its package.
+fn program(manifest: &str, id: &str) -> Option<String> {
+    let mine = format!("Id=\"{id}\"");
+    let tag = manifest
+        .split("<Application ")
+        .skip(1)
+        .filter_map(|t| t.split('>').next())
+        .find(|t| t.contains(&mine))?;
+    let exe = tag.split("Executable=\"").nth(1)?.split('"').next()?;
+    let file = exe.rsplit(['\\', '/']).next()?;
+    file.to_lowercase()
+        .ends_with(".exe")
+        .then(|| file.to_owned())
+}
+
 /// The package of a file of the store, without the version, and the name of the file.
 fn family(path: &str) -> Option<(String, String)> {
     let mut parts = path
@@ -131,6 +191,26 @@ mod tests {
         let link = r"C:\Users\me\AppData\Local\Microsoft\WindowsApps\python.exe";
         assert_eq!(family(link), None);
         assert_eq!(in_store(old), None, "not installed here");
+    }
+
+    #[test]
+    fn the_program_of_an_app_of_the_store() {
+        let text = r#"<Applications><Application Id="App" Executable="app\Some.exe" EntryPoint="x">
+            <a/></Application><Application Executable="b.exe" Id="B"></Application>"#;
+        assert_eq!(program(text, "App").as_deref(), Some("Some.exe"));
+        assert_eq!(program(text, "B").as_deref(), Some("b.exe"));
+        assert_eq!(program(text, "C"), None);
+        assert!(of("Some.Music_1.2.3.0_x64__abc", "Some.Music_abc"));
+        assert!(!of("Some.Music_1.2.3.0_x64__abc", "Some.Musi_abc"));
+        assert!(from_store().iter().all(|a| a.exe.ends_with(".exe")));
+    }
+
+    #[test]
+    #[ignore = "it shows the apps of this PC"]
+    fn the_real_store() {
+        for app in from_store() {
+            println!("{} | {}", app.name, app.exe);
+        }
     }
 
     #[test]

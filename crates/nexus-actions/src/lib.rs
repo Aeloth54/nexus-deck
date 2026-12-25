@@ -196,6 +196,14 @@ pub fn plan(button: &Button) -> Result<Action, ActionError> {
         {
             Ok(Action::Open(bare.into()))
         }
+        // An app of the store.
+        "exe"
+            if bare
+                .strip_prefix("shell:AppsFolder\\")
+                .is_some_and(|id| id.contains('!') && !id.contains(['\\', '/', '"', ' '])) =>
+        {
+            Ok(Action::Open(bare.into()))
+        }
         "exe" if Path::new(bare).is_file() => Ok(Action::Open(bare.into())),
         "exe" | "cmd" => Ok(Action::Shell(value.into())),
         "powershell" => Ok(Action::PowerShell(value.into())),

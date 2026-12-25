@@ -92,6 +92,20 @@ pub struct Desk {
     settings: Arc<watch::Sender<Settings>>,
 }
 
+/// The app of this PC, from its site or from the store.
+struct Spotify;
+
+impl nexus_links::Player for Spotify {
+    fn running(&self) -> bool {
+        nexus_apps::running("spotify.exe")
+    }
+
+    fn open(&self) -> bool {
+        nexus_actions::opens("spotify")
+            && nexus_actions::run(&Action::Open("spotify:".into())).is_ok()
+    }
+}
+
 fn mark(screens: &nexus_config::Screens) -> String {
     store::revision(&serde_json::to_string(screens).unwrap_or_default())
 }
@@ -117,10 +131,7 @@ impl Desk {
         let count = settings.faders.len();
         let settings = Arc::new(watch::Sender::new(settings));
         if !apps.is_fake() {
-            links.spotify_opener(|| {
-                let open = || nexus_actions::run(&Action::Open("spotify:".into())).is_ok();
-                nexus_actions::opens("spotify") && open()
-            });
+            links.spotify_player(Spotify);
         }
         let faders = if use_faders {
             let (settings, audio, links) = (settings.clone(), audio.clone(), links.clone());

@@ -28,7 +28,7 @@ use nexus_text::tr;
 pub use obs::Obs;
 pub use printer::{Found, Phase, Printer};
 pub use secrets::Secret;
-pub use spotify::{Card, Kind};
+pub use spotify::{Card, Kind, Player};
 pub use weather::{Day, Hour, Weather};
 
 use secrets::Secrets;
@@ -543,8 +543,12 @@ impl Links {
     }
 
     /// How to open Spotify on this PC, when something has to play and it's closed.
-    pub fn spotify_opener(&self, open: impl Fn() -> bool + Send + Sync + 'static) {
-        self.spotify.opener(Box::new(open));
+    pub fn spotify_player(&self, player: impl Player + 'static) {
+        self.spotify.player(Box::new(player));
+    }
+
+    pub fn spotify_closed(&self) -> bool {
+        self.spotify.closed()
     }
 
     pub async fn spotify_queue(&self, uri: &str) -> Result<(), LinkError> {

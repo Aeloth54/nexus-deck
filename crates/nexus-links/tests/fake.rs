@@ -404,11 +404,22 @@ async fn spotify_api(
         "me/player/devices" => {
             let opened = calls.lock().unwrap().iter().any(|(n, _)| n == "opened");
             let mut devices = vec![json!({"id": "tel", "type": "Smartphone", "is_active": true})];
-            devices.extend(opened.then(|| json!({"id": "pc", "type": "Computer", "name": "x"})));
+            // Closed, but still in the list of Spotify.
+            let ghost = calls.lock().unwrap().iter().any(|(n, _)| n == "ghost");
+            let name = std::env::var("COMPUTERNAME").unwrap_or("x".into());
+            let pc = json!({"id": "pc", "type": "Computer", "name": name});
+            devices.extend((opened || ghost).then_some(pc));
             json!({ "devices": devices })
         }
         "me/player" => {
-            json!({"is_playing": calls.lock().unwrap().iter().any(|(n, _)| n == "playing")})
+            let calls = calls.lock().unwrap();
+            let says = |what: &str| calls.iter().filter(|(n, _)| n == what).count();
+            // The first time Spotify has just opened, and doesn't listen.
+            let on = calls
+                .iter()
+                .filter(|(n, v)| n == "PUT me/player/play" && v["query"]["device_id"] == "pc");
+            let pc = says("opened") > 0 && on.count() > 1;
+            json!({"is_playing": pc || says("playing") > 0, "device": {"id": if pc { "pc" } else { "tel" }}})
         }
         "me/player/play" if body["context_uri"] == LIST && body["offset"].is_object() => {
             return (
@@ -420,6 +431,19 @@ async fn spotify_api(
         _ => return StatusCode::NO_CONTENT.into_response(),
     };
     Json(answer).into_response()
+}
+
+struct Player(Calls);
+
+impl nexus_links::Player for Player {
+    fn running(&self) -> bool {
+        self.0.lock().unwrap().iter().any(|(n, _)| n == "opened")
+    }
+
+    fn open(&self) -> bool {
+        self.0.lock().unwrap().push(("opened".into(), Value::Null));
+        true
+    }
 }
 
 #[tokio::test]
@@ -523,25 +547,29 @@ async fn spotify() {
             && v["query"]["device_id"] == "tel"
     })
     .await;
-    // Closed on the PC, but the phone is playing: the music stays there.
+    // Closed on the PC, while another device says it's playing: it opens and starts here.
     let note = |what: &str| calls.lock().unwrap().push((what.into(), Value::Null));
-    let opens = calls.clone();
-    links.spotify_opener(move || {
-        opens.lock().unwrap().push(("opened".into(), Value::Null));
-        true
-    });
+    links.spotify_player(Player(calls.clone()));
     let on = |device: &str| {
         let calls = calls.lock().unwrap();
         let last = calls.iter().rev().find(|(n, _)| n == "PUT me/player/play");
         last.is_some_and(|(_, v)| v["query"]["device_id"] == device)
     };
     note("playing");
+    note("ghost");
+    assert!(links.spotify_closed());
     links.spotify_play(ALBUM, None).await.unwrap();
-    assert!(on("tel"));
-    // Nothing is playing: Spotify opens on the PC and starts there.
-    calls.lock().unwrap().retain(|(n, _)| n != "playing");
-    links.spotify_play(ALBUM, None).await.unwrap();
-    assert!(on("pc"));
+    assert!(on("pc") && !links.spotify_closed());
+    let opened = |calls: &Calls| {
+        calls
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(n, _)| n == "opened")
+            .count()
+    };
+    links.spotify_play(TRACK, None).await.unwrap();
+    assert_eq!(opened(&calls), 1, "already open");
     links.spotify_queue(TRACK).await.unwrap();
     assert!(links.spotify_play("https://altro", None).await.is_err());
 

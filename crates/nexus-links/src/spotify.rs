@@ -55,13 +55,20 @@ pub struct Spotify {
     /// The track the shown state refers to. Held for the whole request, so a slow read doesn't
     /// cover a tap just made.
     song: AsyncMutex<Option<String>>,
-    opener: OnceLock<Opener>,
+    player: OnceLock<Box<dyn Player>>,
+    /// One start at a time: a second choice waits for Spotify to open too.
+    starting: AsyncMutex<()>,
 }
 
-/// Opens Spotify on this PC. `false` if it isn't installed.
-pub type Opener = Box<dyn Fn() -> bool + Send + Sync>;
+/// The Spotify of this PC.
+pub trait Player: Send + Sync {
+    fn running(&self) -> bool;
+    /// `false` if it isn't installed.
+    fn open(&self) -> bool;
+}
 /// How long Spotify has to open and tell its servers that it's there.
-const OPENING: Duration = Duration::from_secs(30);
+const OPENING: Duration = Duration::from_secs(40);
+const STEP: Duration = Duration::from_millis(1000);
 
 /// `spotify:kind:id`, with Spotify's id.
 fn uri(text: &str, kinds: &[&str]) -> bool {
@@ -87,12 +94,18 @@ impl Spotify {
             access: AsyncMutex::default(),
             gone: Mutex::default(),
             song: AsyncMutex::default(),
-            opener: OnceLock::new(),
+            player: OnceLock::new(),
+            starting: AsyncMutex::default(),
         }
     }
 
-    pub fn opener(&self, open: Opener) {
-        let _ = self.opener.set(open);
+    pub fn player(&self, player: Box<dyn Player>) {
+        let _ = self.player.set(player);
+    }
+
+    /// Installed or not, it isn't open on this PC.
+    pub fn closed(&self) -> bool {
+        self.player.get().is_some_and(|p| !p.running())
     }
 
     pub fn login(&self, back: &str) -> Result<String, LinkError> {
@@ -462,63 +475,76 @@ impl Spotify {
     }
 
     /// Always on a chosen device: the active one could be the phone or another PC. If Spotify is
-    /// closed on this PC it's opened, unless the music is already playing somewhere else.
+    /// closed on this PC it's opened, whatever the other devices do: Spotify may say that one is
+    /// playing when nothing is heard.
     async fn start(&self, body: Value) -> Result<(), LinkError> {
+        let _turn = self.starting.lock().await;
         let mut devices = self.devices().await?;
-        let plain = |t: &str| {
-            t.to_lowercase()
-                .chars()
-                .filter(char::is_ascii_alphanumeric)
-                .collect::<String>()
-        };
-        let here = plain(&std::env::var("COMPUTERNAME").unwrap_or_default());
-        let computer = |d: &&Value| d["type"] == "Computer";
-        let this = |d: &&Value| {
-            computer(d) && !here.is_empty() && plain(d["name"].as_str().unwrap_or_default()) == here
-        };
-        let mut opened = false;
-        if !devices.iter().any(|d| this(&d)) {
-            let active = devices.iter().any(|d| d["is_active"] == true);
-            let elsewhere = active && self.get("/me/player", &[]).await?["is_playing"] == true;
-            opened = !elsewhere && self.opener.get().is_some_and(|open| open());
-        }
-        if opened {
-            let old: Vec<Value> = devices.iter().map(|d| d["id"].clone()).collect();
-            let until = Instant::now() + OPENING;
-            loop {
-                tokio::time::sleep(Duration::from_millis(800)).await;
-                devices = self.devices().await?;
-                // Its name can be another one: a computer that wasn't there is this one.
-                devices.retain(|d| this(&d) || (computer(&d) && !old.contains(&d["id"])));
-                if !devices.is_empty() {
-                    break;
-                }
-                if Instant::now() > until {
-                    return fail(tr!("Spotify is taking too long to open: try again"));
-                }
+        // For a while Spotify still lists a computer where it was closed.
+        let ready = !self.closed() && devices.iter().any(here);
+        if !ready && let Some(player) = self.player.get() {
+            if player.open() {
+                tracing::info!("opening Spotify on this PC");
+                return self.start_opened(&body, &devices).await;
+            } else {
+                tracing::warn!("Spotify can't be opened on this PC");
             }
         }
-        let device = devices
-            .iter()
-            .find(this)
-            .or_else(|| devices.iter().find(|d| d["is_active"] == true))
-            .or_else(|| devices.iter().find(computer))
-            .or(devices.first());
-        let Some(id) = device.and_then(|d| d["id"].as_str()) else {
+        devices.sort_by_key(|d| {
+            let computer = d["type"] == "Computer";
+            (!here(d), d["is_active"] != true, !computer)
+        });
+        let Some(id) = devices.first().and_then(|d| d["id"].as_str()) else {
             return fail(tr!("Open Spotify on the PC first"));
         };
+        self.play_on(id, &body).await
+    }
+
+    async fn play_on(&self, id: &str, body: &Value) -> Result<(), LinkError> {
         let query = [("device_id", id)];
-        let play = || self.request(reqwest::Method::PUT, "/me/player/play", &query, Some(&body));
-        let mut done = play().await;
-        // Just opened, it may not be listening yet.
-        for _ in 0..if opened { 3 } else { 0 } {
-            if done.is_ok() {
-                break;
+        self.request(reqwest::Method::PUT, "/me/player/play", &query, Some(body))
+            .await
+            .map(drop)
+    }
+
+    /// Asks again until the music is really playing on this PC.
+    async fn start_opened(&self, body: &Value, before: &[Value]) -> Result<(), LinkError> {
+        let until = Instant::now() + OPENING;
+        let mut last = None;
+        while Instant::now() < until {
+            tokio::time::sleep(STEP).await;
+            if self.closed() {
+                continue;
             }
-            tokio::time::sleep(Duration::from_secs(1)).await;
-            done = play().await;
+            // Its name can be another one: a computer that wasn't there is this one.
+            let new = |d: &Value| {
+                d["type"] == "Computer" && before.iter().all(|old| old["id"] != d["id"])
+            };
+            let devices = self.devices().await?;
+            let found = devices.iter().find(|d| here(d));
+            let computers = || devices.iter().filter(|d| d["type"] == "Computer");
+            let Some(id) = found
+                .or_else(|| devices.iter().find(|d| new(d)))
+                .or_else(|| computers().next().filter(|_| computers().count() == 1))
+                .and_then(|d| d["id"].as_str())
+            else {
+                continue;
+            };
+            if let Err(e) = self.play_on(id, body).await {
+                last = Some(e);
+                continue;
+            }
+            // Not listening yet, it says yes and does nothing.
+            tokio::time::sleep(STEP).await;
+            let now = self.get("/me/player", &[]).await?;
+            if now["is_playing"] == true && now["device"]["id"] == id {
+                tracing::info!("Spotify plays on this PC");
+                return Ok(());
+            }
         }
-        done.map(drop)
+        Err(last.unwrap_or_else(|| {
+            LinkError(tr!("Spotify is taking too long to open: try again").into())
+        }))
     }
 
     pub async fn queue(&self, track: &str) -> Result<(), LinkError> {
@@ -534,6 +560,20 @@ impl Spotify {
         .await
         .map(drop)
     }
+}
+
+/// Whether a device is this PC, by its name.
+fn here(device: &Value) -> bool {
+    let plain = |t: &str| {
+        let t = t.to_lowercase();
+        t.chars()
+            .filter(char::is_ascii_alphanumeric)
+            .collect::<String>()
+    };
+    let name = plain(&std::env::var("COMPUTERNAME").unwrap_or_default());
+    device["type"] == "Computer"
+        && !name.is_empty()
+        && plain(device["name"].as_str().unwrap_or_default()) == name
 }
 
 /// The picture closest to 200 pixels: on the phone it's about that big.

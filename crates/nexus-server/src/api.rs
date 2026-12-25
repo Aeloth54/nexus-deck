@@ -434,6 +434,20 @@ async fn programs(State(app): Shared) -> Answer {
             .into_iter()
             .map(|p| json!({ "name": p.name, "exe": p.exe, "path": p.path, "game": false })),
     );
+    let store = blocking(nexus_bar::start::from_store).await?;
+    let known: std::collections::HashSet<String> = all
+        .iter()
+        .filter_map(|p| p["exe"].as_str().map(str::to_owned))
+        .collect();
+    all.extend(
+        store
+            .into_iter()
+            .filter(|a| !known.contains(&a.exe))
+            .map(|a| json!({ "name": a.name, "exe": a.exe, "path": a.path, "game": false })),
+    );
+    // The games stay first.
+    let order = |p: &Value| p["name"].as_str().unwrap_or_default().to_lowercase();
+    all.sort_by_key(|p| (p["game"] != true, order(p)));
     let paths = all.iter().filter_map(|p| p["path"].as_str());
     *app.programs.lock().unwrap_or_else(PoisonError::into_inner) =
         paths.map(str::to_owned).collect();

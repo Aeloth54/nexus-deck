@@ -569,6 +569,7 @@ enum Outcome {
     Groups(Result<crate::groups::Groups, String>),
     /// A command with nothing else to say if it goes well.
     Failed(String),
+    Said(String),
 }
 
 struct Session<'a> {
@@ -666,6 +667,10 @@ impl Session<'_> {
                 Some(outcome) = results.recv() => {
                     let (tap, result) = match outcome {
                         Outcome::Tap(tap, result) => (tap, result),
+                        Outcome::Said(text) => {
+                            send(socket, &ToDeck::Say { text }).await?;
+                            continue;
+                        }
                         Outcome::Failed(text) => {
                             send(socket, &ToDeck::Error { text }).await?;
                             continue;
@@ -903,12 +908,17 @@ impl Session<'_> {
                 let (app, done) = (self.app.clone(), self.done.clone());
                 tokio::spawn(async move {
                     let links = &app.desk.links;
+                    if !queue && links.spotify_closed() {
+                        let text = tr!("Opening Spotify on the PC…").into();
+                        let _ = done.send(Outcome::Said(text));
+                    }
                     let result = if queue {
                         links.spotify_queue(&card.uri).await
                     } else {
                         links.spotify_play(&card.uri, card.context.as_deref()).await
                     };
                     if let Err(e) = result {
+                        tracing::warn!("Spotify from the deck: {e}");
                         let _ = done.send(Outcome::Failed(e.to_string()));
                     }
                 });

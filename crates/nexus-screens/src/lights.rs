@@ -4,7 +4,7 @@ use crate::monitors::{self, Handle};
 use nexus_text::tr;
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::sync::mpsc::{self, Sender};
+use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 use tokio::sync::watch;
 use windows::Win32::Devices::Display::{
@@ -21,6 +21,8 @@ const BRIGHTNESS: u8 = 0x10;
 /// A monitor that has just been asked something wants a moment before the next question.
 const REST: Duration = Duration::from_millis(50);
 const TRIES: usize = 3;
+/// With the slider still this long, the monitors are asked whether they did it.
+const SETTLED: Duration = Duration::from_millis(500);
 /// Asked again no sooner than this: it changes only from here or from the keys of the monitor.
 const FRESH: Duration = Duration::from_secs(20);
 
@@ -104,7 +106,21 @@ fn run(inbox: &mpsc::Receiver<Ask>, state: &watch::Sender<Levels>) {
     let mut asked: Option<(Instant, Vec<String>)> = None;
     // The highest value of each monitor: not every one goes up to 100.
     let mut tops: BTreeMap<String, u32> = BTreeMap::new();
-    while let Ok(first) = inbox.recv() {
+    // What was asked of each monitor and not checked yet.
+    let mut asked_for: BTreeMap<String, u8> = BTreeMap::new();
+    loop {
+        let first = if asked_for.is_empty() {
+            inbox.recv().ok()
+        } else {
+            match inbox.recv_timeout(SETTLED) {
+                Err(RecvTimeoutError::Timeout) => {
+                    check(&std::mem::take(&mut asked_for), &tops, state);
+                    continue;
+                }
+                other => other.ok(),
+            }
+        };
+        let Some(first) = first else { return };
         let mut look = false;
         let mut wanted: BTreeMap<String, u8> = BTreeMap::new();
         for ask in std::iter::once(first).chain(inbox.try_iter()) {
@@ -129,6 +145,8 @@ fn run(inbox: &mpsc::Receiver<Ask>, state: &watch::Sender<Levels>) {
             for (screen, top) in screens.iter().zip(found) {
                 if let Some(top) = top {
                     tops.insert(screen.id.clone(), top);
+                    let level = wanted.get(&screen.id).or_else(|| wanted.get(ALL));
+                    asked_for.extend(level.map(|l| (screen.id.clone(), *l)));
                 }
             }
         }
@@ -155,6 +173,41 @@ fn run(inbox: &mpsc::Receiver<Ask>, state: &watch::Sender<Levels>) {
             *old = found;
             changed
         });
+    }
+}
+
+/// Some monitors say yes and lose the command: it's sent again, more slowly. One that refuses it
+/// goes back to its real level, or the slider would lie.
+fn check(
+    wanted: &BTreeMap<String, u8>,
+    tops: &BTreeMap<String, u32>,
+    state: &watch::Sender<Levels>,
+) {
+    let mut screens = monitors::handles();
+    screens.retain(|s| wanted.contains_key(&s.id));
+    let found = together(&screens, |_, screen| {
+        let level = *wanted.get(&screen.id)?;
+        // The steps of a monitor can be bigger than one.
+        let done = |now: u8| now.abs_diff(level) <= 2;
+        let mut now = read(screen)?;
+        for pause in [200, 600] {
+            if done(now) {
+                break;
+            }
+            write(screen, level, tops.get(&screen.id).copied());
+            std::thread::sleep(Duration::from_millis(pause));
+            now = read(screen)?;
+        }
+        if done(now) {
+            return None;
+        }
+        tracing::warn!("{} stays at {now}% instead of {level}%", screen.name);
+        Some(now)
+    });
+    for (screen, now) in screens.iter().zip(found) {
+        if let Some(now) = now {
+            state.send_if_modified(|all| paint(all, &screen.id, now));
+        }
     }
 }
 
