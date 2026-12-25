@@ -24,6 +24,18 @@
 :scope .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 :scope .two input { width: 100%; }
 :scope .check { display: flex; align-items: center; gap: 9px; min-height: 28px; cursor: pointer; }
+:scope input[type='checkbox'].sw { appearance: none; flex: none; width: 42px; height: 24px; padding: 3px; border-radius: 12px; background: var(--s3); cursor: pointer; }
+:scope .sw::before { content: ''; display: block; width: 18px; height: 18px; border-radius: 50%; background: var(--tx); transition: transform 0.15s; }
+:scope input[type='checkbox'].sw:checked { background: var(--gold); }
+:scope .sw:checked::before { transform: translateX(18px); background: #1b1508; }
+/* One choice for each row: what it is, what it does, and the switch on the right. */
+:scope .rows { padding: 0; }
+:scope .rows > * + * { border-top: 1px solid var(--bg); }
+:scope .rows > label { display: flex; align-items: center; gap: 24px; padding: 13px 18px; cursor: pointer; }
+:scope .rows > label > span { flex: 1; min-width: 0; display: grid; gap: 3px; }
+:scope .rows b { font-weight: 600; }
+:scope .rows small { color: var(--dim); font-size: 13px; line-height: 1.5; }
+:scope .rows > .part { padding: 16px 18px; }
 :scope .fields { display: grid; gap: 8px; }
 :scope .fields label:not(.check), :scope .fields legend { color: var(--dim); font-size: 12px; }
 :scope .fields input:not([type='checkbox'], [type='color']), :scope .fields select { width: 100%; }

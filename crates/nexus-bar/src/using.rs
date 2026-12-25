@@ -1,14 +1,19 @@
-//! Which apps are listening to the microphone or looking through the camera, as Windows writes it
-//! for its own privacy page.
+//! Which apps are listening to the microphone or looking through the camera: those that are
+//! recording now, and those that Windows writes for its own privacy page. Its newest versions don't
+//! write them there any more.
 
-use crate::reg::{Key, Turn, watch};
+use crate::capture::Capture;
+use crate::reg::{Key, Turn};
 use serde::Serialize;
 use std::collections::HashMap;
+use std::time::Duration;
 
 const PLACE: &str =
     "Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore";
 /// The apps that don't come from the store are inside this one.
 const OTHERS: &str = "NonPackaged";
+/// Windows says nothing when a microphone starts: it has to be asked.
+const EVERY: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Using {
@@ -27,16 +32,15 @@ pub fn start(mut changed: impl FnMut(Vec<Using>) + Send + 'static) {
     std::thread::spawn(move || {
         let mut sent = None;
         let mut known = HashMap::new();
-        watch(PLACE, &TURN, turn, || {
-            let now = look(&mut known);
-            // An app that crashed can stay written as if it were still using them.
-            let some = !now.is_empty();
+        let capture = Capture::new();
+        while TURN.is(turn) {
+            let now = look(&capture, &mut known);
             if sent.as_ref() != Some(&now) && TURN.is(turn) {
                 sent = Some(now.clone());
                 changed(now);
             }
-            some
-        });
+            std::thread::sleep(EVERY);
+        }
     });
 }
 
@@ -68,8 +72,9 @@ fn users(what: &str) -> Vec<String> {
 }
 
 /// `known`: the names already found. Asking Windows every few seconds during a call would be a waste.
-fn look(known: &mut HashMap<String, (String, String)>) -> Vec<Using> {
-    let [heard, seen] = ["microphone", "webcam"].map(users);
+fn look(capture: &Capture, known: &mut HashMap<String, (String, String)>) -> Vec<Using> {
+    let heard = together(users("microphone"), &capture.listening());
+    let seen = together(users("webcam"), &capture.filming());
     if heard.is_empty() && seen.is_empty() {
         return Vec::new();
     }
@@ -90,6 +95,30 @@ fn look(known: &mut HashMap<String, (String, String)>) -> Vec<Using> {
         }
     }
     found
+}
+
+/// The names of the registry, with those of the executables not already there.
+fn together(mut written: Vec<String>, recording: &[String]) -> Vec<String> {
+    for id in recording.iter().map(|path| id_of(path)) {
+        if !written.iter().any(|w| w.eq_ignore_ascii_case(&id)) {
+            written.push(id);
+        }
+    }
+    written
+}
+
+/// As Windows would write it in the registry. The folder of an app of the store is
+/// `Name_version_kind_language_publisher`, and its family `Name_publisher`.
+fn id_of(path: &str) -> String {
+    let folder = path
+        .split_once("\\WindowsApps\\")
+        .and_then(|(_, rest)| rest.split('\\').next());
+    let family = folder.and_then(|f| {
+        let (name, _) = f.split_once('_')?;
+        let (_, publisher) = f.rsplit_once('_')?;
+        Some(format!("{name}_{publisher}"))
+    });
+    family.unwrap_or_else(|| path.replace('\\', "#"))
 }
 
 /// The name of an app and what opens it.
@@ -130,6 +159,18 @@ mod tests {
     fn names_of_windows() {
         let path = path_of("C:#Program Files#Zoom#zoom.exe");
         assert_eq!(path.as_deref(), Some("C:\\Program Files\\Zoom\\zoom.exe"));
+        assert_eq!(
+            id_of("C:\\Program Files\\Zoom\\zoom.exe"),
+            "C:#Program Files#Zoom#zoom.exe"
+        );
+        let store =
+            "C:\\Program Files\\WindowsApps\\Some.Chat_1.2.0.0_x64__8wekyb3d8bbwe\\a\\chat.exe";
+        assert_eq!(id_of(store), "Some.Chat_8wekyb3d8bbwe");
+        let both = together(
+            vec!["c:#a.exe".into()],
+            &["C:\\A.exe".into(), "C:\\b.exe".into()],
+        );
+        assert_eq!(both, ["c:#a.exe", "C:#b.exe"]);
         assert_eq!(path_of("Microsoft.WindowsCamera_8wekyb3d8bbwe"), None);
         assert_eq!(named("C:#nothing#Here.exe").0, "here");
         assert_eq!(named("Nobody.Nothing_123").0, "Nobody.Nothing");

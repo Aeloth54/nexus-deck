@@ -14,6 +14,8 @@ pub struct Found {
     pub day: bool,
     pub title: String,
     pub place: String,
+    /// What is written in it, on more lines.
+    pub notes: String,
 }
 
 /// The appointments between two moments. `local` turns the hands of this PC's clock into UTC.
@@ -173,19 +175,7 @@ fn prop(line: &str) -> Option<Prop> {
 }
 
 fn plain(text: &str) -> String {
-    let mut out = String::new();
-    let mut chars = text.chars();
-    while let Some(c) = chars.next() {
-        match c {
-            '\\' => match chars.next() {
-                Some('n' | 'N') => out.push(' '),
-                Some(other) => out.push(other),
-                None => {}
-            },
-            other => out.push(other),
-        }
-    }
-    out.trim().to_owned()
+    unfold(text).replace('\n', " ").trim().to_owned()
 }
 
 /// `20261225`, `20261225T093000` or the same with a `Z`: seconds, whether it's a whole day, whether
@@ -280,6 +270,7 @@ impl Block {
         let off: BTreeSet<i64> = off.map(|t| clock.utc(&t)).collect();
         let text = |name| plain(self.value(name).unwrap_or_default());
         let (title, place) = (text("SUMMARY"), text("LOCATION"));
+        let notes = notes(&unfold(self.value("DESCRIPTION").unwrap_or_default()));
         let mut seen = BTreeSet::new();
         for wall in walls {
             let begins = clock.at(wall, &start.zone);
@@ -298,9 +289,82 @@ impl Block {
                     day: start.day,
                     title: title.clone(),
                     place: place.clone(),
+                    notes: notes.clone(),
                 });
             }
         }
+    }
+}
+
+/// The longest notes: some meetings bring pages of legal text.
+const NOTES_MAX: usize = 1200;
+
+/// `\\n`, `\\,` and `\\\\` as they were written.
+fn unfold(text: &str) -> String {
+    let mut out = String::new();
+    let mut all = text.chars();
+    while let Some(c) = all.next() {
+        match c {
+            '\\' => match all.next() {
+                Some('n' | 'N') => out.push('\n'),
+                Some(c) => out.push(c),
+                None => {}
+            },
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// Notes without the marks of a web page, which many calendars leave in them, and not too long.
+pub(crate) fn notes(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find('<') {
+        let (before, tag) = rest.split_at(at);
+        out.push_str(before);
+        let named = tag[1..].starts_with(|c: char| c.is_ascii_alphabetic() || c == '/' || c == '!');
+        match tag.find('>').filter(|_| named) {
+            Some(end) => {
+                let name = tag[1..end].trim_start_matches('/').to_lowercase();
+                let breaks = ["br", "p", "div", "li", "tr", "h1", "h2", "h3"];
+                let name = name.split(|c: char| !c.is_ascii_alphanumeric()).next();
+                // `<https://…>`, as Outlook writes links, is not a mark.
+                if tag[1..].starts_with("http") {
+                    out.push_str(&tag[..=end]);
+                } else if name.is_some_and(|n| breaks.contains(&n)) {
+                    out.push('\n');
+                }
+                rest = &tag[end + 1..];
+            }
+            None => {
+                out.push('<');
+                rest = &tag[1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    for (code, sign) in [
+        ("&nbsp;", " "),
+        ("&lt;", "<"),
+        ("&gt;", ">"),
+        ("&quot;", "\""),
+        ("&#39;", "'"),
+        ("&amp;", "&"),
+    ] {
+        out = out.replace(code, sign);
+    }
+    let mut lines: Vec<&str> = Vec::new();
+    for line in out.lines().map(str::trim) {
+        if !line.is_empty() || lines.last().is_some_and(|l| !l.is_empty()) {
+            lines.push(line);
+        }
+    }
+    let text = lines.join("\n");
+    let text = text.trim();
+    match text.char_indices().nth(NOTES_MAX) {
+        Some((end, _)) => format!("{}…", text[..end].trim_end()),
+        None => text.to_owned(),
     }
 }
 
@@ -646,7 +710,7 @@ mod tests {
 
     #[test]
     fn one_appointment() {
-        let text = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:1\nSUMMARY;LANGUAGE=it:Riunione\\, piano\n  terra\nLOCATION;ALTREP=\"http://a:1/;b\":Sala A\\nedificio\nDTSTART:20261225T090000Z\nDURATION:PT1H30M\nBEGIN:VALARM\nSUMMARY:no\nEND:VALARM\nEND:VEVENT\nEND:VCALENDAR";
+        let text = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:1\nSUMMARY;LANGUAGE=it:Riunione\\, piano\n  terra\nLOCATION;ALTREP=\"http://a:1/;b\":Sala A\\nedificio\nDESCRIPTION:Uno\\, due\\n<b>Tre</b><br>4 < 5 &amp; <https://x.example/a>\nDTSTART:20261225T090000Z\nDURATION:PT1H30M\nBEGIN:VALARM\nSUMMARY:no\nEND:VALARM\nEND:VEVENT\nEND:VCALENDAR";
         let found = read(text, at("20261201"), at("20270101"), &|w| w).unwrap();
         let start = at("20261225T090000");
         assert_eq!(
@@ -657,12 +721,16 @@ mod tests {
                 day: false,
                 title: "Riunione, piano terra".into(),
                 place: "Sala A edificio".into(),
+                notes: "Uno, due\nTre\n4 < 5 & <https://x.example/a>".into(),
             }]
         );
         assert_eq!(
             read(text, at("20260101"), at("20260201"), &|w| w).unwrap(),
             []
         );
+        let long = notes(&"è ".repeat(2000));
+        assert!(long.ends_with("è…") && long.chars().count() <= NOTES_MAX + 1);
+        assert_eq!(notes("<p>a</p>\n\n\n<p>b</p> <"), "a\n\nb\n<");
         assert!(read("<!DOCTYPE html><html>", 0, 1, &|w| w).is_none());
     }
 

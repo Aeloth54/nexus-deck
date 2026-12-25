@@ -79,6 +79,8 @@ pub struct Event {
     pub title: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub place: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub notes: String,
     pub calendar: String,
     pub color: String,
 }
@@ -254,6 +256,7 @@ fn show(shared: &Shared, all: &[Calendar], known: &BTreeMap<String, Vec<ics::Fou
             day: e.day,
             title: e.title.clone(),
             place: e.place.clone(),
+            notes: e.notes.clone(),
             calendar: calendar.name.clone(),
             color: calendar.color.clone(),
         }));
@@ -381,6 +384,7 @@ pub(crate) fn from_home(v: &Value) -> Option<ics::Found> {
         day,
         title: text("summary"),
         place: text("location"),
+        notes: ics::notes(&text("description")),
     })
 }
 

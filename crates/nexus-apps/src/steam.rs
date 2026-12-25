@@ -162,7 +162,8 @@ impl Scanner {
                 let folder = apps.join("common").join(&dir);
                 let exe = match self.known.get(&id) {
                     Some((known, exe)) if *known == build => exe.clone(),
-                    _ => main_exe(&folder, &title, &dir),
+                    _ => main_exe(&folder, &title, &dir)
+                        .and_then(|p| Some(p.file_name()?.to_string_lossy().to_lowercase())),
                 };
                 self.known.insert(id.clone(), (build, exe.clone()));
                 if let Some(exe) = exe {
@@ -272,8 +273,23 @@ fn plain(text: &str) -> String {
 }
 
 /// The most likely executable, lowercase.
-fn main_exe(folder: &Path, title: &str, dir: &str) -> Option<String> {
-    let mut best: Option<(f64, String)> = None;
+/// The executable of an installed game, from its number. It reads its folder.
+pub fn game_exe(id: &str) -> Option<PathBuf> {
+    if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    libraries(&steam_path()?).iter().find_map(|folder| {
+        let apps = folder.join("steamapps");
+        let text = std::fs::read_to_string(apps.join(format!("appmanifest_{id}.acf"))).ok()?;
+        let value = |key| values(&text, key).next().unwrap_or_default();
+        let (title, dir) = (value("name"), value("installdir"));
+        // Without a folder it would look through every game.
+        (!dir.is_empty()).then(|| main_exe(&apps.join("common").join(&dir), &title, &dir))?
+    })
+}
+
+fn main_exe(folder: &Path, title: &str, dir: &str) -> Option<PathBuf> {
+    let mut best: Option<(f64, PathBuf)> = None;
     let mut todo = vec![(folder.to_owned(), 0usize)];
     while let Some((path, depth)) = todo.pop() {
         for entry in std::fs::read_dir(&path).into_iter().flatten().flatten() {
@@ -292,12 +308,12 @@ fn main_exe(folder: &Path, title: &str, dir: &str) -> Option<String> {
                 if let Some(score) = score(&name, &inside, depth, size, &plain(title), &plain(dir))
                     && best.as_ref().is_none_or(|(b, _)| score > *b)
                 {
-                    best = Some((score, name));
+                    best = Some((score, entry.path()));
                 }
             }
         }
     }
-    best.map(|(_, name)| name)
+    best.map(|(_, path)| path)
 }
 
 fn score(name: &str, inside: &str, depth: usize, size: u64, title: &str, dir: &str) -> Option<f64> {

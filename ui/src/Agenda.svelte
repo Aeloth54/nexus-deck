@@ -22,10 +22,10 @@
   {#if pc.events.length}
     <div class="list">
       <h3>{dayName(day, clock.day)}</h3>
-      {#if list.length}<Events events={list} {day} />{:else}<p>{tr('Nothing planned')}</p>{/if}
+      {#if list.length}<Events events={list} {day} opens />{:else}<p>{tr('Nothing planned')}</p>{/if}
       {#if later.length}
         <h3>{tr('Coming up')}</h3>
-        <Events events={later} />
+        <Events events={later} opens />
       {/if}
     </div>
   {/if}

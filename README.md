@@ -29,7 +29,7 @@ Nexus works out the real size of each screen, so the picture continues straight 
 
 ## Your calendars
 
-In **Studio → Connections → Calendars**, choose those of Home Assistant or paste the iCal link of Google, Outlook, Apple or any other calendar: the steps are written there. The appointments appear in the Calendar widget of the deck and under the clock of the bar. Nexus only reads them.
+In **Studio → Connections → Calendars**, choose those of Home Assistant or paste the iCal link of Google, Outlook, Apple or any other calendar: the steps are written there. The appointments appear in the Calendar widget of the deck and under the clock of the bar: open one to read where it is and its notes. Nexus only reads them.
 
 ## The brightness of the monitors
 

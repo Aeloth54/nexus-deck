@@ -9,6 +9,7 @@ export interface Event {
   day?: boolean
   title: string
   place?: string
+  notes?: string
   calendar: string
   color: string
 }
@@ -40,6 +41,16 @@ export function hours(e: Event, day: Date): string {
   if (e.start < from) return e.end >= to ? tr('All day') : tr('until {0}', hour(e.end))
   if (e.end > to) return tr('from {0}', hour(e.start))
   return e.end > e.start ? `${hour(e.start)}–${hour(e.end)}` : hour(e.start)
+}
+
+/** The whole of it: `Fri 25 Dec, 09:30–10:30`, `Sat 26 Dec – Tue 29 Dec` */
+export function when(e: Event): string {
+  const date = (at: number) => new Date(at).toLocaleDateString(locale, { weekday: 'short', day: 'numeric', month: 'short' })
+  // An appointment of the whole day ends at the midnight after it.
+  const [from, to] = [date(e.start), date(Math.max(e.start, e.end - 1))]
+  if (e.day) return from === to ? `${from}, ${tr('All day')}` : `${from} – ${to}`
+  if (from === to) return `${from}, ${e.end > e.start ? `${hour(e.start)}–${hour(e.end)}` : hour(e.start)}`
+  return `${from}, ${hour(e.start)} – ${date(e.end)}, ${hour(e.end)}`
 }
 
 /** `Today`, `Tomorrow`, `Fri 25 Dec` */

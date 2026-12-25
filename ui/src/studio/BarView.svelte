@@ -89,13 +89,38 @@
   <h1>{tr('Bar')}</h1>
   {#if !bar || !monitors.length}<p role="status">{tr('Reading the screens…')}</p>
   {:else}
-    <article class="fields">
-      <label class="check"><input type="checkbox" bind:checked={bar.on} onchange={save} /> {tr('Show the Nexus bar on the PC')}</label>
-      <p>{tr('It keeps its own strip of the screen: maximized windows stop at its edge. During full screen games it goes away by itself.')}</p>
-      <label class="check"><input type="checkbox" bind:checked={bar.win_key} onchange={save} /> {tr('The Win key, Win+S and Win+R open the menu of the bar, and Win+1…9 its apps')}</label>
-      <label class="check"><input type="checkbox" bind:checked={bar.clips} onchange={save} /> {tr('Win+V opens what you copied')}</label>
-      <p>{tr('The last 60 texts and pictures, kept only in memory and forgotten when the PC restarts. Passwords copied from a password manager are left out.')}</p>
-      <label class="check"><input type="checkbox" bind:checked={bar.alone} onchange={save} /> {tr('Hide the Windows taskbar while the bar is there')}</label>
+    <article class="rows">
+      {@render choice('on', tr('Show the Nexus bar on the PC'), tr('Maximized windows stop at its edge. During full screen games it goes away by itself.'))}
+      {#if bar.on}
+        {@render choice('alone', tr('Hide the Windows taskbar'), tr('It comes back when you turn the bar off, or if Nexus stops.'))}
+        {@render choice('win_key', tr('Use the Win key for the bar'), tr('Win, Win+S and Win+R open its menu, Win+1…9 its apps.'))}
+        {@render choice('clips', tr('Win+V opens what you copied'), tr('The last 60 texts and pictures, only in memory until the PC restarts. What password managers copy is left out.'))}
+      {/if}
+    </article>
+    <h2>{tr('What it shows')}</h2>
+    <p>{tr('This is your bar: drag the pieces where you want them. To take one off, drag it below or press its ×.')}</p>
+    <div class={['mock deck', shown.edge, { upright }]}><Zones bind:box={strip} edit={arrange} sample /></div>
+    <div class="out" bind:this={out} role="group" aria-label={tr('Not on the bar')}>
+      <small>{tr('Not on the bar')}</small>
+      {#each unused as id (id)}
+        <button class={{ held: arrange.held === id }} onpointerdown={(e) => arrange.down(e, id)} onclick={() => unused.includes(id) && add(id)} aria-label={tr('Add {0}', modules[id][0])} title={tr('Drag it onto the bar, or click to add it')}><i class="fa-solid {modules[id][1]}"></i> {modules[id][0]}</button>
+      {:else}<small>{tr('Everything is on the bar.')}</small>{/each}
+    </div>
+    {#if ZONES.some((z) => bar[z].includes('weather'))}
+      <article class="rows">
+        <label>
+          <span><b>{tr('City of the weather')}</b><small>{tr('The city name is sent to open-meteo.com.')}</small></span>
+          <input class="city" value={bar.city} maxlength="80" placeholder={tr('Your city')} onchange={(e) => ((bar!.city = e.currentTarget.value.trim()), save())} />
+        </label>
+      </article>
+    {/if}
+    <h2>{tr('Pinned apps')}</h2>
+    <article class="pins" role="list">
+      {#each bar.pins as p (p.path)}
+        <div class={['chip', { away: dragged?.path === p.path }]} role="listitem" title={p.name} draggable="true" ondragstart={(e) => { dragged = p; e.dataTransfer!.effectAllowed = 'move'; e.dataTransfer!.setData('text/plain', p.name) }} ondragover={(e) => over(e, p)} ondrop={(e) => e.preventDefault()} ondragend={() => { if (dragged) pins(bar!.pins); dragged = null }}>
+          {#if icons[p.path]}<img src={icons[p.path]} alt="" draggable="false" />{:else}<i class="fa-solid fa-window-maximize"></i>{/if}<span>{p.name}</span><button class="quiet" onclick={() => pins(bar!.pins.filter((o) => o.path !== p.path))} aria-label={tr('Remove {0}', p.name)}><i class="fa-solid fa-xmark"></i></button></div>
+      {/each}
+      <button onclick={() => (choosing = true)}><i class="fa-solid fa-plus"></i> {tr('Add an app')}</button>
     </article>
     <h2>{tr('Where')}</h2>
     <article>
@@ -125,45 +150,22 @@
       {/each}
     </div>
     {#if bar.look !== 'fixed'}
-      <article class="fields">
-        <label class="check"><input type="checkbox" bind:checked={bar.gaps} onchange={save} /> {tr('The windows float too')}</label>
-        <p>{tr('Maximized or side by side, they keep the same gap as the bar from the edges and from each other.')}</p>
+      <article class="rows">
+        {@render choice('gaps', tr('The windows float too'), tr('Maximized or side by side, they keep the same gap as the bar from the edges and from each other.'))}
       </article>
     {/if}
     <h2>{tr('Places for the windows')}</h2>
-    <article class="fields">
-      <label class="check"><input type="checkbox" bind:checked={bar.snap} onchange={save} /> {tr('Drag a window to the top of the screen to choose its place')}</label>
-      <p>{tr('It takes the place of the panel of Windows, which comes back when you turn this off or close the bar.')}</p>
+    <article class="rows">
+      {@render choice('snap', tr('Drag a window to the top of the screen to choose its place'), tr('It takes the place of the panel of Windows, which comes back when you turn this off or close the bar.'))}
       {#if bar.snap}
-        <Places {screens} where={edges} ready={layouts} chosen={bar.layouts} onchange={(all) => { bar!.layouts = all; save() }} />
+        <div class="part"><Places {screens} where={edges} ready={layouts} chosen={bar.layouts} onchange={(all) => { bar!.layouts = all; save() }} /></div>
       {/if}
-    </article>
-    <h2>{tr('What it shows')}</h2>
-    <p>{tr('This is your bar: drag the pieces where you want them. To take one off, drag it below or press its ×.')}</p>
-    <div class={['mock deck', shown.edge, { upright }]}><Zones bind:box={strip} edit={arrange} sample /></div>
-    <div class="out" bind:this={out} role="group" aria-label={tr('Not on the bar')}>
-      <small>{tr('Not on the bar')}</small>
-      {#each unused as id (id)}
-        <button class={{ held: arrange.held === id }} onpointerdown={(e) => arrange.down(e, id)} onclick={() => unused.includes(id) && add(id)} aria-label={tr('Add {0}', modules[id][0])} title={tr('Drag it onto the bar, or click to add it')}><i class="fa-solid {modules[id][1]}"></i> {modules[id][0]}</button>
-      {:else}<small>{tr('Everything is on the bar.')}</small>{/each}
-    </div>
-    {#if ZONES.some((z) => bar[z].includes('weather'))}
-      <article class="fields">
-        <label for="city">{tr('City of the weather')}</label>
-        <input id="city" value={bar.city} maxlength="80" onchange={(e) => ((bar!.city = e.currentTarget.value.trim()), save())} />
-        <p>{tr('The city name is sent to open-meteo.com.')}</p>
-      </article>
-    {/if}
-    <h2>{tr('Pinned apps')}</h2>
-    <article class="pins" role="list">
-      {#each bar.pins as p (p.path)}
-        <div class={['chip', { away: dragged?.path === p.path }]} role="listitem" title={p.name} draggable="true" ondragstart={(e) => { dragged = p; e.dataTransfer!.effectAllowed = 'move'; e.dataTransfer!.setData('text/plain', p.name) }} ondragover={(e) => over(e, p)} ondrop={(e) => e.preventDefault()} ondragend={() => { if (dragged) pins(bar!.pins); dragged = null }}>
-          {#if icons[p.path]}<img src={icons[p.path]} alt="" draggable="false" />{:else}<i class="fa-solid fa-window-maximize"></i>{/if}<span>{p.name}</span><button class="quiet" onclick={() => pins(bar!.pins.filter((o) => o.path !== p.path))} aria-label={tr('Remove {0}', p.name)}><i class="fa-solid fa-xmark"></i></button></div>
-      {/each}
-      <button onclick={() => (choosing = true)}><i class="fa-solid fa-plus"></i> {tr('Add an app')}</button>
     </article>
   {/if}
 </section>
+{#snippet choice(key: 'on' | 'alone' | 'win_key' | 'clips' | 'gaps' | 'snap', name: string, about: string)}
+  <label><span><b>{name}</b><small>{about}</small></span><input class="sw" type="checkbox" role="switch" bind:checked={bar![key]} onchange={save} /></label>
+{/snippet}
 <svelte:window onpointermove={arrange.move} onpointerup={arrange.up} onpointercancel={arrange.up} />
 {#if choosing}<ProgramPicker onpick={pin} onclose={() => (choosing = false)} />{/if}
 
@@ -181,6 +183,7 @@
   .sample.pieces { justify-content: space-between; }
   .pieces i { flex: 0 0 26%; border-radius: 4px; }
   small { color: var(--dim); }
+  .city { width: 220px; }
   .mock { position: relative; width: 100%; height: 104px; border-radius: var(--r); overflow: auto; background: linear-gradient(120deg, #22344a, #3b2f4a 60%, #4a3a2c); }
   .mock.upright { height: 620px; max-width: 420px; }
   .out { width: 100%; min-height: 58px; padding: 10px 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; border: 1px dashed var(--s3); border-radius: var(--r); }

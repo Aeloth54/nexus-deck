@@ -1,5 +1,6 @@
 //! What a taskbar needs from Windows: a strip of the screen of its own, and the open windows.
 
+mod capture;
 pub mod clips;
 pub mod desks;
 pub mod find;
@@ -25,6 +26,7 @@ pub mod win;
 pub use one::{is_open, only_one, quit};
 pub use strip::{Form, Strip, scale};
 pub use tasks::{
-    Task, close, desktop, focus, has_keyboard, icon, launch, leave, minimize, reveal, toggle, watch,
+    Task, close, desktop, focus, has_keyboard, icon, icon_file, launch, leave, minimize, reveal,
+    toggle, watch,
 };
 pub use tray::mouse_at;

@@ -28,7 +28,7 @@ use nexus_links::Entity;
 use rust_embed::Embed;
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     net::{IpAddr, SocketAddr},
     sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError},
 };
@@ -45,6 +45,8 @@ pub struct App {
     /// Secret part of the camera addresses, new at every start: decks get it only after being
     /// authorized.
     cameras: Option<String>,
+    /// The programs shown last in the Studio: only of those it gives the icon.
+    programs: Mutex<HashSet<String>>,
     pub port: u16,
     pub host: Host,
     /// Phones with the deck open: address and id → how many connections.
@@ -132,6 +134,7 @@ impl App {
             pairing: Pairing::default(),
             pictures: Mutex::default(),
             cameras: secret(),
+            programs: Mutex::default(),
             port,
             host,
             phones: Mutex::default(),

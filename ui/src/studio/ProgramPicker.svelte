@@ -14,6 +14,8 @@
   attempt(api<Program[]>('programs')).then((p) => (all = p ?? []))
   const shown = $derived((all ?? []).filter((p) => `${p.name} ${p.exe}`.toLowerCase().includes(query.trim().toLowerCase())))
 
+  const lost = $state<Record<string, boolean>>({})
+
   function pick(p: Program) {
     onpick(p)
     onclose()
@@ -34,7 +36,9 @@
   <div class="list">
     {#each shown as p, i (i)}
       <button onclick={() => pick(p)}>
-        <i class="fa-solid {p.game ? 'fa-gamepad' : 'fa-window-maximize'}"></i><span>{p.name}</span>
+        {#if lost[p.path]}<i class="fa-solid {p.game ? 'fa-gamepad' : 'fa-window-maximize'}"></i>
+        {:else}<img src="/api/programs/icon?path={encodeURIComponent(p.path)}" alt="" loading="lazy" onerror={() => (lost[p.path] = true)} />{/if}
+        <span>{p.name}</span>
         <small>{p.exe}{pc.running.includes(p.exe) ? tr(', running') : ''}</small>
       </button>
     {:else}<p role="status">{all ? tr('Nothing with this name.') : tr('Looking for programs…')}</p>{/each}
@@ -45,6 +49,7 @@
   .list { overflow-y: auto; display: grid; gap: 2px; align-content: start; }
   .list button { height: 40px; background: none; display: flex; align-items: center; gap: 12px; text-align: left; }
   .list button:hover { background: var(--s2); }
-  .list i { width: 18px; color: var(--blue); }
+  .list i { width: 22px; text-align: center; color: var(--blue); }
+  .list img { width: 22px; height: 22px; object-fit: contain; }
   small { margin-left: auto; color: var(--dim); }
 </style>

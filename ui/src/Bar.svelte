@@ -247,11 +247,32 @@
       if (now) attempt(api('bar', 'PUT', { ...now.bar, ...layout }))
     },
   })
+  /** The city of the weather is being changed. */
+  let moving = $state(false)
+  $effect(() => {
+    if (open?.what !== 'weather') moving = false
+  })
+  async function live(e: SubmitEvent) {
+    e.preventDefault()
+    const city = String(new FormData(e.currentTarget as HTMLFormElement).get('city')).trim()
+    const now = city && (await attempt(api<{ bar: object }>('bar')))
+    if (!now) return
+    await attempt(api('bar', 'PUT', { ...now.bar, city }))
+    moving = false
+  }
   function pick(run: () => void) {
     run()
     shut()
   }
 </script>
+
+{#snippet where()}
+  <form class="city" onsubmit={live}>
+    <input name="city" value={bar.city} maxlength="80" autocomplete="off" spellcheck="false" placeholder={tr('Your city')} aria-label={tr('City of the weather')} {@attach (e) => (e as HTMLInputElement).focus()} />
+    <button type="submit">OK</button>
+  </form>
+  <small>{tr('The city name is sent to open-meteo.com.')}</small>
+{/snippet}
 
 <svelte:window onpointermove={arrange.move} onpointerup={arrange.up} onpointercancel={arrange.up} onblur={() => asking || shut()} oncontextmenu={(e) => e.preventDefault()} onkeydown={(e) => e.key === 'Escape' && escape()} onpointerdown={(e) => asked && !paper?.contains(e.target as Node) && (asked = null)} />
 
@@ -294,9 +315,10 @@
       {/each}
     {:else if open.what === 'weather'}
       {#if pc.weather[bar.city]}<Forecast city={bar.city} now={pc.weather[bar.city]} />
+        {#if moving}{@render where()}{:else}<button class="line" onclick={() => (moving = true)}><i class="fa-solid fa-location-dot"></i>{tr('Change city')}</button>{/if}
       {:else}
-        <p>{bar.city ? tr('No weather for {0}, for now', bar.city) : tr('Which city? Choose it in the Studio, under Bar.')}</p>
-        <button class="line" onclick={() => pick(() => act({ t: 'studio' }))}><i class="fa-solid fa-gear"></i>{tr('Open the Studio')}</button>
+        {#if bar.city}<p>{tr('No weather for {0}, for now', bar.city)}</p>{/if}
+        {@render where()}
       {/if}
     {:else if open.what === 'battery'}
       <header><h2>{tr('Batteries')}</h2></header>
@@ -391,6 +413,11 @@
   .media.panel { display: block; width: 330px; height: 124px; padding: 4px; }
   .clock.panel { width: 300px; }
   .weather.panel { width: 330px; }
+  .city { display: flex; gap: 8px; margin: 4px 0 8px; }
+  .city input { flex: 1; min-width: 0; height: 36px; padding: 0 12px; border-radius: 8px; background: var(--s2); border: 1px solid var(--s3); color: var(--tx); font: inherit; outline: none; }
+  .city input:focus { border-color: var(--blue); }
+  .city button { padding: 0 14px; border-radius: 8px; background: var(--gold); color: #1b1508; font-weight: 600; }
+  .weather small { font-size: 11px; color: var(--dim); }
   .weather p { color: var(--dim); margin-bottom: 8px; }
   .light.panel { width: 360px; }
   .light .light { display: grid; grid-template-columns: 116px 1fr 28px; gap: 10px; align-items: center; height: 36px; }

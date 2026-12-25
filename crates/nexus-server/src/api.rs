@@ -19,6 +19,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::PoisonError;
 
 pub fn router() -> Router<Arc<App>> {
     Router::new()
@@ -33,6 +34,7 @@ pub fn router() -> Router<Arc<App>> {
         .route("/api/choose/{kind}", post(pick))
         .route("/api/icons", get(icons))
         .route("/api/programs", get(programs))
+        .route("/api/programs/icon", get(listed_icon))
         .route("/api/games", get(games))
         .route("/api/games/cover", get(game_cover))
         .route("/api/icon", post(program_icon))
@@ -432,7 +434,33 @@ async fn programs(State(app): Shared) -> Answer {
             .into_iter()
             .map(|p| json!({ "name": p.name, "exe": p.exe, "path": p.path, "game": false })),
     );
+    let paths = all.iter().filter_map(|p| p["path"].as_str());
+    *app.programs.lock().unwrap_or_else(PoisonError::into_inner) =
+        paths.map(str::to_owned).collect();
     Ok(Json(json!(all)))
+}
+
+/// The icon of one of the programs above.
+async fn listed_icon(
+    State(app): Shared,
+    Query(IconOf { path }): Query<IconOf>,
+) -> Result<Response, Oops> {
+    let path = path.to_string_lossy().into_owned();
+    let listed = app
+        .programs
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .contains(&path);
+    if !listed {
+        return Err(oops(tr!("Program not found")));
+    }
+    let png = blocking(move || nexus_bar::icon_file(&path)).await?;
+    let png = png.ok_or_else(|| oops(tr!("This program has no icon")))?;
+    let headers = [
+        (axum::http::header::CONTENT_TYPE, "image/png"),
+        (axum::http::header::CACHE_CONTROL, "private, max-age=3600"),
+    ];
+    Ok((headers, png).into_response())
 }
 
 /// The installed Steam games.

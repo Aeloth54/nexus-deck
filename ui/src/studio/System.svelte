@@ -261,10 +261,6 @@
   .path { overflow-wrap: anywhere; user-select: text; }
   .text { white-space: pre-line; }
   code { user-select: text; color: var(--tx); font-family: Consolas, monospace; }
-  input[type='checkbox'].sw { appearance: none; width: 42px; height: 24px; padding: 3px; border-radius: 12px; background: var(--s3); cursor: pointer; }
-  .sw::before { content: ''; display: block; width: 18px; height: 18px; border-radius: 50%; background: var(--tx); transition: transform 0.15s; }
-  input[type='checkbox'].sw:checked { background: var(--gold); }
-  .sw:checked::before { transform: translateX(18px); background: #1b1508; }
   .page { width: 100%; max-width: 860px; display: grid; grid-template-columns: minmax(180px, 260px) minmax(0, 1fr); gap: 18px; align-items: start; }
   .list { background: var(--s1); border-radius: var(--r); padding: 6px; display: grid; gap: 2px; max-height: 420px; overflow-y: auto; }
   .list button { background: none; text-align: left; }

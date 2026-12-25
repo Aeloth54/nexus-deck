@@ -11,6 +11,7 @@
   import { media, mute, pc, wheel } from '../link.svelte'
   import type { Arranger } from './arrange.svelte'
   import { act, ai, apps, bar, deskName, icons, link, orderPins, wantIcon, type App, type Touch, type TrayIcon } from './host.svelte'
+  import Icon from '../Icon.svelte'
   import { modules, ZONES } from './modules'
   import TrayButton from './TrayButton.svelte'
 
@@ -95,7 +96,6 @@
   const sky = $derived(pc.weather[bar.city])
   /** The one that ends first. */
   const low = $derived(pc.batteries.reduce<(typeof pc.batteries)[number] | null>((a, b) => (a && a.level <= b.level ? a : b), null))
-  const charge = (level: number) => ['empty', 'quarter', 'half', 'three-quarters', 'full'][Math.round(level / 25)]
   /** Pieces that now have nothing to show. */
   const blank = (id: string) => (id === 'start' && !bar.menu) || (id === 'tray' && !bar.tray?.length) || (id === 'media' && !pc.media) || (id === 'using' && !bar.using.length) || (id === 'apps' && !list.length) || (id === 'battery' && !low) || (id === 'light' && !pc.volumes['light:*'])
 </script>
@@ -178,7 +178,7 @@
     </button>
   {:else if id === 'battery' && low}
     <button class="volume" title="{low.name}: {low.level}%" aria-label={tr('Batteries')} onclick={(e) => on.show(e, { what: 'battery' })}>
-      <i class="fa-solid fa-battery-{charge(low.level)}"></i><b class={{ full: low.level <= 20 && !low.charging }}>{low.level}%</b>
+      <span class="thing"><Icon icon={low.icon} /></span><b class={{ full: low.level <= 20 && !low.charging }}>{low.level}%</b>
     </button>
   {:else if id === 'light' && pc.volumes['light:*']}
     <button class="key" title={tr('Brightness: {0}%. The wheel changes it.', pc.volumes['light:*'].level)} aria-label={tr('Brightness')} onclick={(e) => on.show(e, { what: 'light' })} onwheel={(e) => wheel(e, 'light:*')}><i class="fa-solid fa-sun"></i></button>
@@ -271,6 +271,7 @@
   .stats u i { display: block; height: 100%; background: var(--blue); }
   .upright .stats span { flex-direction: column; gap: 3px; margin: 0 0 3px; }
   .bar .volume i { width: 18px; color: var(--blue); }
+  .thing { width: 18px; display: grid; place-items: center; color: var(--blue); }
   .volume b { min-width: 24px; text-align: right; }
   .upright .volume b { text-align: center; }
   .bar .full { color: var(--gold); }

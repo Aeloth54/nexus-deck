@@ -443,6 +443,16 @@ pub(crate) fn described(exe: &str) -> Option<String> {
 
 /// The icon of an app, ready for the page. It blocks.
 pub fn icon(path: &str) -> Option<String> {
+    icon_file(path).map(|png| address(&png))
+}
+
+/// The same, as a PNG file. For a Steam game, that of its program. It blocks.
+pub fn icon_file(path: &str) -> Option<Vec<u8>> {
+    let game = path
+        .strip_prefix("steam://rungameid/")
+        .and_then(nexus_apps::game_exe)
+        .map(|p| p.to_string_lossy().into_owned());
+    let path = game.as_deref().unwrap_or(path);
     // One at a time: asked all together at the start, Windows answers only the first.
     static TURN: Mutex<()> = Mutex::new(());
     let turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
@@ -453,12 +463,21 @@ pub fn icon(path: &str) -> Option<String> {
         tracing::warn!("no icon for {path}");
     }
     let (w, h, points) = drawn?;
-    png(w, h, points, 48)
+    png_file(w, h, points, 48)
 }
 
 /// RGBA pixels, no bigger than `side`, as an address the page can show.
 pub(crate) fn png(w: u32, h: u32, points: Vec<u8>, side: u32) -> Option<String> {
+    png_file(w, h, points, side).map(|png| address(&png))
+}
+
+fn address(png: &[u8]) -> String {
     use base64::Engine;
+    let text = base64::engine::general_purpose::STANDARD.encode(png);
+    format!("data:image/png;base64,{text}")
+}
+
+fn png_file(w: u32, h: u32, points: Vec<u8>, side: u32) -> Option<Vec<u8>> {
     let mut small = image::RgbaImage::from_raw(w, h, points)?;
     if w > side || h > side {
         // Without changing its shape.
@@ -467,8 +486,7 @@ pub(crate) fn png(w: u32, h: u32, points: Vec<u8>, side: u32) -> Option<String> 
     }
     let mut png = std::io::Cursor::new(Vec::new());
     small.write_to(&mut png, image::ImageFormat::Png).ok()?;
-    let text = base64::engine::general_purpose::STANDARD.encode(png.into_inner());
-    Some(format!("data:image/png;base64,{text}"))
+    Some(png.into_inner())
 }
 
 fn handle(id: i64) -> HWND {

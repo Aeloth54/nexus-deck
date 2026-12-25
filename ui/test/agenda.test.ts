@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { coming, dayName, hours, marks, onDay, type Event } from '../src/agenda.ts'
+import { coming, dayName, hours, marks, onDay, when, type Event } from '../src/agenda.ts'
 
 const at = (d: number, h = 0, m = 0) => new Date(2026, 11, d, h, m).getTime()
 const event = (start: number, end: number, color = '#1', day = false): Event => ({ start, end, day, title: 't', calendar: 'c', color })
@@ -23,5 +23,8 @@ test('hours as seen from a day', () => {
   assert.equal(hours(event(at(12, 9, 30), at(12, 10)), day(12)), '09:30–10:00')
   assert.equal(hours(event(at(12, 9), at(12, 9)), day(12)), '09:00')
   assert.equal(hours(event(at(11, 9), at(14)), day(12)), 'All day')
+  assert.equal(when(night), 'Sat 12 Dec, 22:00 – Sun 13 Dec, 06:00')
+  assert.equal(when(event(at(10), at(12), '#1', true)), 'Thu 10 Dec – Fri 11 Dec')
+  assert.equal(when(event(at(12, 9, 30), at(12, 10))), 'Sat 12 Dec, 09:30–10:00')
   assert.deepEqual([12, 13].map((d) => dayName(day(d), new Date(at(12, 15)))), ['Today', 'Tomorrow'])
 })
