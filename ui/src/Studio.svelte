@@ -29,7 +29,7 @@
   const View = $derived((views.find(([id]) => id === at) ?? views[0])[3])
 
   function key(e: KeyboardEvent) {
-    if (!e.ctrlKey || (e.target as Element).closest('input, textarea')) return
+    if (!e.ctrlKey || writable(e.target)) return
     const k = e.key.toLowerCase()
     if (k === 'z' && !e.shiftKey) undo()
     else if (k === 'y' || (k === 'z' && e.shiftKey)) redo()

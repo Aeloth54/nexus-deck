@@ -57,8 +57,12 @@ let revision = ''
 /** The configuration on the PC, the one of `revision`. */
 let base = ''
 let last = ''
-let undone: string[] = []
-let done: string[] = []
+/** Undoes something that isn't in the configuration, and gives the step that does it again. */
+export type Step = () => Promise<Step>
+let undone: (string | Step)[] = []
+let done: (string | Step)[] = []
+/** The step on its way: the next one waits for it. */
+let turn: Promise<unknown> = Promise.resolve()
 let timer = 0
 let running: Promise<void> | null = null
 
@@ -97,8 +101,8 @@ export async function refresh() {
   if (studio.saving !== 'saved') return
   const now = await api<{ revision: string }>('config').catch(() => null)
   if (now && now.revision !== revision && studio.saving === 'saved') {
-    done = []
-    undone = []
+    done = done.filter((s) => typeof s !== 'string')
+    undone = undone.filter((s) => typeof s !== 'string')
     count()
     await load()
   }
@@ -118,6 +122,18 @@ export function pageNames(c = studio.config) {
 
 const count = () => ([studio.undo, studio.redo] = [done.length, undone.length])
 
+function fresh() {
+  if (done.length > 100) done.shift()
+  undone = []
+  count()
+}
+
+/** To call after a change to something else that can be undone. */
+export function note(step: Step) {
+  done.push(step)
+  fresh()
+}
+
 /** To call after every change to `studio.config`. */
 export function commit() {
   const order = pageNames()
@@ -125,13 +141,9 @@ export function commit() {
   const now = JSON.stringify(studio.config)
   if (now === last) return
   // Typing a name letter by letter is a single edit.
-  if (studio.saving !== 'waiting') {
-    done.push(last)
-    if (done.length > 100) done.shift()
-  }
-  undone = []
+  if (studio.saving !== 'waiting') done.push(last)
   last = now
-  count()
+  fresh()
   schedule()
 }
 
@@ -145,7 +157,7 @@ function schedule() {
 async function rebase() {
   const now = await api<{ config: Config; revision: string; views: Page[] }>('config')
   const old = JSON.parse(base)
-  const over = (text: string) => JSON.stringify(merge(old, JSON.parse(text), now.config))
+  const over = <T,>(text: T) => (typeof text === 'string' ? JSON.stringify(merge(old, JSON.parse(text), now.config)) : text)
   // The undo steps too: otherwise they would remove the others' edits.
   done = done.map(over)
   undone = undone.map(over)
@@ -202,14 +214,21 @@ export async function settled() {
   return studio.saving === 'saved'
 }
 
-function travel(from: string[], to: string[]) {
-  const text = from.pop()
-  if (!text) return
-  to.push(last)
-  last = text
-  show(text)
+async function travel(back: boolean) {
+  const step = (back ? done : undone).pop()
+  if (!step) return
+  let again: string | Step = last
+  if (typeof step === 'string') {
+    last = step
+    show(step)
+    schedule()
+  } else {
+    // If it doesn't work out, it can be tried again.
+    again = (await attempt(step())) ?? step
+    if (again === step) back = !back
+  }
+  ;(back ? undone : done).push(again)
   count()
-  schedule()
 }
 /** Puts this version in the editor, dropping from the selection what is gone. */
 function show(text: string) {
@@ -218,8 +237,8 @@ function show(text: string) {
   if (studio.folder !== null && !studio.config!.pages[studio.page].buttons[studio.folder]?.folder) studio.folder = null
   studio.picked = studio.picked.filter((i) => grid()?.buttons[i])
 }
-export const undo = () => travel(done, undone)
-export const redo = () => travel(undone, done)
+export const undo = () => (turn = turn.then(() => travel(true)))
+export const redo = () => (turn = turn.then(() => travel(false)))
 
 /** The grid being edited: the page or the open folder. */
 export function grid(): RawGrid | undefined {

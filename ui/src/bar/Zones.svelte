@@ -1,6 +1,6 @@
 <script module lang="ts">
-  export type Open = { what: 'start'; run?: boolean } | { what: 'media' | 'tray' | 'stats' | 'volume' | 'notices' | 'clock' | 'ai' | 'net' | 'blank' } | { what: 'windows' | 'menu'; path: string }
-  export interface On { show(e: Event, next: Open): void; menu(e: MouseEvent, next: Open): void; icon(e: MouseEvent, icon: TrayIcon, touch: Touch): void; shut(): void }
+  export type Open = { what: 'start'; run?: boolean } | { what: 'media' | 'tray' | 'stats' | 'volume' | 'notices' | 'clock' | 'ai' | 'net' | 'using' | 'desks' | 'clips' | 'blank' } | { what: 'windows' | 'menu'; path: string; /** Opened by the mouse passing by. */ peek?: boolean }
+  export interface On { show(e: Event, next: Open): void; menu(e: MouseEvent, next: Open): void; icon(e: MouseEvent, icon: TrayIcon, touch: Touch): void; shut(): void; /** The mouse on an app, or away from it. */ hover(el: Element | null, app?: App): void }
 </script>
 
 <!-- What can be seen of the bar: on the edge of the screen, and in the Studio where it's arranged. -->
@@ -10,11 +10,11 @@
   import { clock } from '../clock.svelte'
   import { media, mute, pc, wheel } from '../link.svelte'
   import type { Arranger } from './arrange.svelte'
-  import { act, ai, apps, bar, icons, link, orderPins, wantIcon, type App, type Touch, type TrayIcon } from './host.svelte'
+  import { act, ai, apps, bar, deskName, icons, link, orderPins, wantIcon, type App, type Touch, type TrayIcon } from './host.svelte'
   import { modules, ZONES } from './modules'
   import TrayButton from './TrayButton.svelte'
 
-  const nothing: On = { show() {}, menu() {}, icon() {}, shut() {} }
+  const nothing: On = { show() {}, menu() {}, icon() {}, shut() {}, hover() {} }
   let { on = nothing, box = $bindable(), startKey = $bindable(), opened, edit, sample = false, children }: {
     on?: On; box?: HTMLElement; startKey?: HTMLElement; opened?: string
     /** Its pieces can be dragged. */
@@ -84,8 +84,16 @@
     media(c)
     act({ t: 'back' })
   }
+  /** One desktop at a time, however fast the wheel turns. */
+  let rolled = 0
+  function roll(e: WheelEvent) {
+    const at = bar.desks.now + Math.sign(e.deltaY)
+    if (Date.now() - rolled < 250 || at < 0 || at >= bar.desks.names.length) return
+    rolled = Date.now()
+    act({ t: 'desk', at })
+  }
   /** Pieces that now have nothing to show. */
-  const blank = (id: string) => (id === 'start' && !bar.menu) || (id === 'tray' && !bar.tray?.length) || (id === 'media' && !pc.media) || (id === 'apps' && !list.length)
+  const blank = (id: string) => (id === 'start' && !bar.menu) || (id === 'tray' && !bar.tray?.length) || (id === 'media' && !pc.media) || (id === 'using' && !bar.using.length) || (id === 'apps' && !list.length)
 </script>
 
 {#snippet piece(id: string)}
@@ -98,6 +106,16 @@
         <button class="key" onclick={(e) => on.show(e, { what: 'tray' })} aria-label={tr('Other icons')} title={tr('Other icons')}><i class={['fa-solid', { top: 'fa-chevron-down', bottom: 'fa-chevron-up', left: 'fa-chevron-right', right: 'fa-chevron-left' }[bar.edge]]}></i></button>
       {/if}
     </div>
+  {:else if id === 'desks'}
+    <div class="desks" onwheel={roll}>
+      {#each bar.desks.names as _, at (at)}
+        <button class={['key', { now: at === bar.desks.now }]} aria-current={at === bar.desks.now} title={deskName(at)} aria-label={deskName(at)} onclick={(e) => (at === bar.desks.now ? on.show(e, { what: 'desks' }) : (on.shut(), act({ t: 'desk', at })))} oncontextmenu={(e) => on.menu(e, { what: 'desks' })}>{at + 1}</button>
+      {/each}
+    </div>
+  {:else if id === 'using' && bar.using.length}
+    <button class="using" title={bar.using.map((u) => u.name).join(', ')} aria-label={tr('Microphone or camera in use')} onclick={(e) => on.show(e, { what: 'using' })}>
+      {#if bar.using.some((u) => u.microphone)}<i class="fa-solid fa-microphone"></i>{/if}{#if bar.using.some((u) => u.camera)}<i class="fa-solid fa-video"></i>{/if}
+    </button>
   {:else if id === 'notices'}
     <button class="bell" onclick={(e) => on.show(e, { what: 'notices' })} aria-label={tr('Notifications')}>
       <i class={['fa-solid fa-bell', { new: bar.notices?.length }]}></i>{#if bar.notices?.length}<b>{bar.notices.length}</b>{/if}
@@ -109,7 +127,8 @@
           class={['app', { run: app.tasks.length, on: app.tasks.some((t) => t.active), calls: app.tasks.some((t) => t.calls), held: held?.moving && held.path === app.path }]}
           data-pin={app.pin?.path} style:order={held?.moving ? (app.pin ? held.order.indexOf(app.path) : list.length) : undefined}
           onpointerdown={(e) => grab(e, app)} onpointermove={drag} onpointerup={() => drop(true)} onpointercancel={() => drop(false)}
-          title={app.tasks.length === 1 ? app.tasks[0].title : app.name}
+          title={app.tasks.length ? undefined : app.name}
+          onpointerenter={(e) => e.pointerType === 'mouse' && !e.buttons && app.tasks.length && on.hover(e.currentTarget, app)} onpointerleave={() => on.hover(null)}
           aria-label={app.name}
           onclick={(e) => touch(e, app)}
           onmousedown={(e) => middle(e, app)}
@@ -222,8 +241,13 @@
   .bar .key { width: 32px; padding: 0; justify-content: center; }
   .upright .key { width: 44px; min-height: 30px; }
   .bar .first i { color: var(--blue); font-size: 16px; }
+  .desks { display: flex; flex: none; gap: 1px; }
+  .bar .desks .key { width: 26px; color: var(--dim); font-variant-numeric: tabular-nums; }
+  .bar .desks .now { background: var(--s3); color: var(--tx); font-weight: 600; }
+  .bar .using i { color: var(--gold); }
   .icons { display: flex; flex: none; align-items: center; }
-  .upright .icons { flex-direction: column; }
+  .upright :is(.icons, .desks) { flex-direction: column; }
+  .bar.upright .desks .key { width: 44px; min-height: 26px; }
   .bar .new { color: var(--gold); }
   .bar .track { flex: 0 1 auto; min-width: 0; max-width: 340px; display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .track span, .clock span { color: var(--dim); }

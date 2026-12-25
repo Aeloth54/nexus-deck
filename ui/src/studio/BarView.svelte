@@ -1,41 +1,22 @@
 <script lang="ts">
   import { tr } from '../tr'
   import { Arranger } from '../bar/arrange.svelte'
-  import { bar as shown, icons, wantIcon, type Edge, type Look, type Pin } from '../bar/host.svelte'
+  import { bar as shown, icons, wantIcon, type Edge, type Pin } from '../bar/host.svelte'
   import { home, modules, moved, ZONES, type Layout } from '../bar/modules'
   import Zones from '../bar/Zones.svelte'
   import BarDesk from './BarDesk.svelte'
-  import type { Place } from './monitors.svelte'
   import Places from './Places.svelte'
-  import type { Snap } from './places'
   import ProgramPicker, { type Program } from './ProgramPicker.svelte'
-  import { api, attempt } from './store.svelte'
+  import { edited, read as fetched, save, type Monitor } from './bar.svelte'
 
-  interface Monitor { id: string; name: string; primary: boolean; place: Place; wide: number; usual: string[] }
-  interface Bar extends Layout { on: boolean; look: Look; screens: Record<string, Edge>; pins: Pin[]; start_on: string; start_center: boolean; win_key: boolean; alone: boolean; gaps: boolean; snap: boolean; layouts: Record<string, string[]> }
-
-  let bar = $state<Bar | null>(null)
-  let monitors = $state<Monitor[]>([])
-  let layouts = $state.raw<Snap[]>([])
+  const bar = $derived(edited.bar)
+  const monitors = $derived(edited.monitors)
+  const layouts = $derived(edited.layouts)
   let choosing = $state(false)
-  let busy = 0
-  async function read() {
-    if (busy || dragged || arrange.held) return
-    const now = await api<{ bar: Bar; monitors: Monitor[]; layouts: Snap[] }>('bar').catch(() => null)
-    if (!now || busy || dragged || arrange.held) return
-    bar = now.bar
-    monitors = now.monitors
-    layouts = now.layouts
-  }
-  async function send(path: string, body: unknown) {
-    busy++
-    await attempt(api(path, 'PUT', body))
-    busy--
-  }
-  const save = () => send('bar', $state.snapshot(bar))
+  const read = () => fetched(() => !!dragged || !!arrange.held)
   async function pins(list: Pin[]) {
     bar!.pins = list
-    await send('bar/pins', $state.snapshot(list))
+    await save()
     // Until it's saved Nexus doesn't give the icon of a new one.
     list.forEach((p) => wantIcon(p.path, true))
   }
@@ -111,7 +92,9 @@
     <article class="fields">
       <label class="check"><input type="checkbox" bind:checked={bar.on} onchange={save} /> {tr('Show the Nexus bar on the PC')}</label>
       <p>{tr('It keeps its own strip of the screen: maximized windows stop at its edge. During full screen games it goes away by itself.')}</p>
-      <label class="check"><input type="checkbox" bind:checked={bar.win_key} onchange={save} /> {tr('The Win key, Win+S and Win+R open the menu of the bar')}</label>
+      <label class="check"><input type="checkbox" bind:checked={bar.win_key} onchange={save} /> {tr('The Win key, Win+S and Win+R open the menu of the bar, and Win+1…9 its apps')}</label>
+      <label class="check"><input type="checkbox" bind:checked={bar.clips} onchange={save} /> {tr('Win+V opens what you copied')}</label>
+      <p>{tr('The last 60 texts and pictures, kept only in memory and forgotten when the PC restarts. Passwords copied from a password manager are left out.')}</p>
       <label class="check"><input type="checkbox" bind:checked={bar.alone} onchange={save} /> {tr('Hide the Windows taskbar while the bar is there')}</label>
     </article>
     <h2>{tr('Where')}</h2>

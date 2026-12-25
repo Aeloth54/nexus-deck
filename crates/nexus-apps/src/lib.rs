@@ -241,6 +241,11 @@ fn front(last: Option<Exe>, processes: &[Process]) -> Option<Exe> {
     }
 }
 
+/// Whether a program is running: its executable, lowercase.
+pub fn running(exe: &str) -> bool {
+    processes::list().iter().any(|p| p.name == exe)
+}
+
 pub fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)

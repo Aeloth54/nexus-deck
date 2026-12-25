@@ -9,12 +9,13 @@ export const ZONES: Zone[] = ['start', 'center', 'end']
 export const modules: Record<string, [string, string]> = {
   start: [tr('Start#menu'), 'fa-table-cells-large'], apps: [tr('Apps'), 'fa-window-restore'], media: [tr('Music'), 'fa-music'],
   tray: [tr('App icons'), 'fa-icons'], stats: [tr('Meters'), 'fa-microchip'], ai: [tr('AI limits'), 'fa-robot'],
+  desks: [tr('Desktops#virtual'), 'fa-clone'], using: [tr('Microphone and camera'), 'fa-microphone'],
   net: [tr('Network'), 'fa-wifi'], volume: [tr('Volume'), 'fa-volume-high'],
   notices: [tr('Notifications'), 'fa-bell'], clock: [tr('Clock'), 'fa-clock'],
 }
 
 /** Where a piece goes when it's added. */
-export const home = (id: string): Zone => (id === 'start' || id === 'apps' ? 'start' : id === 'media' ? 'center' : 'end')
+export const home = (id: string): Zone => (['start', 'desks', 'apps'].includes(id) ? 'start' : id === 'media' ? 'center' : 'end')
 
 export const zoneOf = (all: Layout, id: string) => ZONES.find((z) => all[z].includes(id))
 

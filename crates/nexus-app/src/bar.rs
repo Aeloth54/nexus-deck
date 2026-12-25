@@ -8,7 +8,11 @@ use nexus_actions::Action;
 use nexus_bar::net::{self, Link, Network, Trouble, Vpn};
 use nexus_bar::notices::{self, Notice};
 use nexus_bar::tray::{self, Icon, Touch};
-use nexus_bar::{Form, Strip, Task, find, menu, rim, run, snap, snapbar, taskbar, win};
+use nexus_bar::using::Using;
+use nexus_bar::win::Wanted;
+use nexus_bar::{
+    Form, Strip, Task, clips, desks, find, live, menu, rim, run, snap, snapbar, taskbar, using, win,
+};
 use nexus_config::{Bar, Edge, Look, Screens};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -49,6 +53,10 @@ struct Now {
     tray: Vec<Icon>,
     /// Nothing if Windows doesn't let them be read.
     notices: Option<Vec<Notice>>,
+    using: Vec<Using>,
+    desks: desks::Desks,
+    /// Whether windows can go to another desktop.
+    sends: bool,
 }
 
 struct Shared {
@@ -114,6 +122,27 @@ enum Do {
     Power {
         what: Power,
     },
+    /// Goes to a desktop.
+    Desk {
+        at: usize,
+    },
+    NewDesk,
+    CloseDesk {
+        at: usize,
+    },
+    /// A window to another desktop.
+    Send {
+        id: i64,
+        at: usize,
+    },
+    /// Something copied before, in the window that had the keyboard.
+    Paste {
+        id: u32,
+    },
+    /// Without a number, all of them.
+    Forget {
+        id: Option<u32>,
+    },
     /// Gives the keyboard back to the window that had it.
     Back,
     Studio,
@@ -176,7 +205,7 @@ impl Now {
     }
 
     /// What the page shows, in pieces that change on their own.
-    fn pieces(&self, label: &str) -> Option<[String; 4]> {
+    fn pieces(&self, label: &str) -> Option<[String; 6]> {
         // Icons exist once: they stay on one bar.
         let tray = (self.first() == Some(label)).then_some(&self.tray);
         Some([
@@ -184,7 +213,14 @@ impl Now {
             serde_json::json!({ "tray": tray }).to_string(),
             serde_json::json!({ "notices": self.notices }).to_string(),
             serde_json::json!({ "speed": speed::now() }).to_string(),
+            serde_json::json!({ "using": self.using }).to_string(),
+            serde_json::json!({ "desks": self.desks, "sends": self.sends }).to_string(),
         ])
+    }
+
+    /// The window in use.
+    fn front(&self) -> Option<i64> {
+        self.tasks.iter().find(|t| t.active).map(|t| t.id)
     }
 
     /// The bar on the screen with the mouse.
@@ -322,13 +358,19 @@ fn bar_do(app: AppHandle, shared: tauri::State<'_, Shared>, what: Do) {
         Do::Launch { path } => drop(std::thread::spawn(move || nexus_bar::launch(&path))),
         Do::Show { id } => drop(std::thread::spawn(move || nexus_bar::focus(id))),
         Do::Run { text, admin } => drop(std::thread::spawn(move || run::run(&text, admin))),
-        Do::Back => {
-            let front = shared.now().tasks.iter().find(|t| t.active).map(|t| t.id);
-            match front {
-                Some(id) => nexus_bar::focus(id),
-                None => nexus_bar::desktop(),
-            }
+        Do::Back => match shared.now().front() {
+            Some(id) => nexus_bar::focus(id),
+            None => nexus_bar::desktop(),
+        },
+        Do::Desk { at } => drop(std::thread::spawn(move || desks::go(at))),
+        Do::NewDesk => drop(std::thread::spawn(desks::add)),
+        Do::CloseDesk { at } => drop(std::thread::spawn(move || desks::close(at))),
+        Do::Send { id, at } => drop(std::thread::spawn(move || desks::send(id, at))),
+        Do::Paste { id } => {
+            let front = shared.now().front();
+            std::thread::spawn(move || clips::paste(id, front));
         }
+        Do::Forget { id } => clips::forget(id),
         // A second start opens the Studio of the one already running.
         Do::Studio => {
             if let Ok(exe) = std::env::current_exe() {
@@ -528,9 +570,41 @@ fn services(app: &AppHandle, bar: &Bar) {
     } else {
         notices::stop();
     }
-    if bar.has("start") && bar.win_key {
+    if bar.has("using") {
         let app = app.clone();
-        win::start(move |run| summon(&app, run));
+        using::start(move |list| {
+            app.state::<Shared>().now().using = list;
+            tell(&app);
+        });
+    } else {
+        using::stop();
+    }
+    if bar.has("desks") {
+        let app = app.clone();
+        desks::start(move |desks| {
+            let mut sends = app.state::<Shared>().now().sends;
+            // It's only asked for when it's of use.
+            if !sends && desks.names.len() > 1 {
+                sends = desks::can_send();
+            }
+            {
+                let shared = app.state::<Shared>();
+                let mut now = shared.now();
+                (now.desks, now.sends) = (desks, sends);
+            }
+            tell(&app);
+        });
+    } else {
+        desks::stop();
+    }
+    if bar.clips {
+        clips::start();
+    } else {
+        clips::stop();
+    }
+    if bar.clips || bar.win_key && (bar.has("start") || bar.has("apps")) {
+        let app = app.clone();
+        win::start(move |wanted| summon(&app, wanted));
     } else {
         win::stop();
     }
@@ -575,15 +649,21 @@ pub fn restore() {
     }
 }
 
-/// The Win key: opens the menu on the screen with the mouse, for a command with `run`. `false`
+/// The Win key: opens the menu on the screen with the mouse, or does what the other keys ask. `false`
 /// leaves it to Windows. The keyboard waits for this answer, so the work is done elsewhere.
-fn summon(app: &AppHandle, run: bool) -> bool {
+fn summon(app: &AppHandle, wanted: Wanted) -> bool {
     let shared = app.state::<Shared>();
     let (label, handle) = {
         let now = shared.now();
-        let here = now.at(nexus_bar::mouse_at()).filter(|l| now.menu(l));
-        let Some(label) =
-            here.or_else(|| now.spots.keys().map(String::as_str).find(|l| now.menu(l)))
+        let on = |l: &str| match wanted {
+            Wanted::Menu | Wanted::Command => {
+                now.bar.win_key && now.bar.has("start") && now.menu(l)
+            }
+            Wanted::Clips => now.bar.clips,
+            Wanted::App(_) => now.bar.win_key && now.bar.has("apps"),
+        };
+        let here = now.at(nexus_bar::mouse_at()).filter(|l| on(l));
+        let Some(label) = here.or_else(|| now.spots.keys().map(String::as_str).find(|l| on(l)))
         else {
             return false;
         };
@@ -599,6 +679,12 @@ fn summon(app: &AppHandle, run: bool) -> bool {
     let app = app.clone();
     std::thread::spawn(move || {
         if let Some(window) = app.get_webview_window(&label) {
+            if let Wanted::App(at) = wanted {
+                // Windows only lets whoever had the last touch bring windows to the front.
+                menu::come_back(handle);
+                let _ = window.eval(format!("window.nexusApp?.({at})"));
+                return;
+            }
             Strip::uncover(handle);
             nexus_bar::focus(handle as i64);
             // Some windows of Windows don't let go of the keyboard at the first try.
@@ -606,7 +692,10 @@ fn summon(app: &AppHandle, run: bool) -> bool {
                 menu::come_back(handle);
             }
             let _ = window.set_focus();
-            let _ = window.eval(format!("window.nexusStart?.({run})"));
+            let _ = window.eval(match wanted {
+                Wanted::Clips => "window.nexusClips?.()".to_owned(),
+                _ => format!("window.nexusStart?.({})", wanted == Wanted::Command),
+            });
         }
     });
     true
@@ -639,6 +728,22 @@ async fn bar_known(text: String) -> Result<Option<run::Known>, String> {
 #[tauri::command]
 fn bar_windows(shared: tauri::State<'_, Shared>) -> Vec<Task> {
     shared.now().tasks.clone()
+}
+
+/// Windows to draw small and alive on this bar: which, and where.
+#[tauri::command]
+fn bar_live(window: WebviewWindow, views: Vec<(i64, [f64; 4])>) {
+    let handle = raw(&window);
+    let _ = window.run_on_main_thread(move || {
+        if let Some(handle) = handle {
+            live::show(handle, &views);
+        }
+    });
+}
+
+#[tauri::command]
+fn bar_clips() -> Vec<clips::Shown> {
+    clips::list()
 }
 
 /// Something that blocks, away from the window.
@@ -729,6 +834,42 @@ async fn bar_apps() -> Vec<nexus_bar::start::App> {
     list.await.unwrap_or_default()
 }
 
+/// The argument that makes this program the guard of a bar.
+pub const GUARD: &str = "bar-guard";
+const STAY: &str = "stay";
+
+fn call_guard(args: &[String]) {
+    let mut command = std::process::Command::new(match std::env::current_exe() {
+        Ok(exe) => exe,
+        Err(e) => return tracing::error!("the bar has no guard: {e}"),
+    });
+    let command = command.arg(GUARD).args(args).stdin(Stdio::null());
+    if let Err(e) = command.spawn() {
+        tracing::error!("the bar has no guard: {e}");
+    }
+}
+
+/// Stays next to the bar until it ends, then gives back the taskbar of Windows if nobody else did:
+/// Nexus does it on its own, but it could have gone down with the bar.
+pub fn guard(args: &[String]) -> Outcome<()> {
+    let [port, bar, stay @ ..] = args else {
+        return Err("bar-guard PORT PROCESS".into());
+    };
+    if stay.is_empty() {
+        // Whoever closes a program with all those it started must not find this one: it's started
+        // by a program that is gone.
+        call_guard(&[port.clone(), bar.clone(), STAY.to_owned()]);
+        return Ok(());
+    }
+    nexus_bar::guard::wait(bar.parse()?);
+    // The time for Nexus to open another one.
+    std::thread::sleep(Duration::from_secs(5));
+    if !nexus_bar::is_open(port.parse()?) {
+        restore();
+    }
+    Ok(())
+}
+
 pub fn run(port: u16) -> Outcome<()> {
     let app = tauri::Builder::default()
         // Or, with a window of this program in front, Windows would hide the keyboard and the mouse
@@ -747,6 +888,8 @@ pub fn run(port: u16) -> Outcome<()> {
             bar_inside,
             bar_known,
             bar_windows,
+            bar_live,
+            bar_clips,
             bar_link,
             bar_net,
             bar_wifi,
@@ -764,6 +907,7 @@ pub fn run(port: u16) -> Outcome<()> {
         .setup(move |app| {
             let handle = app.handle().clone();
             nexus_bar::only_one(port, move || handle.exit(0));
+            call_guard(&[port.to_string(), std::process::id().to_string()]);
             let handle = app.handle().clone();
             nexus_bar::watch(move |tasks| {
                 handle.state::<Shared>().now().tasks = tasks;

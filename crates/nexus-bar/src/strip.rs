@@ -188,6 +188,13 @@ impl Strip {
         });
     }
 
+    /// Points inside the page, as pixels inside the window.
+    pub(crate) fn inside(window: isize, place: [f64; 4]) -> Option<RECT> {
+        let mut found = None;
+        with(window, |strip| found = Some(strip.pixels(place)));
+        found
+    }
+
     /// The parts of the bar, in points inside the page: between them the mouse goes through.
     pub fn shape(window: isize, shapes: &[[f64; 4]]) {
         with(window, |strip| {

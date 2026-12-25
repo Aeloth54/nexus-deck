@@ -3,7 +3,8 @@
 use std::time::Duration;
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::System::Threading::{
-    CreateEventW, EVENT_MODIFY_STATE, INFINITE, OpenEventW, SetEvent, WaitForSingleObject,
+    CreateEventW, EVENT_MODIFY_STATE, INFINITE, OpenEventW, SYNCHRONIZATION_SYNCHRONIZE, SetEvent,
+    WaitForSingleObject,
 };
 use windows::core::HSTRING;
 
@@ -21,6 +22,15 @@ pub fn quit(port: u16) -> bool {
         let _ = SetEvent(event);
         let _ = CloseHandle(event);
         true
+    }
+}
+
+/// Whether there is a bar.
+pub fn is_open(port: u16) -> bool {
+    // SAFETY: the name lives for the whole call; the handle is ours and closed only once.
+    unsafe {
+        let event = OpenEventW(SYNCHRONIZATION_SYNCHRONIZE, false, &name(port));
+        event.is_ok_and(|e| CloseHandle(e).is_ok())
     }
 }
 

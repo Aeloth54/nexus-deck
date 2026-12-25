@@ -1,10 +1,15 @@
 //! What a taskbar needs from Windows: a strip of the screen of its own, and the open windows.
 
+pub mod clips;
+pub mod desks;
 pub mod find;
+pub mod guard;
+pub mod live;
 pub mod menu;
 pub mod net;
 pub mod notices;
 mod one;
+mod reg;
 pub mod rim;
 pub mod run;
 pub mod snap;
@@ -14,9 +19,10 @@ mod strip;
 pub mod taskbar;
 mod tasks;
 pub mod tray;
+pub mod using;
 pub mod win;
 
-pub use one::{only_one, quit};
+pub use one::{is_open, only_one, quit};
 pub use strip::{Form, Strip, scale};
 pub use tasks::{
     Task, close, desktop, focus, has_keyboard, icon, launch, leave, minimize, reveal, toggle, watch,

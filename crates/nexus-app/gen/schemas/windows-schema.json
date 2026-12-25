@@ -147,6 +147,12 @@
           "markdownDescription": "Enables the bar_claude command without any pre-configured scope."
         },
         {
+          "description": "Enables the bar_clips command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-bar-clips",
+          "markdownDescription": "Enables the bar_clips command without any pre-configured scope."
+        },
+        {
           "description": "Enables the bar_do command without any pre-configured scope.",
           "type": "string",
           "const": "allow-bar-do",
@@ -181,6 +187,12 @@
           "type": "string",
           "const": "allow-bar-link",
           "markdownDescription": "Enables the bar_link command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the bar_live command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-bar-live",
+          "markdownDescription": "Enables the bar_live command without any pre-configured scope."
         },
         {
           "description": "Enables the bar_menu command without any pre-configured scope.",
@@ -267,6 +279,12 @@
           "markdownDescription": "Denies the bar_claude command without any pre-configured scope."
         },
         {
+          "description": "Denies the bar_clips command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-bar-clips",
+          "markdownDescription": "Denies the bar_clips command without any pre-configured scope."
+        },
+        {
           "description": "Denies the bar_do command without any pre-configured scope.",
           "type": "string",
           "const": "deny-bar-do",
@@ -301,6 +319,12 @@
           "type": "string",
           "const": "deny-bar-link",
           "markdownDescription": "Denies the bar_link command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the bar_live command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-bar-live",
+          "markdownDescription": "Denies the bar_live command without any pre-configured scope."
         },
         {
           "description": "Denies the bar_menu command without any pre-configured scope.",

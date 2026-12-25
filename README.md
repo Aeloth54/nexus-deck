@@ -29,11 +29,16 @@ Nexus works out the real size of each screen, so the picture continues straight 
 
 ## A bar for the PC
 
-Turn it on in **Studio → Bar**: it's off until you want it. It goes on any edge of each screen, attached, floating or in pieces, and it can hide the Windows taskbar. Turn it off and everything is as before.
+Turn it on in **Studio → Bar**: it's off until you want it. It goes on any edge of each screen, attached, floating or in pieces, and it can hide the Windows taskbar. Turn it off and everything is as before. If Nexus ever stops, the Windows taskbar comes back by itself.
 
 ![Volumes, temperatures and calendar open from the bar](.github/images/bar.png)
 
 It holds the open and pinned apps, music, the icons next to the clock with their menus, notifications, network with Wi-Fi, VPN and a speed test, and, if you use them, the limits of Claude and Antigravity.
+
+- **Live previews**: stop on an app to see its windows, small and moving. **Win+1** to **Win+9** open the apps in their order.
+- **Desktops**: the virtual desktops of Windows as numbers. Click or turn the wheel to change; right click an app to move it to another one.
+- **Microphone and camera**: an icon appears while an app is using them, and says which one.
+- **What you copied**: with **Win+V**, the last 60 texts and pictures. Write to search, Enter pastes. It's off until you turn it on.
 
 ### A search that finds everything
 

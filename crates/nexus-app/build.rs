@@ -13,6 +13,8 @@ fn main() {
         "bar_inside",
         "bar_known",
         "bar_windows",
+        "bar_live",
+        "bar_clips",
         "bar_link",
         "bar_net",
         "bar_wifi",

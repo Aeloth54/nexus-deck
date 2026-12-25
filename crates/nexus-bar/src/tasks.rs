@@ -432,7 +432,7 @@ pub(crate) unsafe fn text(from: PWSTR) -> Option<String> {
 }
 
 /// What the program says it is, such as "Firefox".
-fn described(exe: &str) -> Option<String> {
+pub(crate) fn described(exe: &str) -> Option<String> {
     // SAFETY: as above.
     unsafe {
         let item: IShellItem2 = SHCreateItemFromParsingName(&HSTRING::from(exe), None).ok()?;
@@ -461,7 +461,9 @@ pub(crate) fn png(w: u32, h: u32, points: Vec<u8>, side: u32) -> Option<String> 
     use base64::Engine;
     let mut small = image::RgbaImage::from_raw(w, h, points)?;
     if w > side || h > side {
-        small = image::imageops::thumbnail(&small, side, side);
+        // Without changing its shape.
+        let less = |n: u32| (n * side / w.max(h)).max(1);
+        small = image::imageops::thumbnail(&small, less(w), less(h));
     }
     let mut png = std::io::Cursor::new(Vec::new());
     small.write_to(&mut png, image::ImageFormat::Png).ok()?;
@@ -576,6 +578,19 @@ pub fn leave() {
     // SAFETY: as above.
     let open = |w: &HWND| is_task(*w) && !unsafe { IsIconic(*w) }.as_bool();
     let next = windows_now().into_iter().find(open);
+    // SAFETY: as above.
+    let _ = unsafe { SetForegroundWindow(next.unwrap_or_else(|| GetShellWindow())) };
+}
+
+/// If the keyboard isn't on a window that can be seen, it goes to the one in front.
+pub(crate) fn rest() {
+    // SAFETY: no pointers.
+    let front = unsafe { GetForegroundWindow() };
+    let seen = |w: HWND| is_task(w) && !unsafe { IsIconic(w) }.as_bool();
+    if seen(front) {
+        return;
+    }
+    let next = windows_now().into_iter().find(|w| seen(*w));
     // SAFETY: as above.
     let _ = unsafe { SetForegroundWindow(next.unwrap_or_else(|| GetShellWindow())) };
 }

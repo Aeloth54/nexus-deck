@@ -40,7 +40,7 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let hidden = args == [tray::HIDDEN] || args == [tray::HIDDEN_BEFORE];
     let windowed = args.is_empty() || hidden;
-    let bar = args.first().is_some_and(|a| a == "bar");
+    let bar = args.first().is_some_and(|a| a == "bar" || a == bar::GUARD);
     if !windowed && !bar && args[0] != "claude-status" {
         // SAFETY: no pointers. Without a terminal nothing happens.
         let _ = unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
@@ -55,6 +55,7 @@ fn main() -> ExitCode {
         Some((c, [on])) if c == "windows-snap-bar" => {
             nexus_bar::snapbar::switch(on == "on").map_err(Into::into)
         }
+        Some((c, rest)) if c == bar::GUARD => bar::guard(rest),
         Some((c, [])) if c == "bar" => bar::run(PORT),
         Some((c, [flag, port])) if c == "bar" && flag == "--port" => {
             port.parse().map_err(Into::into).and_then(bar::run)

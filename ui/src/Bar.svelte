@@ -7,8 +7,10 @@
   import { connect, dragVolume, endDrag, mute, pc, wheel } from './link.svelte'
   import Meter from './Meter.svelte'
   import Player from './Player.svelte'
-  import { act, apps, askMenu, bar, chooseMenu, icons, readAi, readLink, room, shape, toggleIcon, togglePin, wantIcon, type MenuItem, type Touch, type TrayIcon } from './bar/host.svelte'
+  import { act, apps, askMenu, bar, chooseMenu, deskName, icons, readAi, readLink, room, shape, toggleIcon, togglePin, wantIcon, type MenuItem, type Touch, type App, type TrayIcon } from './bar/host.svelte'
   import Ai from './bar/Ai.svelte'
+  import Clips from './bar/Clips.svelte'
+  import Peek from './bar/Peek.svelte'
   import { Arranger } from './bar/arrange.svelte'
   import Net from './bar/Net.svelte'
   import Start from './bar/Start.svelte'
@@ -39,7 +41,22 @@
   let spot = $state({ x: 0, y: 0 })
   const chosen = $derived(open && 'path' in open ? list.find((a) => a.path === (open as { path: string }).path) : undefined)
 
+  /** A window shown by the mouse passing by: it waits a moment before opening and before closing. */
+  let passing: ReturnType<typeof setTimeout> | undefined
+  const peeking = () => !!open && 'path' in open && !!open.peek
+  function hover(el: Element | null, app?: App) {
+    clearTimeout(passing)
+    if (open && !peeking()) return
+    passing = setTimeout(() => {
+      if (el && app) {
+        from = el
+        open = { what: 'windows', path: app.path, peek: true }
+      } else if (peeking()) shut()
+    }, el && !open ? 400 : 250)
+  }
+
   function show(e: Event, next: Open) {
+    clearTimeout(passing)
     const same = open && JSON.stringify(open) === JSON.stringify(next)
     from = e.currentTarget as Element
     open = same ? null : next
@@ -73,6 +90,7 @@
     else ask({ clientX: x, clientY: y }, icon, touch)
   }
   function shut() {
+    clearTimeout(passing)
     turn++
     asked = null
     open = null
@@ -109,6 +127,26 @@
       from = startKey
       open = { what: 'start', run }
     },
+    nexusClips: () => {
+      if (open?.what === 'clips') {
+        shut()
+        return act({ t: 'back' })
+      }
+      asked = null
+      clearTimeout(passing)
+      from = box
+      open = { what: 'clips' }
+    },
+    /** Win+1 to Win+9: opens the app, or goes from one of its windows to the next. */
+    nexusApp: (at: number) => {
+      const app = list[at]
+      shut()
+      if (!app) return act({ t: 'back' })
+      if (!app.tasks.length) return act({ t: 'launch', path: app.path })
+      const now = app.tasks.findIndex((t) => t.active)
+      const next = app.tasks[(now + 1) % app.tasks.length]
+      act({ t: app.tasks.length > 1 && now >= 0 ? 'show' : 'toggle', id: next.id })
+    },
   })
   $effect(() => bar.notices?.forEach((n) => n.path && wantIcon(n.path)))
   const ago = new Intl.RelativeTimeFormat(locale, { numeric: 'auto', style: 'short' })
@@ -122,8 +160,8 @@
   $effect(() => {
     if (open && 'path' in open && !chosen) open = null
   })
-  /** The search in the middle of the screen. */
-  const middling = $derived(open?.what === 'start' && bar.search)
+  /** In the middle of the screen. */
+  const middling = $derived((open?.what === 'start' && bar.search) || open?.what === 'clips')
   /** Next to what was touched, without going out of the window. */
   function settle() {
     if (!panel || !from) return tellRoom()
@@ -189,7 +227,7 @@
     open = null
     ask(e, icon, touch)
   }
-  const on: On = { show, menu, icon, shut }
+  const on: On = { show, menu, icon, shut, hover }
   function escape() {
     if (asked) return (asked = null)
     shut()
@@ -218,7 +256,8 @@
 </Zones>
 
 {#if open}
-  <div class={['panel', open.what, { center: middling }]} bind:this={panel} style:left="{spot.x}px" style:top="{spot.y}px">
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class={['panel', open.what, { center: middling }]} onpointerenter={() => clearTimeout(passing)} onpointerleave={() => hover(null)} bind:this={panel} style:left="{spot.x}px" style:top="{spot.y}px">
     {#if open.what === 'volume'}
       <header><h2>{tr('Volume')}</h2><span>{pc.output ?? ''}</span></header>
       {#each channels as c (c.id)}
@@ -270,19 +309,35 @@
       {:else}{#if bar.notices}<p>{tr('Nothing new')}</p>{/if}{/each}
     {:else if open.what === 'net'}<Net onclose={shut} />
     {:else if open.what === 'ai'}<Ai />
+    {:else if open.what === 'clips'}<Clips onclose={shut} {age} />
+    {:else if open.what === 'using'}
+      <header><h2>{tr('In use now')}</h2></header>
+      {#each bar.using as u (u.path)}
+        <div class="line user">{#if icons[u.path]}<img src={icons[u.path]} alt="" />{:else}<i class="fa-solid fa-window-maximize"></i>{/if}<span>{u.name}</span>{#if u.microphone}<i class="fa-solid fa-microphone" title={tr('Microphone')}></i>{/if}{#if u.camera}<i class="fa-solid fa-video" title={tr('Camera#PC')}></i>{/if}</div>
+      {:else}<p>{tr('No app is using them')}</p>{/each}
+      <button class="line" onclick={() => pick(() => act({ t: 'launch', path: 'ms-settings:privacy-microphone' }))}><i class="fa-solid fa-gear"></i>{tr('Microphone permissions')}</button>
+      <button class="line" onclick={() => pick(() => act({ t: 'launch', path: 'ms-settings:privacy-webcam' }))}><i class="fa-solid fa-gear"></i>{tr('Camera permissions')}</button>
+    {:else if open.what === 'desks'}
+      {#each bar.desks.names as _, at (at)}
+        <div class="window">
+          <button class={['line', { on: at === bar.desks.now }]} onclick={() => pick(() => act({ t: 'desk', at }))}><i class="fa-solid fa-clone"></i><span>{deskName(at)}</span></button>
+          {#if bar.desks.names.length > 1}<button class="x" onclick={() => pick(() => act({ t: 'closedesk', at }))} aria-label={tr('Close {0}', deskName(at))} title={tr('Close it: its windows go to the one next to it')}><i class="fa-solid fa-xmark"></i></button>{/if}
+        </div>
+      {/each}
+      <button class="line" onclick={() => pick(() => act({ t: 'newdesk' }))}><i class="fa-solid fa-plus"></i>{tr('New desktop')}</button>
     {:else if open.what === 'media'}<Player />
     {:else if open.what === 'clock'}<Calendar browse />
     {:else if open.what === 'windows' && chosen}
-      {#each chosen.tasks as task (task.id)}
-        <div class="window">
-          <button class={['line', { on: task.active, away: task.away }]} onclick={() => pick(() => act({ t: 'toggle', id: task.id }))}><span>{task.title}</span></button>
-          <button class="x" onclick={() => act({ t: 'close', id: task.id })} aria-label={tr('Close {0}', task.title)}><i class="fa-solid fa-xmark"></i></button>
-        </div>
-      {/each}
+      <Peek app={chosen} {spot} onpick={shut} />
     {:else if open.what === 'menu' && chosen}
       {const app = $derived(chosen)}
       <button class="line" onclick={() => pick(() => act({ t: 'launch', path: app.path }))}><i class="fa-solid fa-plus"></i>{app.tasks.length ? tr('New window') : tr('Open')}</button>
       <button class="line" onclick={() => pick(() => (togglePin(app), act({ t: 'back' })))}><i class="fa-solid {app.pin ? 'fa-link-slash' : 'fa-thumbtack'}"></i>{app.pin ? tr('Remove from the bar') : tr('Keep on the bar')}</button>
+      {#if app.tasks.length && bar.sends}
+        {#each bar.desks.names as _, at (at)}
+          {#if at !== bar.desks.now}<button class="line" onclick={() => pick(() => app.tasks.forEach((t) => act({ t: 'send', id: t.id, at })))}><i class="fa-solid fa-clone"></i><span>{tr('Move to {0}', deskName(at))}</span></button>{/if}
+        {/each}
+      {/if}
       {#if app.tasks.length}
         <button class="line" onclick={() => pick(() => app.tasks.forEach((t) => act({ t: 'close', id: t.id })))}><i class="fa-solid fa-xmark"></i>{app.tasks.length > 1 ? tr('Close all windows') : tr('Close#window')}</button>
       {/if}
@@ -309,9 +364,16 @@
   .media.panel { display: block; width: 330px; height: 124px; padding: 4px; }
   .clock.panel { height: 270px; display: flex; flex-direction: column; gap: 10px; }
   .stats.panel { display: grid; gap: 12px; }
-  .windows, .menu, .blank { padding: 6px; }
+  .windows, .menu, .blank, .desks { padding: 6px; }
+  .using.panel { padding: 14px 8px 8px; }
+  .using header { padding: 0 8px 6px; }
+  .using p { padding: 0 8px 8px; color: var(--dim); }
+  .user img { width: 18px; height: 18px; }
+  .user span { flex: 1; }
+  .user [title] { color: var(--gold); }
   .panel.paper { width: max-content; min-width: 200px; max-width: 320px; padding: 6px; background: var(--s2); }
-  .windows { width: 340px; }
+  .panel.windows { width: max-content; max-width: min(964px, calc(100vw - 16px)); }
+  .panel.clips { width: 560px; height: auto; max-height: min(520px, 50vh); display: flex; flex-direction: column; padding: 0; overflow: hidden; }
   .panel.start { width: 360px; height: 560px; display: flex; flex-direction: column; padding: 0; overflow: hidden; }
   .panel.start.center { width: 640px; height: auto; max-height: min(520px, 50vh); }
   .tray { width: 300px; padding: 6px; }

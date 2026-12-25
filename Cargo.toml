@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.1.48"
+version = "0.1.50"
 edition = "2024"
 publish = false
 license = "GPL-3.0-only"
@@ -21,3 +21,10 @@ unwrap_used = "warn"
 [profile.release]
 lto = "thin"
 strip = true
+
+# Full debug data for every test of every version filled the disk.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false

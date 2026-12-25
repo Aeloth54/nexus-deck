@@ -1,5 +1,5 @@
-//! The Win key pressed alone, and Ctrl+Esc and Win+S, that do the same; Win+R, for a command.
-//! Together with other keys it stays with Windows.
+//! The Win key pressed alone, and Ctrl+Esc and Win+S, that do the same; Win+R, for a command; Win+V,
+//! for what was copied; Win+1 to Win+9, for the apps on the bar. Other keys stay with Windows.
 
 use std::sync::Mutex;
 use std::sync::PoisonError;
@@ -8,19 +8,29 @@ use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT,
-    KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY, VK_CONTROL, VK_ESCAPE, VK_LWIN, VK_MENU, VK_R,
-    VK_RWIN, VK_S, VK_SHIFT,
+    KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY, VK_CONTROL, VK_ESCAPE, VK_LEFT,
+    VK_LWIN, VK_MENU, VK_R, VK_RIGHT, VK_RWIN, VK_S, VK_SHIFT, VK_V,
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-/// `true` for Win+R.
-type Pressed = Box<dyn Fn(bool) -> bool + Send>;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Wanted {
+    Menu,
+    /// Win+R.
+    Command,
+    /// Win+V.
+    Clips,
+    /// Win+1 is 0.
+    App(usize),
+}
+
+type Pressed = Box<dyn Fn(Wanted) -> bool + Send>;
 
 static PRESSED: Mutex<Option<Pressed>> = Mutex::new(None);
 static KEY: Mutex<Key> = Mutex::new(Key::new());
 static THREAD: AtomicU32 = AtomicU32::new(0);
 
-/// Marks the keys pressed by `blank`.
+/// Marks the keys pressed by `press`.
 const MINE: usize = 0x4E58_5553;
 
 /// Whether the key went down and up with nothing in between.
@@ -60,9 +70,9 @@ impl Key {
     }
 }
 
-/// `pressed` is told whether it's for a command, and says whether the bar takes care of it; otherwise the menu of Windows opens. It must
-/// be quick: the whole keyboard waits for it.
-pub fn start(pressed: impl Fn(bool) -> bool + Send + 'static) {
+/// `pressed` says whether the bar takes care of it; otherwise it stays with Windows. It must be quick:
+/// the whole keyboard waits for it.
+pub fn start(pressed: impl Fn(Wanted) -> bool + Send + 'static) {
     if THREAD.load(Ordering::Relaxed) != 0 {
         return;
     }
@@ -106,32 +116,45 @@ unsafe extern "system" fn hear(code: i32, wide: WPARAM, long: LPARAM) -> LRESULT
                 .hear(win, down, key.time);
             let pressed = PRESSED.lock().unwrap_or_else(PoisonError::into_inner);
             let is = |k: VIRTUAL_KEY| key.vkCode == u32::from(k.0);
-            let with_win = is(VK_S) || is(VK_R);
-            if with_win || is(VK_ESCAPE) {
+            let with_win = with_win(key.vkCode);
+            if with_win.is_some() || is(VK_ESCAPE) {
                 static HELD: AtomicBool = AtomicBool::new(false);
                 if !down {
                     HELD.store(false, Ordering::Relaxed);
                 } else if HELD.load(Ordering::Relaxed) {
                     // Held down it repeats.
                     return LRESULT(1);
-                } else if only(if with_win { WIN } else { CTRL })
-                    && pressed.as_ref().is_some_and(|p| p(is(VK_R)))
+                } else if only(if with_win.is_some() { WIN } else { CTRL })
+                    && pressed
+                        .as_ref()
+                        .is_some_and(|p| p(with_win.unwrap_or(Wanted::Menu)))
                 {
                     HELD.store(true, Ordering::Relaxed);
-                    if with_win {
+                    if with_win.is_some() {
                         // Windows doesn't see the letter: its menu would open.
                         blank();
                     }
                     return LRESULT(1);
                 }
             }
-            if alone && pressed.as_ref().is_some_and(|p| p(false)) {
+            if alone && pressed.as_ref().is_some_and(|p| p(Wanted::Menu)) {
                 blank();
             }
         }
     }
     // SAFETY: what arrived is passed on as it is.
     unsafe { CallNextHookEx(None, code, wide, long) }
+}
+
+/// What a key does together with Win.
+fn with_win(key: u32) -> Option<Wanted> {
+    match VIRTUAL_KEY(key as u16) {
+        VK_S => Some(Wanted::Menu),
+        VK_R => Some(Wanted::Command),
+        VK_V => Some(Wanted::Clips),
+        VIRTUAL_KEY(n @ 0x31..=0x39) => Some(Wanted::App(usize::from(n - 0x31))),
+        _ => None,
+    }
 }
 
 const CTRL: &[VIRTUAL_KEY] = &[VK_CONTROL];
@@ -146,22 +169,33 @@ fn only(keys: &[VIRTUAL_KEY]) -> bool {
     keys.iter().any(held) && !all.iter().any(|k| !keys.contains(k) && held(k))
 }
 
-/// A key that does nothing, in between: for Windows the Win key was no longer alone.
-fn blank() {
-    let key = |flags| INPUT {
+/// Presses these keys together, for Windows or for the window in front.
+pub(crate) fn press(keys: &[VIRTUAL_KEY]) {
+    let key = |key: VIRTUAL_KEY, up: bool| INPUT {
         r#type: INPUT_KEYBOARD,
         Anonymous: INPUT_0 {
             ki: KEYBDINPUT {
-                wVk: VIRTUAL_KEY(0xE8),
-                dwFlags: flags,
+                wVk: key,
+                dwFlags: match (up, matches!(key, VK_LWIN | VK_LEFT | VK_RIGHT)) {
+                    (false, false) => KEYBD_EVENT_FLAGS(0),
+                    (false, true) => KEYEVENTF_EXTENDEDKEY,
+                    (true, false) => KEYEVENTF_KEYUP,
+                    (true, true) => KEYEVENTF_KEYUP | KEYEVENTF_EXTENDEDKEY,
+                },
                 dwExtraInfo: MINE,
                 ..Default::default()
             },
         },
     };
-    let both = [key(KEYBD_EVENT_FLAGS(0)), key(KEYEVENTF_KEYUP)];
+    let mut all: Vec<INPUT> = keys.iter().map(|k| key(*k, false)).collect();
+    all.extend(keys.iter().rev().map(|k| key(*k, true)));
     // SAFETY: the list lives for the whole call and declares its size.
-    unsafe { SendInput(&both, size_of::<INPUT>() as i32) };
+    unsafe { SendInput(&all, size_of::<INPUT>() as i32) };
+}
+
+/// A key that does nothing, in between: for Windows the Win key was no longer alone.
+fn blank() {
+    press(&[VIRTUAL_KEY(0xE8)]);
 }
 
 #[cfg(test)]

@@ -4,8 +4,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// What can be on the bar.
-pub const MODULES: [&str; 10] = [
-    "start", "apps", "media", "tray", "stats", "ai", "net", "volume", "notices", "clock",
+pub const MODULES: [&str; 12] = [
+    "start", "desks", "apps", "media", "tray", "stats", "ai", "net", "volume", "notices", "clock",
+    "using",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -50,6 +51,8 @@ pub struct Bar {
     pub start_center: bool,
     /// The Win key opens the menu of the bar, if the bar has one.
     pub win_key: bool,
+    /// Win+V opens what was copied, which from then on is remembered until the bar closes.
+    pub clips: bool,
     /// Hides the taskbar of Windows while the bar is there.
     pub alone: bool,
     /// With a bar that floats the windows also keep off the edges and off each other.
@@ -80,12 +83,15 @@ impl Default for Bar {
             screens: BTreeMap::new(),
             start: list(&["start", "apps"]),
             center: list(&["media"]),
-            end: list(&["tray", "stats", "net", "volume", "notices", "clock"]),
+            end: list(&[
+                "using", "tray", "stats", "net", "volume", "notices", "clock",
+            ]),
             pins: Vec::new(),
             icons: Vec::new(),
             start_on: String::new(),
             start_center: false,
             win_key: true,
+            clips: false,
             alone: false,
             gaps: true,
             snap: true,

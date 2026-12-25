@@ -1,4 +1,5 @@
 // The program that holds the bar (`crates/nexus-app/src/bar.rs`): windows, icons and the room for panels.
+import { tr } from '../tr'
 import { attempt, api } from '../studio/store.svelte'
 
 export interface Task { id: number; title: string; path: string; exe: string; name: string; active: boolean; away: boolean; calls: boolean }
@@ -22,20 +23,27 @@ interface View {
   /** Nothing if Windows doesn't let them be read. */
   notices: Notice[] | null
   speed: Speed
+  /** The apps on the microphone or the camera. */
+  using: Using[]
+  desks: { names: string[]; now: number }
+  /** Whether windows can go to another desktop. */
+  sends: boolean
 }
+export interface Using { name: string; path: string; microphone: boolean; camera: boolean }
 export interface Speed { stage: 'never' | 'ping' | 'down' | 'up' | 'done' | 'busy' | 'failed'; ping: number | null; down: number | null; up: number | null; when: number }
 export interface Found { name: string; path: string; folder: boolean }
 export type Power = 'lock' | 'sleep' | 'restart' | 'shutdown' | 'signout'
 type Do = { t: 'toggle' | 'minimize' | 'close'; id: number } | { t: 'launch' | 'reveal'; path: string } | { t: 'back' | 'studio' }
   | { t: 'hover'; id: number; on: boolean } | { t: 'show'; id: number } | { t: 'run'; text: string; admin: boolean }
-  | { t: 'dismiss'; id: number | null } | { t: 'power'; what: Power }
+  | { t: 'dismiss' | 'forget'; id: number | null } | { t: 'paste'; id: number }
+  | { t: 'desk' | 'closedesk'; at: number } | { t: 'newdesk' } | { t: 'send'; id: number; at: number } | { t: 'power'; what: Power }
 
 /** The Studio shows the same bar, but only to arrange it. */
 const onBar = location.pathname.startsWith('/bar')
 const tauri = onBar && (window as { __TAURI_INTERNALS__?: { invoke<T>(name: string, values?: object): Promise<T> } }).__TAURI_INTERNALS__
 const ask = <T>(name: string, values?: object) => (tauri ? tauri.invoke<T>(name, values) : Promise.resolve(null))
 
-export const bar = $state<View>({ edge: 'top', look: 'fixed', search: false, start: [], center: [], end: [], pins: [], icons: [], tasks: [], menu: false, tray: null, notices: [], speed: { stage: 'never', ping: null, down: null, up: null, when: 0 } })
+export const bar = $state<View>({ edge: 'top', look: 'fixed', search: false, start: [], center: [], end: [], pins: [], icons: [], tasks: [], menu: false, tray: null, notices: [], speed: { stage: 'never', ping: null, down: null, up: null, when: 0 }, using: [], desks: { names: [''], now: 0 }, sends: false })
 Object.assign(window, { nexusBar: (piece: Partial<View>) => Object.assign(bar, piece) })
 ask<Partial<View>[]>('bar_state').then((pieces) => pieces?.forEach((piece) => Object.assign(bar, piece)))
 
@@ -74,6 +82,14 @@ export interface Known { kind: 'folder' | 'file' | 'program' | 'console' | 'addr
 export const known = (text: string) => ask<Known>('bar_known', { text })
 /** The open windows of every screen. */
 export const windows = async () => (await ask<Task[]>('bar_windows')) ?? []
+
+/** Windows to draw small and alive, and where. Those left out go away. */
+export const live = (views: [number, [number, number, number, number]][]) => void ask('bar_live', { views })
+export interface Clip { id: number; when: number; text: string | null; image: string | null }
+/** What was copied, from the newest. */
+export const clips = async () => (await ask<Clip[]>('bar_clips')) ?? []
+/** The name of a desktop, or its number. */
+export const deskName = (at: number) => bar.desks.names[at] || tr('Desktop {0}', `${at + 1}`)
 
 export interface Link { kind: 'wire' | 'wifi' | 'none'; name: string }
 export interface Network { name: string; bars: number; secured: boolean; on: boolean; ghz: string }
