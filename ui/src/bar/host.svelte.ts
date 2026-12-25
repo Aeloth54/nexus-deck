@@ -18,6 +18,8 @@ interface View {
   start: string[]; center: string[]; end: string[]; pins: Pin[]; icons: string[]; city: string; tasks: Task[]
   /** Whether the Start menu is on this bar. */
   menu: boolean
+  /** It goes away until the mouse reaches its edge. */
+  hide: boolean
   /** Only on one of the bars. */
   tray: TrayIcon[] | null
   /** Nothing if Windows doesn't let them be read. */
@@ -33,8 +35,8 @@ export interface Using { name: string; path: string; microphone: boolean; camera
 export interface Speed { stage: 'never' | 'ping' | 'down' | 'up' | 'done' | 'busy' | 'failed'; ping: number | null; down: number | null; up: number | null; when: number }
 export interface Found { name: string; path: string; folder: boolean }
 export type Power = 'lock' | 'sleep' | 'restart' | 'shutdown' | 'signout'
-type Do = { t: 'toggle' | 'minimize' | 'close'; id: number } | { t: 'launch' | 'reveal'; path: string } | { t: 'back' | 'studio' }
-  | { t: 'hover'; id: number; on: boolean } | { t: 'show'; id: number } | { t: 'run'; text: string; admin: boolean }
+type Do = { t: 'toggle' | 'minimize' | 'close'; id: number } | { t: 'launch' | 'reveal' | 'uninstall'; path: string } | { t: 'shot'; film: boolean } | { t: 'back' | 'studio' }
+  | { t: 'hover'; id: number; on: boolean } | { t: 'show' | 'switched'; id: number } | { t: 'run'; text: string; admin: boolean }
   | { t: 'dismiss' | 'forget'; id: number | null } | { t: 'paste'; id: number }
   | { t: 'desk' | 'closedesk'; at: number } | { t: 'newdesk' } | { t: 'send'; id: number; at: number } | { t: 'power'; what: Power }
 
@@ -43,7 +45,7 @@ const onBar = location.pathname.startsWith('/bar')
 const tauri = onBar && (window as { __TAURI_INTERNALS__?: { invoke<T>(name: string, values?: object): Promise<T> } }).__TAURI_INTERNALS__
 const ask = <T>(name: string, values?: object) => (tauri ? tauri.invoke<T>(name, values) : Promise.resolve(null))
 
-export const bar = $state<View>({ edge: 'top', look: 'fixed', search: false, start: [], center: [], end: [], pins: [], icons: [], city: '', tasks: [], menu: false, tray: null, notices: [], speed: { stage: 'never', ping: null, down: null, up: null, when: 0 }, using: [], desks: { names: [''], now: 0 }, sends: false })
+export const bar = $state<View>({ edge: 'top', look: 'fixed', search: false, start: [], center: [], end: [], pins: [], icons: [], city: '', tasks: [], menu: false, hide: false, tray: null, notices: [], speed: { stage: 'never', ping: null, down: null, up: null, when: 0 }, using: [], desks: { names: [''], now: 0 }, sends: false })
 Object.assign(window, { nexusBar: (piece: Partial<View>) => Object.assign(bar, piece) })
 ask<Partial<View>[]>('bar_state').then((pieces) => pieces?.forEach((piece) => Object.assign(bar, piece)))
 
@@ -69,6 +71,9 @@ export function wantIcon(path: string, again = false) {
   const asked = onBar ? ask<string>('bar_icon', { path }) : api<{ icon: string | null }>(`bar/icon?path=${encodeURIComponent(path)}`).then((a) => a.icon)
   asked.then((icon) => (icons[path] = icon)).catch(() => {})
 }
+
+/** What uninstalling an app would remove. Nothing: Windows has to be asked. */
+export const remover = (path: string) => ask<string>('bar_remover', { path })
 
 export const programs = async () => (await ask<Program[]>('bar_apps')) ?? []
 

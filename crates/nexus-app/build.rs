@@ -23,6 +23,7 @@ fn main() {
         "bar_radio",
         "bar_ai",
         "bar_claude",
+        "bar_remover",
     ]);
     let attributes = tauri_build::Attributes::new().app_manifest(commands);
     if let Err(e) = tauri_build::try_build(attributes) {

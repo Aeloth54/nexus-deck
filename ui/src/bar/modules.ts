@@ -12,6 +12,7 @@ export const modules: Record<string, [string, string]> = {
   desks: [tr('Desktops#virtual'), 'fa-clone'], using: [tr('Microphone and camera'), 'fa-microphone'],
   net: [tr('Network'), 'fa-wifi'], volume: [tr('Volume'), 'fa-volume-high'],
   weather: [tr('Weather'), 'fa-cloud-sun'], battery: [tr('Batteries'), 'fa-battery-half'], light: [tr('Brightness'), 'fa-sun'],
+  shot: [tr('Picture of the screen'), 'fa-camera'],
   notices: [tr('Notifications'), 'fa-bell'], clock: [tr('Clock'), 'fa-clock'],
 }
 

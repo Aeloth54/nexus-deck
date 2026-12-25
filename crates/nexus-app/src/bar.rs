@@ -11,14 +11,15 @@ use nexus_bar::tray::{self, Icon, Touch};
 use nexus_bar::using::Using;
 use nexus_bar::win::Wanted;
 use nexus_bar::{
-    Form, Strip, Task, clips, desks, find, live, menu, rim, run, snap, snapbar, taskbar, using, win,
+    Form, Strip, Task, clips, desks, find, live, menu, remove, rim, run, snap, snapbar, taskbar,
+    using, win,
 };
 use nexus_config::{Bar, Edge, Look, Screens};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::io::BufRead;
 use std::process::Stdio;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tokio::io::AsyncWriteExt;
@@ -82,6 +83,8 @@ struct View<'a> {
     tasks: Vec<&'a Task>,
     /// Whether the Start menu is on this bar.
     menu: bool,
+    /// It goes away until the mouse reaches its edge.
+    hide: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -112,6 +115,18 @@ enum Do {
     Run {
         text: String,
         admin: bool,
+    },
+    /// Starts the uninstaller of an app, or opens where Windows removes it.
+    Uninstall {
+        path: String,
+    },
+    /// A picture of the screen, or a video.
+    Shot {
+        film: bool,
+    },
+    /// Chosen with the mouse among those of Alt+Tab.
+    Switched {
+        id: i64,
     },
     Hover {
         id: u32,
@@ -190,6 +205,7 @@ impl Now {
             city: &self.bar.city,
             tasks: self.tasks.iter().filter(mine).collect(),
             menu: self.menu(label),
+            hide: self.bar.hide,
         };
         serde_json::to_string(&view).ok()
     }
@@ -361,6 +377,15 @@ fn bar_do(app: AppHandle, shared: tauri::State<'_, Shared>, what: Do) {
         Do::Launch { path } => drop(std::thread::spawn(move || nexus_bar::launch(&path))),
         Do::Show { id } => drop(std::thread::spawn(move || nexus_bar::focus(id))),
         Do::Run { text, admin } => drop(std::thread::spawn(move || run::run(&text, admin))),
+        Do::Uninstall { path } => drop(std::thread::spawn(move || remove::run(&path))),
+        Do::Shot { film } => {
+            std::thread::spawn(move || {
+                // The panel that was open would be in the picture.
+                std::thread::sleep(Duration::from_millis(150));
+                win::picture(film);
+            });
+        }
+        Do::Switched { id } => switch(&app, Step::Pick(id)),
         Do::Back => match shared.now().front() {
             Some(id) => nexus_bar::focus(id),
             None => nexus_bar::desktop(),
@@ -415,7 +440,8 @@ fn arrange(app: &AppHandle) {
                 form: Form {
                     edge,
                     floats: bar.look != Look::Fixed,
-                    center: bar.start_center,
+                    center: bar.start_center || bar.alt_tab,
+                    hides: bar.hide,
                 },
                 main: m.primary,
             })
@@ -429,7 +455,7 @@ fn arrange(app: &AppHandle) {
         let edges = [Edge::Top, Edge::Bottom, Edge::Left, Edge::Right];
         let free = edges
             .into_iter()
-            .filter(|e| bar.is_none_or(|b| b.form.edge != *e));
+            .filter(|e| bar.is_none_or(|b| b.form.hides || b.form.edge != *e));
         rims.extend(free.map(|e| ([m.area.x, m.area.y, m.area.w, m.area.h], e)));
     }
     // See `later`.
@@ -605,7 +631,7 @@ fn services(app: &AppHandle, bar: &Bar) {
     } else {
         clips::stop();
     }
-    if bar.clips || bar.win_key && (bar.has("start") || bar.has("apps")) {
+    if bar.clips || bar.alt_tab || bar.win_key && (bar.has("start") || bar.has("apps")) {
         let app = app.clone();
         win::start(move |wanted| summon(&app, wanted));
     } else {
@@ -652,9 +678,167 @@ pub fn restore() {
     }
 }
 
+/// What happens while Alt is held.
+#[derive(Debug)]
+enum Step {
+    /// The next window, or the one before.
+    Next(bool),
+    /// Alt was let go.
+    Done,
+    /// Esc: everything stays as it was.
+    Stay,
+    /// A click on a window.
+    Pick(i64),
+}
+
+/// The windows of Alt+Tab.
+struct Switch {
+    windows: Vec<i64>,
+    at: usize,
+    /// When to show them: with a quick touch there is nothing to see.
+    show: Instant,
+    /// The bar that shows them.
+    on: Option<WebviewWindow>,
+}
+
+/// One step at a time, in their order.
+fn switch(app: &AppHandle, step: Step) {
+    static STEPS: OnceLock<mpsc::Sender<Step>> = OnceLock::new();
+    let steps = STEPS.get_or_init(|| {
+        let (steps, inbox) = mpsc::channel();
+        let app = app.clone();
+        std::thread::spawn(move || {
+            let mut now: Option<Switch> = None;
+            loop {
+                let step = if now.is_some() {
+                    match inbox.recv_timeout(Duration::from_millis(30)) {
+                        Ok(step) => Some(step),
+                        Err(mpsc::RecvTimeoutError::Timeout) if win::alt() => None,
+                        // The release of Alt gets lost if a question of Windows covers the screen.
+                        Err(mpsc::RecvTimeoutError::Timeout) => {
+                            let last = inbox.recv_timeout(Duration::from_millis(20));
+                            Some(last.unwrap_or(Step::Stay))
+                        }
+                        Err(mpsc::RecvTimeoutError::Disconnected) => return,
+                    }
+                } else {
+                    let Ok(step) = inbox.recv() else { return };
+                    Some(step)
+                };
+                now = stepped(&app, now, step);
+            }
+        });
+        steps
+    });
+    let _ = steps.send(step);
+}
+
+fn stepped(app: &AppHandle, now: Option<Switch>, step: Option<Step>) -> Option<Switch> {
+    const CALM: Duration = Duration::from_millis(110);
+    let end = |now: Option<Switch>, chosen: Option<i64>| {
+        if let Some(id) = chosen {
+            nexus_bar::used(id);
+            menu::touch();
+            nexus_bar::focus(id);
+        }
+        if let Some(page) = now.and_then(|n| n.on) {
+            let _ = page.eval("window.nexusSwitch?.(null)");
+        }
+        None
+    };
+    match step {
+        Some(Step::Next(back)) => {
+            let mut now = now.unwrap_or_else(|| {
+                let (windows, first) = nexus_bar::recent();
+                Switch {
+                    // From the desktop the first one is already another window.
+                    at: if first || back {
+                        0
+                    } else {
+                        windows.len().max(1) - 1
+                    },
+                    windows,
+                    show: Instant::now() + CALM,
+                    on: None,
+                }
+            });
+            let many = now.windows.len();
+            if many == 0 {
+                return None;
+            }
+            now.at = (now.at + if back { many - 1 } else { 1 }) % many;
+            tell_switch(app, &now);
+            Some(now)
+        }
+        Some(Step::Done) => {
+            let id = now.as_ref().and_then(|n| n.windows.get(n.at).copied());
+            end(now, id)
+        }
+        Some(Step::Pick(id)) => {
+            // Already gone if Alt was let go at the same time.
+            let id = now.is_some().then_some(id);
+            end(now, id)
+        }
+        Some(Step::Stay) => end(now, None),
+        None => {
+            let mut now = now?;
+            if now.on.is_none() && now.show <= Instant::now() {
+                let shared = app.state::<Shared>();
+                let (label, handle) = {
+                    let all = shared.now();
+                    let label = all.at(nexus_bar::mouse_at())?.to_owned();
+                    let handle = *all.handles.get(&label)?;
+                    (label, handle)
+                };
+                now.on = app.get_webview_window(&label);
+                Strip::uncover(handle);
+                tell_switch(app, &now);
+            }
+            Some(now)
+        }
+    }
+}
+
+fn tell_switch(app: &AppHandle, now: &Switch) {
+    let Some(page) = &now.on else { return };
+    let shared = app.state::<Shared>();
+    let view = {
+        let all = shared.now();
+        let task = |id: &i64| all.tasks.iter().find(|t| t.id == *id);
+        let tasks: Vec<&Task> = now.windows.iter().filter_map(task).collect();
+        let on = now.windows.get(now.at);
+        serde_json::json!({ "tasks": tasks, "on": on }).to_string()
+    };
+    let _ = page.eval(format!("window.nexusSwitch?.({view})"));
+}
+
 /// The Win key: opens the menu on the screen with the mouse, or does what the other keys ask. `false`
 /// leaves it to Windows. The keyboard waits for this answer, so the work is done elsewhere.
 fn summon(app: &AppHandle, wanted: Wanted) -> bool {
+    match wanted {
+        Wanted::Switch { back } => {
+            let shared = app.state::<Shared>();
+            let now = shared.now();
+            // A game in full screen has its own ways of going away: Windows knows them.
+            let mine = now.bar.alt_tab
+                && now.first().is_some_and(|l| now.ready.contains(l))
+                && !nexus_bar::full_screen();
+            drop(now);
+            if mine {
+                switch(app, Step::Next(back));
+            }
+            return mine;
+        }
+        Wanted::Switched => {
+            switch(app, Step::Done);
+            return true;
+        }
+        Wanted::Stay => {
+            switch(app, Step::Stay);
+            return true;
+        }
+        _ => {}
+    }
     let shared = app.state::<Shared>();
     let (label, handle) = {
         let now = shared.now();
@@ -664,6 +848,7 @@ fn summon(app: &AppHandle, wanted: Wanted) -> bool {
             }
             Wanted::Clips => now.bar.clips,
             Wanted::App(_) => now.bar.win_key && now.bar.has("apps"),
+            Wanted::Switch { .. } | Wanted::Switched | Wanted::Stay => false,
         };
         let here = now.at(nexus_bar::mouse_at()).filter(|l| on(l));
         let Some(label) = here.or_else(|| now.spots.keys().map(String::as_str).find(|l| on(l)))
@@ -831,6 +1016,12 @@ async fn bar_claude() -> Result<(), String> {
     away(|| ai::remove_line().map_err(|e| e.to_string())).await?
 }
 
+/// What uninstalling that app would remove; nothing if only Windows can do it.
+#[tauri::command]
+async fn bar_remover(path: String) -> Result<Option<String>, String> {
+    away(move || remove::name(&path)).await
+}
+
 #[tauri::command]
 async fn bar_apps() -> Vec<nexus_bar::start::App> {
     let list = tauri::async_runtime::spawn_blocking(nexus_bar::start::apps);
@@ -900,7 +1091,8 @@ pub fn run(port: u16) -> Outcome<()> {
             bar_speed,
             bar_radio,
             bar_ai,
-            bar_claude
+            bar_claude,
+            bar_remover
         ])
         .manage(Shared {
             port,
@@ -1036,6 +1228,7 @@ mod tests {
                 edge: Edge::Left,
                 floats: false,
                 center: false,
+                hides: false,
             },
             main: false,
         };

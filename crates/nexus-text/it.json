@@ -181,6 +181,7 @@
   "Spotify is connected. You can close this page.": "Spotify è collegato. Puoi chiudere questa pagina.",
   "Spotify is having problems (error {code})": "Spotify non risponde bene (errore {code})",
   "Spotify is not connected: open Nexus Studio, Connections": "Spotify non è collegato: apri Nexus Studio, Collegamenti",
+  "Spotify is taking too long to open: try again": "Spotify ci mette troppo ad aprirsi: riprova",
   "Spotify refuses access: reconnect it in Nexus Studio": "Spotify rifiuta l'accesso: ricollegalo da Nexus Studio",
   "Spotify rejects the redirect address: add the one shown in the Studio to your Spotify app": "Spotify rifiuta l'indirizzo di ritorno: aggiungi quello scritto nello Studio alla tua app di Spotify",
   "Spotify sign-in canceled.": "Accesso a Spotify annullato.",

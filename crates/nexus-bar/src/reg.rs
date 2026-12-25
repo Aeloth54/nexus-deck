@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 use windows::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
 use windows::Win32::System::Registry::{
-    HKEY, HKEY_CURRENT_USER, KEY_NOTIFY, KEY_READ, REG_NOTIFY_CHANGE_LAST_SET,
+    HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_NOTIFY, KEY_READ, REG_NOTIFY_CHANGE_LAST_SET,
     REG_NOTIFY_CHANGE_NAME, REG_VALUE_TYPE, RegCloseKey, RegEnumKeyExW, RegNotifyChangeKeyValue,
     RegOpenKeyExW, RegQueryValueExW,
 };
@@ -23,6 +23,11 @@ impl Drop for Key {
 impl Key {
     pub fn open(path: &str) -> Option<Self> {
         Self::under(HKEY_CURRENT_USER, path)
+    }
+
+    /// Among the settings of the whole PC.
+    pub fn of_all(path: &str) -> Option<Self> {
+        Self::under(HKEY_LOCAL_MACHINE, path)
     }
 
     pub fn inside(&self, name: &str) -> Option<Self> {
@@ -76,6 +81,11 @@ impl Key {
     pub fn number(&self, name: &str) -> Option<u64> {
         let bytes = self.bytes(name)?;
         Some(u64::from_le_bytes(bytes.try_into().ok()?))
+    }
+
+    /// A number of 32 bits.
+    pub fn whole(&self, name: &str) -> Option<u32> {
+        Some(u32::from_le_bytes(self.bytes(name)?.try_into().ok()?))
     }
 
     pub fn text(&self, name: &str) -> Option<String> {

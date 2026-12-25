@@ -50,6 +50,8 @@ pub struct Form {
     pub floats: bool,
     /// Its window also reaches the middle of the screen.
     pub center: bool,
+    /// The page hides it: the windows can use its room too.
+    pub hides: bool,
 }
 
 /// Lives inside the window, which frees it when it closes.
@@ -134,6 +136,7 @@ impl Strip {
                 edge: Edge::Top,
                 floats: false,
                 center: false,
+                hides: false,
             },
             screen: RECT::default(),
             scale: 1.0,
@@ -240,6 +243,9 @@ impl Strip {
     /// Where Windows lets it be.
     fn granted(&self) -> RECT {
         let wanted = self.wanted();
+        if self.form.hides {
+            return wanted;
+        }
         let mut data = self.data();
         data.rc = wanted;
         // SAFETY: the structure declares its size and lives for the whole call.
@@ -268,10 +274,18 @@ impl Strip {
     /// Asks Windows for the strip and goes there.
     fn settle(&mut self) {
         let mut data = self.data();
-        data.rc = self.granted();
+        let mut bar = self.granted();
+        // A strip of nothing: Windows still tells when a game covers the screen.
+        data.rc = if self.form.hides {
+            along(self.screen, self.form.edge, 0)
+        } else {
+            bar
+        };
         // SAFETY: as above.
         unsafe { SHAppBarMessage(ABM_SETPOS, &mut data) };
-        let bar = data.rc;
+        if !self.form.hides {
+            bar = data.rc;
+        }
         let room = match self.form.edge {
             Edge::Top | Edge::Bottom => DEEP,
             Edge::Left | Edge::Right => WIDE,

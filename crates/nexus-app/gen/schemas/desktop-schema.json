@@ -219,6 +219,12 @@
           "markdownDescription": "Enables the bar_radio command without any pre-configured scope."
         },
         {
+          "description": "Enables the bar_remover command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-bar-remover",
+          "markdownDescription": "Enables the bar_remover command without any pre-configured scope."
+        },
+        {
           "description": "Enables the bar_shape command without any pre-configured scope.",
           "type": "string",
           "const": "allow-bar-shape",
@@ -349,6 +355,12 @@
           "type": "string",
           "const": "deny-bar-radio",
           "markdownDescription": "Denies the bar_radio command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the bar_remover command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-bar-remover",
+          "markdownDescription": "Denies the bar_remover command without any pre-configured scope."
         },
         {
           "description": "Denies the bar_shape command without any pre-configured scope.",

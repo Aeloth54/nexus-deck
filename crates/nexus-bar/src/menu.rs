@@ -94,15 +94,19 @@ pub fn ask(id: u32, touch: Touch, bar: isize) -> Answer {
 /// The keyboard to the bar. Windows only gives it to whoever had the last touch, and that was the
 /// app: a movement of the mouse of nothing at all is enough.
 pub fn come_back(bar: isize) {
+    touch();
+    // SAFETY: no pointers.
+    let _ = unsafe { SetForegroundWindow(HWND(bar as _)) };
+}
+
+/// Makes this program the one with the last touch.
+pub fn touch() {
     let touch = INPUT {
         r#type: INPUT_MOUSE,
         ..Default::default()
     };
     // SAFETY: the structure declares its size.
-    unsafe {
-        SendInput(&[touch], size_of::<INPUT>() as i32);
-        let _ = SetForegroundWindow(HWND(bar as _));
-    }
+    unsafe { SendInput(&[touch], size_of::<INPUT>() as i32) };
 }
 
 /// Until the menu of the app is closed. Then the keyboard comes back to the bar, unless the user

@@ -542,6 +542,11 @@ impl Links {
         self.spotify.play(uri, context).await
     }
 
+    /// How to open Spotify on this PC, when something has to play and it's closed.
+    pub fn spotify_opener(&self, open: impl Fn() -> bool + Send + Sync + 'static) {
+        self.spotify.opener(Box::new(open));
+    }
+
     pub async fn spotify_queue(&self, uri: &str) -> Result<(), LinkError> {
         self.spotify.queue(uri).await
     }

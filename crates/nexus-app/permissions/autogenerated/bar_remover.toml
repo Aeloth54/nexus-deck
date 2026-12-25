@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-bar-remover"
+description = "Enables the bar_remover command without any pre-configured scope."
+commands.allow = ["bar_remover"]
+
+[[permission]]
+identifier = "deny-bar-remover"
+description = "Denies the bar_remover command without any pre-configured scope."
+commands.deny = ["bar_remover"]

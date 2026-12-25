@@ -402,7 +402,13 @@ async fn spotify_api(
             json!({"items": [{"uri": LIST, "name": "Mia", "owner": {"display_name": "Io"}, "images": null}, null]})
         }
         "me/player/devices" => {
-            json!({"devices": [{"id": "tel", "type": "Smartphone", "is_active": true}]})
+            let opened = calls.lock().unwrap().iter().any(|(n, _)| n == "opened");
+            let mut devices = vec![json!({"id": "tel", "type": "Smartphone", "is_active": true})];
+            devices.extend(opened.then(|| json!({"id": "pc", "type": "Computer", "name": "x"})));
+            json!({ "devices": devices })
+        }
+        "me/player" => {
+            json!({"is_playing": calls.lock().unwrap().iter().any(|(n, _)| n == "playing")})
         }
         "me/player/play" if body["context_uri"] == LIST && body["offset"].is_object() => {
             return (
@@ -517,6 +523,25 @@ async fn spotify() {
             && v["query"]["device_id"] == "tel"
     })
     .await;
+    // Closed on the PC, but the phone is playing: the music stays there.
+    let note = |what: &str| calls.lock().unwrap().push((what.into(), Value::Null));
+    let opens = calls.clone();
+    links.spotify_opener(move || {
+        opens.lock().unwrap().push(("opened".into(), Value::Null));
+        true
+    });
+    let on = |device: &str| {
+        let calls = calls.lock().unwrap();
+        let last = calls.iter().rev().find(|(n, _)| n == "PUT me/player/play");
+        last.is_some_and(|(_, v)| v["query"]["device_id"] == device)
+    };
+    note("playing");
+    links.spotify_play(ALBUM, None).await.unwrap();
+    assert!(on("tel"));
+    // Nothing is playing: Spotify opens on the PC and starts there.
+    calls.lock().unwrap().retain(|(n, _)| n != "playing");
+    links.spotify_play(ALBUM, None).await.unwrap();
+    assert!(on("pc"));
     links.spotify_queue(TRACK).await.unwrap();
     assert!(links.spotify_play("https://altro", None).await.is_err());
 

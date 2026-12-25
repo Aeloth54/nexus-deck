@@ -1,22 +1,25 @@
 <script lang="ts">
   import { tr } from '../tr'
+  import Apps from './Apps.svelte'
   import Library from './Library.svelte'
   import { look, names } from './play.svelte'
   import Profiles from './Profiles.svelte'
 
   look()
   $effect(names)
-  let tab = $state<'games' | 'profiles'>('games')
+  let tab = $state<'games' | 'apps' | 'profiles'>('games')
   let profile = $state('default')
 </script>
 
 <section>
-  <h1>{tr('Games')}</h1>
+  <h1>{tr('Games and apps')}</h1>
   <div class="tabs">
     <button aria-pressed={tab === 'games'} onclick={() => (tab = 'games')}>{tr('Games')}</button>
-    <button aria-pressed={tab === 'profiles'} onclick={() => (tab = 'profiles')}>{tr('Profiles')}</button>
+    <button aria-pressed={tab === 'apps'} onclick={() => (tab = 'apps')}>{tr('Apps')}</button>
+    <button aria-pressed={tab === 'profiles'} onclick={() => (tab = 'profiles')}>{tr('Game profiles')}</button>
   </div>
   {#if tab === 'games'}<Library onprofile={(id) => { profile = id; tab = 'profiles' }} />
+  {:else if tab === 'apps'}<Apps />
   {:else}<Profiles bind:picked={profile} />{/if}
 </section>
 

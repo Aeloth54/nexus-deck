@@ -1,5 +1,7 @@
 <script module lang="ts">
   import type { Program } from './host.svelte'
+  /** In the menu of the right click. `stays`: it opens another menu. */
+  export interface Item { icon: string; name: string; bad?: boolean; stays?: boolean; run(): void }
   /** From the last time, while they are read again. */
   let before: Program[] | null = null
 </script>
@@ -8,12 +10,12 @@
   import { tick } from 'svelte'
   import { tr, locale } from '../tr'
   import { calc } from './calc'
-  import { act, bar, find, icons, inside, known, programs, togglePin, wantIcon, windows, type Found, type Known, type Power, type Task } from './host.svelte'
+  import { act, bar, find, icons, inside, known, programs, remover, togglePin, wantIcon, windows, type Found, type Known, type Power, type Task } from './host.svelte'
   import { command, commands, use, used } from './recent'
   import { pages } from './settings'
 
   /** `center`: only the search, until something is written. `run`: opened to write a command. */
-  let { onclose, center = false, run = false }: { onclose: () => void; center?: boolean; run?: boolean } = $props()
+  let { onclose, onmenu, center = false, run = false }: { onclose: () => void; onmenu(e: MouseEvent, items: Item[]): void; center?: boolean; run?: boolean } = $props()
   let all = $state.raw<Program[] | null>(before)
   const reading = programs().then((list) => (all = before = list))
   let open = $state.raw<Task[]>([])
@@ -162,6 +164,26 @@
     act({ t: 'reveal', path })
     onclose()
   }
+  function menu(e: MouseEvent, p: Row) {
+    e.preventDefault()
+    e.stopPropagation()
+    const items: Item[] = [{ icon: 'fa-arrow-up-right-from-square', name: tr('Open'), run: () => go(p) }]
+    // The apps of the store can't be opened as administrator.
+    if (p.app?.exe || (p.kind === 'file' && /\.(exe|bat|cmd|msc)$/i.test(p.path))) items.push({ icon: 'fa-shield-halved', name: tr('Run as administrator'), run: () => (use(p.path), act({ t: 'run', text: p.path, admin: true }), onclose()) })
+    if (p.app) {
+      const app = p.app
+      items.push({ icon: pinned(app) ? 'fa-link-slash' : 'fa-thumbtack', name: pinned(app) ? tr('Remove from the bar') : tr('Keep on the bar'), run: () => pin(app) })
+      items.push({ icon: 'fa-trash', name: tr('Uninstall…'), bad: true, stays: true, run: async () => {
+        const name = await remover(app.path).catch(() => null)
+        const remove = () => (act({ t: 'uninstall', path: app.path }), onclose())
+        // Without a name it's Windows that asks.
+        if (!name) return remove()
+        onmenu(e, [{ icon: 'fa-trash', name: tr('Uninstall “{0}”?', name), bad: true, run: remove }, { icon: 'fa-xmark', name: tr('Cancel'), run() {} }])
+      } })
+    }
+    if (p.kind === 'file' || p.kind === 'folder') items.push({ icon: 'fa-folder-open', name: tr('Open its folder'), run: () => reveal(p.path) })
+    if (items.length > 1) onmenu(e, items)
+  }
   /** The icons are asked for only when the row is about to be seen: there can be hundreds. */
   const lazy = (path: string) => (row: HTMLElement) => {
     const watch = new IntersectionObserver(([e]) => e.isIntersecting && (wantIcon(path), watch.disconnect()), { rootMargin: '120px' })
@@ -194,7 +216,8 @@
     {#if title}<h3>{title}</h3>{/if}
     {#each rows as p (p.path)}
       {const on = $derived(p === found[chosen])}
-      <div class={['row', { on }]} {@attach picture(p) ? lazy(picture(p)!) : undefined} {@attach follow(on)}>
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div class={['row', { on }]} oncontextmenu={(e) => menu(e, p)} {@attach picture(p) ? lazy(picture(p)!) : undefined} {@attach follow(on)}>
         <button class="app" onclick={() => go(p)} title={p.note && !p.window && !p.copy ? p.path : undefined}>
           {#if icons[picture(p) ?? '']}<img src={icons[picture(p)!]} alt="" draggable="false" />{:else}<i class="fa-solid {glyphs[p.kind] || p.path}"></i>{/if}<span class={{ sum: p.copy }}>{p.name}{#if p.note}<small>{p.note}</small>{/if}</span>
         </button>

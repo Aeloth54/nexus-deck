@@ -1,5 +1,5 @@
 //! The Win key pressed alone, and Ctrl+Esc and Win+S, that do the same; Win+R, for a command; Win+V,
-//! for what was copied; Win+1 to Win+9, for the apps on the bar. Other keys stay with Windows.
+//! for what was copied; Win+1 to Win+9, for the apps on the bar; Alt+Tab. Other keys stay with Windows.
 
 use std::sync::Mutex;
 use std::sync::PoisonError;
@@ -8,8 +8,9 @@ use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT,
-    KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY, VK_CONTROL, VK_ESCAPE, VK_LEFT,
-    VK_LWIN, VK_MENU, VK_R, VK_RIGHT, VK_RWIN, VK_S, VK_SHIFT, VK_V,
+    KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY, VK_CONTROL, VK_DOWN, VK_ESCAPE,
+    VK_LEFT, VK_LMENU, VK_LWIN, VK_MENU, VK_R, VK_RIGHT, VK_RMENU, VK_RWIN, VK_S, VK_SHIFT, VK_TAB,
+    VK_UP, VK_V,
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -22,6 +23,14 @@ pub enum Wanted {
     Clips,
     /// Win+1 is 0.
     App(usize),
+    /// Alt+Tab, and again while Alt is held.
+    Switch {
+        back: bool,
+    },
+    /// Alt was let go: that window.
+    Switched,
+    /// Esc in the meantime.
+    Stay,
 }
 
 type Pressed = Box<dyn Fn(Wanted) -> bool + Send>;
@@ -116,6 +125,11 @@ unsafe extern "system" fn hear(code: i32, wide: WPARAM, long: LPARAM) -> LRESULT
                 .hear(win, down, key.time);
             let pressed = PRESSED.lock().unwrap_or_else(PoisonError::into_inner);
             let is = |k: VIRTUAL_KEY| key.vkCode == u32::from(k.0);
+            if switching(key.vkCode as u16, down, |w| {
+                pressed.as_ref().is_some_and(|p| p(w))
+            }) {
+                return LRESULT(1);
+            }
             let with_win = with_win(key.vkCode);
             if with_win.is_some() || is(VK_ESCAPE) {
                 static HELD: AtomicBool = AtomicBool::new(false);
@@ -144,6 +158,51 @@ unsafe extern "system" fn hear(code: i32, wide: WPARAM, long: LPARAM) -> LRESULT
     }
     // SAFETY: what arrived is passed on as it is.
     unsafe { CallNextHookEx(None, code, wide, long) }
+}
+
+/// Alt+Tab, until Alt is let go. `true` if Windows must not see the key.
+fn switching(key: u16, down: bool, wanted: impl Fn(Wanted) -> bool) -> bool {
+    static ON: AtomicBool = AtomicBool::new(false);
+    let on = ON.load(Ordering::Relaxed);
+    // SAFETY: numbers only.
+    let held = |key: VIRTUAL_KEY| unsafe { GetAsyncKeyState(i32::from(key.0)) } < 0;
+    match VIRTUAL_KEY(key) {
+        VK_TAB if down => {
+            // With Ctrl it stays open, and AltGr is Ctrl and Alt.
+            let alt = held(VK_MENU) && ![VK_CONTROL, VK_LWIN, VK_RWIN].into_iter().any(held);
+            let back = held(VK_SHIFT);
+            let mine = alt && wanted(Wanted::Switch { back });
+            ON.store(mine, Ordering::Relaxed);
+            mine
+        }
+        VK_LEFT | VK_UP if on && down => wanted(Wanted::Switch { back: true }),
+        VK_RIGHT | VK_DOWN if on && down => wanted(Wanted::Switch { back: false }),
+        VK_ESCAPE if on && down => {
+            ON.store(false, Ordering::Relaxed);
+            wanted(Wanted::Stay);
+            blank();
+            true
+        }
+        VK_MENU | VK_LMENU | VK_RMENU if on && !down => {
+            ON.store(false, Ordering::Relaxed);
+            // For the window in front Alt wasn't pressed alone, or its menu would open.
+            blank();
+            wanted(Wanted::Switched);
+            false
+        }
+        _ => false,
+    }
+}
+
+/// Whether Alt is held now.
+pub fn alt() -> bool {
+    // SAFETY: numbers only.
+    unsafe { GetAsyncKeyState(i32::from(VK_MENU.0)) < 0 }
+}
+
+/// The tool of Windows for pictures and videos of the screen.
+pub fn picture(film: bool) {
+    press(&[VK_LWIN, VK_SHIFT, if film { VK_R } else { VK_S }]);
 }
 
 /// What a key does together with Win.

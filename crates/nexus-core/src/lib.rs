@@ -116,6 +116,12 @@ impl Desk {
         let settings = Settings::load(&settings_path, &config)?;
         let count = settings.faders.len();
         let settings = Arc::new(watch::Sender::new(settings));
+        if !apps.is_fake() {
+            links.spotify_opener(|| {
+                let open = || nexus_actions::run(&Action::Open("spotify:".into())).is_ok();
+                nexus_actions::opens("spotify") && open()
+            });
+        }
         let faders = if use_faders {
             let (settings, audio, links) = (settings.clone(), audio.clone(), links.clone());
             let lights = screens.lights.clone();

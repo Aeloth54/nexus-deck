@@ -347,6 +347,28 @@ fn folder_of(target: &str) -> Option<&Path> {
         .filter(|_| !link && file.is_absolute() && file.is_file())
 }
 
+/// Whether a program of this PC opens the addresses that start like this.
+pub fn opens(scheme: &str) -> bool {
+    use windows::Win32::UI::Shell::{
+        ASSOCF_IS_PROTOCOL, ASSOCSTR_FRIENDLYAPPNAME, AssocQueryStringW,
+    };
+    use windows::core::HSTRING;
+    let mut size = 0;
+    let scheme = HSTRING::from(scheme);
+    // SAFETY: without a buffer it only writes the size.
+    let _ = unsafe {
+        AssocQueryStringW(
+            ASSOCF_IS_PROTOCOL,
+            ASSOCSTR_FRIENDLYAPPNAME,
+            &scheme,
+            None,
+            None,
+            &mut size,
+        )
+    };
+    size > 1
+}
+
 fn open(target: &str) -> Result<(), ActionError> {
     use windows::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
     use windows::core::{HSTRING, w};

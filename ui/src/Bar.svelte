@@ -8,13 +8,14 @@
   import { connect, dragVolume, endDrag, lookAtLights, mute, pc, wheel } from './link.svelte'
   import Meter from './Meter.svelte'
   import Player from './Player.svelte'
-  import { act, apps, askMenu, bar, chooseMenu, deskName, icons, readAi, readLink, room, shape, toggleIcon, togglePin, wantIcon, type MenuItem, type Touch, type App, type TrayIcon } from './bar/host.svelte'
+  import { act, apps, askMenu, bar, chooseMenu, deskName, icons, readAi, readLink, room, shape, toggleIcon, togglePin, wantIcon, type MenuItem, type Touch, type App, type Task, type TrayIcon } from './bar/host.svelte'
   import Ai from './bar/Ai.svelte'
   import Clips from './bar/Clips.svelte'
   import Peek from './bar/Peek.svelte'
   import { Arranger } from './bar/arrange.svelte'
   import Net from './bar/Net.svelte'
-  import Start from './bar/Start.svelte'
+  import Start, { type Item } from './bar/Start.svelte'
+  import Switch from './bar/Switch.svelte'
   import TrayButton from './bar/TrayButton.svelte'
   import TrayMenu from './bar/TrayMenu.svelte'
   import Zones, { type On, type Open } from './bar/Zones.svelte'
@@ -70,6 +71,10 @@
   /** The menu of an icon, above the panel with the icons. */
   let asked = $state<{ icon: TrayIcon; touch: Touch; items: MenuItem[]; x: number; y: number } | null>(null)
   let paper = $state<HTMLElement>()
+  /** A menu of Nexus, in the same place. */
+  let own = $state<{ items: Item[]; x: number; y: number } | null>(null)
+  const over = $derived(asked ?? own)
+  let switching = $state<{ tasks: Task[]; on: number } | null>(null)
   /** While the app has the keyboard for its menu, the panel stays. Counts the questions. */
   let asking = $state(0)
   let turn = 0
@@ -97,7 +102,7 @@
   function shut() {
     clearTimeout(passing)
     turn++
-    asked = null
+    asked = own = null
     open = null
     unmark()
   }
@@ -109,16 +114,38 @@
   $effect(() => {
     void bar.edge
     if (!box) return
+    if (gone && !going) {
+      // Only the edge, for the mouse to find.
+      const { innerWidth: w, innerHeight: h } = window
+      return shape([{ top: [0, 0, w, 1], bottom: [0, h - 1, w, 1], left: [0, 0, 1, h], right: [w - 1, 0, 1, h] }[bar.edge] as [number, number, number, number]])
+    }
     const zones = [...box.querySelectorAll<HTMLElement>(':scope > .zone')]
     // While its pieces move the bar is whole.
     const parts = bar.look === 'pieces' && !arranging ? zones : [box]
-    const tell = () => shape(gap ? parts.filter((p) => p.childElementCount).map((p) => { const r = p.getBoundingClientRect(); return [r.x, r.y, r.width, r.height] }) : [])
+    // While it moves, what counts is where it will be.
+    const tell = () => shape(gap && !bar.hide ? parts.filter((p) => p.childElementCount).map((p) => { const r = p.getBoundingClientRect(); return [r.x, r.y, r.width, r.height] }) : [])
     const watch = new ResizeObserver(tell)
     for (const one of [box, ...zones]) watch.observe(one)
     // Music starts and ends without the size of the zone changing first.
     const inside = new MutationObserver(tell)
     for (const zone of zones) inside.observe(zone, { childList: true })
     return () => (watch.disconnect(), inside.disconnect())
+  })
+  /** The bar that hides: whether the mouse is on it, or was a moment ago. */
+  let near = $state(false)
+  let leaving: ReturnType<typeof setTimeout> | undefined
+  const gone = $derived(bar.hide && !near && !open && !over && !arranging)
+  function reach(there: boolean) {
+    clearTimeout(leaving)
+    leaving = setTimeout(() => (near = there), there ? 90 : 700)
+  }
+  /** Still to be seen: it's leaving. */
+  let going = $state(false)
+  $effect(() => {
+    if (!gone) return void (going = false)
+    going = true
+    const timer = setTimeout(() => (going = false), 200)
+    return () => clearTimeout(timer)
   })
   let startKey = $state<HTMLElement>()
   // The Win key, and Win+R for a command: the program calls it after bringing the bar to the front.
@@ -131,6 +158,16 @@
       asked = null
       from = startKey
       open = { what: 'start', run }
+    },
+    /** Alt+Tab, at every step; nothing when it's over. */
+    nexusSwitch: (now: typeof switching) => {
+      if (now) {
+        clearTimeout(passing)
+        asked = own = null
+        switching = now
+        from = box
+        if (open?.what !== 'switch') open = { what: 'switch' }
+      } else if (open?.what === 'switch') shut()
     },
     nexusClips: () => {
       if (open?.what === 'clips') {
@@ -166,7 +203,7 @@
     if (open && 'path' in open && !chosen) open = null
   })
   /** In the middle of the screen. */
-  const middling = $derived((open?.what === 'start' && bar.search) || open?.what === 'clips')
+  const middling = $derived((open?.what === 'start' && bar.search) || open?.what === 'clips' || open?.what === 'switch')
   /** Next to what was touched, without going out of the window. */
   function settle() {
     if (!panel || !from) return tellRoom()
@@ -178,7 +215,8 @@
       // The window begins from the edge of the bar and doesn't reach the other one.
       const { width: sw, height: sh } = window.screen
       const x = { top: (W - w) / 2, bottom: (W - w) / 2, left: (sw - w) / 2, right: W - (sw + w) / 2 }[bar.edge]
-      const y = { top: sh * 0.24, bottom: H - sh * 0.76, left: H * 0.24, right: H * 0.24 }[bar.edge]
+      const low = open?.what === 'switch' ? (sh - h) / 2 : sh * 0.24
+      const y = { top: low, bottom: H - sh + low, left: low - (sh - H) / 2, right: low - (sh - H) / 2 }[bar.edge]
       spot = { x: Math.round(x), y: Math.round(y) }
       return tellRoom()
     }
@@ -191,21 +229,21 @@
   function tellRoom() {
     const all: [number, number, number, number][] = []
     if (panel && from) all.push([spot.x, spot.y, panel.offsetWidth, panel.offsetHeight])
-    if (paper && asked) {
+    if (paper && over) {
       const [w, h] = [paper.offsetWidth, paper.offsetHeight]
       const { innerWidth: W, innerHeight: H } = window
       // At the mouse, but never on the bar.
       const thick = gap + (upright ? 56 : 40) + 8
       const side = (edge: string) => (bar.edge === edge ? thick : gap || 8)
       const fit = (at: number, size: number, all: number, low: number, high: number) => Math.max(low, Math.min(at, all - size - high))
-      const [x, y] = [fit(asked.x, w, W, side('left'), side('right')), fit(asked.y, h, H, side('top'), side('bottom'))]
+      const [x, y] = [fit(over.x, w, W, side('left'), side('right')), fit(over.y, h, H, side('top'), side('bottom'))]
       corner = { x, y }
       all.push([x, y, w, h])
     }
     room(all)
   }
   $effect(() => {
-    void [asked, bar.edge, gap]
+    void [over, bar.edge, gap]
     if (!paper) return untrack(tellRoom)
     const watch = new ResizeObserver(tellRoom)
     watch.observe(paper)
@@ -234,7 +272,7 @@
   }
   const on: On = { show, menu, icon, shut, hover }
   function escape() {
-    if (asked) return (asked = null)
+    if (over) return (asked = own = null)
     shut()
     arranging = false
     act({ t: 'back' })
@@ -274,10 +312,11 @@
   <small>{tr('The city name is sent to open-meteo.com.')}</small>
 {/snippet}
 
-<svelte:window onpointermove={arrange.move} onpointerup={arrange.up} onpointercancel={arrange.up} onblur={() => asking || shut()} oncontextmenu={(e) => e.preventDefault()} onkeydown={(e) => e.key === 'Escape' && escape()} onpointerdown={(e) => asked && !paper?.contains(e.target as Node) && (asked = null)} />
+<svelte:document onpointerenter={() => reach(true)} onpointerleave={() => reach(false)} />
+<svelte:window onpointermove={arrange.move} onpointerup={arrange.up} onpointercancel={arrange.up} onblur={() => asking || shut()} oncontextmenu={(e) => e.preventDefault()} onkeydown={(e) => e.key === 'Escape' && escape()} onpointerdown={(e) => over && !paper?.contains(e.target as Node) && (asked = own = null)} />
 
 
-<Zones {on} bind:box bind:startKey opened={open?.what} edit={arranging ? arrange : undefined}>
+<Zones {on} away={gone} bind:box bind:startKey opened={open?.what} edit={arranging ? arrange : undefined}>
   {#if arranging}<button class="done" onclick={() => ((arranging = false), act({ t: 'back' }))}><i class="fa-solid fa-check"></i>{#if !upright}{tr('Done')}{/if}</button>{/if}
 </Zones>
 
@@ -329,7 +368,7 @@
       <Meter icon="fa-solid fa-memory" name="RAM" value={pc.stats.ram} />
       {#if pc.stats.gpu_temp !== null}<Meter icon="fa-solid fa-temperature-half" name={tr('GPU temperature')} value={pc.stats.gpu_temp} unit="°" part={null} />{/if}
       <button class="line" onclick={() => pick(() => act({ t: 'launch', path: 'taskmgr.exe' }))}><i class="fa-solid fa-chart-line"></i>{tr('Task Manager')}</button>
-    {:else if open.what === 'start'}<Start onclose={shut} center={bar.search} run={open.run} />
+    {:else if open.what === 'start'}<Start onclose={shut} center={bar.search} run={open.run} onmenu={(e, items) => (own = { items, x: e.clientX, y: e.clientY })} />
     {:else if open.what === 'tray'}
       {#each bar.tray ?? [] as icon (icon.id)}
         <div class="window">
@@ -359,6 +398,11 @@
     {:else if open.what === 'net'}<Net onclose={shut} />
     {:else if open.what === 'ai'}<Ai />
     {:else if open.what === 'clips'}<Clips onclose={shut} {age} />
+    {:else if open.what === 'switch' && switching}<Switch tasks={switching.tasks} on={switching.on} {spot} />
+    {:else if open.what === 'shot'}
+      <button class="line" onclick={() => pick(() => act({ t: 'shot', film: false }))}><i class="fa-solid fa-camera"></i>{tr('Picture of the screen')}</button>
+      <button class="line" onclick={() => pick(() => act({ t: 'shot', film: true }))}><i class="fa-solid fa-video"></i>{tr('Video of the screen')}</button>
+      <button class="line" onclick={() => pick(() => act({ t: 'launch', path: 'shell:Screenshots' }))}><i class="fa-solid fa-folder-open"></i>{tr('Open the folder of the pictures')}</button>
     {:else if open.what === 'using'}
       <header><h2>{tr('In use now')}</h2></header>
       {#each bar.using as u (u.path)}
@@ -399,6 +443,10 @@
 {/if}
 {#if asked}
   <div class="panel paper" bind:this={paper} style:left="{corner.x}px" style:top="{corner.y}px"><TrayMenu icon={asked.icon} items={asked.items} {choose} /></div>
+{:else if own}
+  <div class="panel paper" bind:this={paper} style:left="{corner.x}px" style:top="{corner.y}px">
+    {#each own.items as item, i (i)}<button class={['line', { bad: item.bad }]} onclick={() => { if (!item.stays) own = null; item.run() }}><i class="fa-solid {item.icon}"></i><span>{item.name}</span></button>{/each}
+  </div>
 {/if}
 
 <style>
@@ -423,7 +471,10 @@
   .light .light { display: grid; grid-template-columns: 116px 1fr 28px; gap: 10px; align-items: center; height: 36px; }
   .light b { text-align: right; font-variant-numeric: tabular-nums; }
   .stats.panel, .battery.panel { display: grid; gap: 12px; }
-  .windows, .menu, .blank, .desks { padding: 6px; }
+  .windows, .menu, .blank, .desks, .shot { padding: 6px; }
+  .panel.switch { width: max-content; max-width: min(1340px, 92vw); max-height: 70vh; padding: 10px; }
+  .line.bad, .line.bad i { color: var(--bad); }
+  .paper .line:hover { background: var(--s3); }
   .using.panel { padding: 14px 8px 8px; }
   .using header { padding: 0 8px 6px; }
   .using p { padding: 0 8px 8px; color: var(--dim); }

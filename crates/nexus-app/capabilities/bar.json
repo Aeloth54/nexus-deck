@@ -5,5 +5,5 @@
   "windows": ["bar-*"],
   "local": false,
   "remote": { "urls": ["http://localhost:*"] },
-  "permissions": ["allow-bar-state", "allow-bar-icon", "allow-bar-do", "allow-bar-open", "allow-bar-menu", "allow-bar-choose", "allow-bar-shape", "allow-bar-apps", "allow-bar-find", "allow-bar-inside", "allow-bar-known", "allow-bar-windows", "allow-bar-live", "allow-bar-clips", "allow-bar-link", "allow-bar-net", "allow-bar-wifi", "allow-bar-vpn", "allow-bar-speed", "allow-bar-radio", "allow-bar-ai", "allow-bar-claude"]
+  "permissions": ["allow-bar-state", "allow-bar-icon", "allow-bar-do", "allow-bar-open", "allow-bar-menu", "allow-bar-choose", "allow-bar-shape", "allow-bar-apps", "allow-bar-find", "allow-bar-inside", "allow-bar-known", "allow-bar-windows", "allow-bar-live", "allow-bar-clips", "allow-bar-link", "allow-bar-net", "allow-bar-wifi", "allow-bar-vpn", "allow-bar-speed", "allow-bar-radio", "allow-bar-ai", "allow-bar-claude", "allow-bar-remover"]
 }

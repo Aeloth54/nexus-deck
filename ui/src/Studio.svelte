@@ -21,7 +21,7 @@
     ['audio', tr('Audio and faders'), 'fa-sliders', Audio],
     ['screens', tr('Screens'), 'fa-display', Screens],
     ['bar', tr('Bar'), 'fa-window-maximize', BarView],
-    ['games', tr('Games'), 'fa-gamepad', Games],
+    ['games', tr('Games and apps'), 'fa-gamepad', Games],
     ['links', tr('Connections'), 'fa-link', Links],
     ['system', tr('System'), 'fa-gear', System],
   ] as const

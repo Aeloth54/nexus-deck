@@ -1,5 +1,5 @@
 <script module lang="ts">
-  export type Open = { what: 'start'; run?: boolean } | { what: 'media' | 'tray' | 'stats' | 'volume' | 'notices' | 'clock' | 'ai' | 'net' | 'using' | 'desks' | 'weather' | 'battery' | 'light' | 'clips' | 'blank' } | { what: 'windows' | 'menu'; path: string; /** Opened by the mouse passing by. */ peek?: boolean }
+  export type Open = { what: 'start'; run?: boolean } | { what: 'media' | 'tray' | 'stats' | 'volume' | 'notices' | 'clock' | 'ai' | 'net' | 'using' | 'desks' | 'weather' | 'battery' | 'light' | 'shot' | 'clips' | 'switch' | 'blank' } | { what: 'windows' | 'menu'; path: string; /** Opened by the mouse passing by. */ peek?: boolean }
   export interface On { show(e: Event, next: Open): void; menu(e: MouseEvent, next: Open): void; icon(e: MouseEvent, icon: TrayIcon, touch: Touch): void; shut(): void; /** The mouse on an app, or away from it. */ hover(el: Element | null, app?: App): void }
 </script>
 
@@ -16,12 +16,14 @@
   import TrayButton from './TrayButton.svelte'
 
   const nothing: On = { show() {}, menu() {}, icon() {}, shut() {}, hover() {} }
-  let { on = nothing, box = $bindable(), startKey = $bindable(), opened, edit, sample = false, children }: {
+  let { on = nothing, box = $bindable(), startKey = $bindable(), opened, edit, sample = false, away = false, children }: {
     on?: On; box?: HTMLElement; startKey?: HTMLElement; opened?: string
     /** Its pieces can be dragged. */
     edit?: Arranger
     /** Inside the Studio. */
     sample?: boolean
+    /** Out of the screen, until the mouse reaches its edge. */
+    away?: boolean
     children?: Snippet
   } = $props()
 
@@ -182,13 +184,15 @@
     </button>
   {:else if id === 'light' && pc.volumes['light:*']}
     <button class="key" title={tr('Brightness: {0}%. The wheel changes it.', pc.volumes['light:*'].level)} aria-label={tr('Brightness')} onclick={(e) => on.show(e, { what: 'light' })} onwheel={(e) => wheel(e, 'light:*')}><i class="fa-solid fa-sun"></i></button>
+  {:else if id === 'shot'}
+    <button class="key" title={tr('Picture of the screen. Right click: video and folder.')} aria-label={tr('Picture of the screen')} onclick={() => (on.shut(), act({ t: 'shot', film: false }))} oncontextmenu={(e) => on.menu(e, { what: 'shot' })}><i class="fa-solid fa-camera"></i></button>
   {:else if id === 'clock'}
     <button class="clock" onclick={(e) => on.show(e, { what: 'clock' })}><span>{date}</span><b>{clock.time}</b></button>
   {/if}
 {/snippet}
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div bind:this={box} class={['bar', bar.edge, bar.look, { upright, sample, edit, arranging: edit && !sample }]} oncontextmenu={(e) => !edit && on.menu(e, { what: 'blank' })}>
+<div bind:this={box} class={['bar', bar.edge, bar.look, { upright, sample, away, moves: bar.hide && !sample, edit, arranging: edit && !sample }]} oncontextmenu={(e) => !edit && on.menu(e, { what: 'blank' })}>
   {#each ZONES as zone (zone)}
     <div class="zone" data-zone={zone}>
       {#each (edit?.layout ?? bar)[zone] as id (id)}
@@ -220,6 +224,11 @@
   .apps { overflow: auto; scrollbar-width: none; }
   .floating, .pieces { --off: 6px; }
   .floating, .pieces.arranging { border-radius: 12px; box-shadow: inset 0 0 0 1px var(--s3); overflow: hidden; }
+  .moves { transition: transform 0.18s ease-out; }
+  .away { transform: translateY(calc(-100% - 8px)); }
+  .bottom.away { transform: translateY(calc(100% + 8px)); }
+  .left.away { transform: translateX(calc(-100% - 8px)); }
+  .right.away { transform: translateX(calc(100% + 8px)); }
   .pieces { gap: 8px; }
   .pieces:not(.arranging) { background: none; padding: 0; }
   .pieces .zone { justify-self: start; max-width: 100%; padding: 0 6px; border-radius: 12px; background: var(--s1); box-shadow: inset 0 0 0 1px var(--s3); }

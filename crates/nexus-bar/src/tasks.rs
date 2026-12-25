@@ -10,7 +10,9 @@ use windows::Win32::Foundation::{
     CloseHandle, ERROR_SUCCESS, FILETIME, HWND, LPARAM, LRESULT, POINT, PROPERTYKEY, RECT, WPARAM,
 };
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
-use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONEAREST, MonitorFromWindow};
+use windows::Win32::Graphics::Gdi::{
+    GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
+};
 use windows::Win32::Storage::EnhancedStorage::{PKEY_AppUserModel_ID, PKEY_FileDescription};
 use windows::Win32::Storage::Packaging::Appx::GetApplicationUserModelId;
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree};
@@ -210,6 +212,9 @@ impl Known {
             if main.is_invalid() { front } else { main }
         };
         self.front = in_front(self.front, front.0 as isize, is, pid_of(front));
+        if self.front != 0 {
+            used(self.front as i64);
+        }
         let calls = {
             let mut calls = CALLS.lock().unwrap_or_else(PoisonError::into_inner);
             calls.retain(|w| *w != front.0 as isize && self.order.contains(w));
@@ -276,6 +281,63 @@ impl Known {
         };
         self.apps.insert(window, app.clone());
         Some(app)
+    }
+}
+
+/// The windows in the order they were used, from the last.
+static USED: Mutex<Vec<isize>> = Mutex::new(Vec::new());
+
+/// That window is now the last one used.
+pub fn used(id: i64) {
+    let mut all = USED.lock().unwrap_or_else(PoisonError::into_inner);
+    if all.first() != Some(&(id as isize)) {
+        all.retain(|w| *w != id as isize);
+        all.insert(0, id as isize);
+        all.truncate(200);
+    }
+}
+
+/// The open windows, from the last one used. The first is the one in front, if there is one.
+pub fn recent() -> (Vec<i64>, bool) {
+    let mut all = windows_now();
+    all.retain(|w| is_task(*w));
+    // SAFETY: no arguments; Windows also accepts windows already closed.
+    let front = unsafe { GetAncestor(GetForegroundWindow(), GA_ROOTOWNER) };
+    let used = USED.lock().unwrap_or_else(PoisonError::into_inner);
+    let place = |w: &HWND| used.iter().position(|u| *u == w.0 as isize);
+    // Those never used keep the order they have on the screen.
+    all.sort_by_key(|w| (*w != front, place(w).unwrap_or(usize::MAX)));
+    let first = all.first() == Some(&front);
+    (all.iter().map(|w| w.0 as i64).collect(), first)
+}
+
+/// Whether a game or a video covers the whole screen now.
+pub fn full_screen() -> bool {
+    // SAFETY: the structures live for the whole calls and declare their size.
+    unsafe {
+        let window = GetForegroundWindow();
+        let style = GetWindowLongW(window, GWL_STYLE) as u32;
+        // A maximized window can cover the screen too.
+        if window.is_invalid()
+            || style & WS_CAPTION.0 == WS_CAPTION.0
+            || ["Progman", "WorkerW"].contains(&class_of(window).as_str())
+        {
+            return false;
+        }
+        let mut at = RECT::default();
+        let mut screen = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        let monitor = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
+        let known = GetWindowRect(window, &mut at).is_ok()
+            && GetMonitorInfoW(monitor, &mut screen).as_bool();
+        let all = screen.rcMonitor;
+        known
+            && at.left <= all.left
+            && at.top <= all.top
+            && at.right >= all.right
+            && at.bottom >= all.bottom
     }
 }
 

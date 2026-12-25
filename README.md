@@ -31,6 +31,8 @@ Nexus works out the real size of each screen, so the picture continues straight 
 
 In **Studio → Connections → Calendars**, choose those of Home Assistant or paste the iCal link of Google, Outlook, Apple or any other calendar: the steps are written there. The appointments appear in the Calendar widget of the deck and under the clock of the bar: open one to read where it is and its notes. Nexus only reads them.
 
+![The calendar under the clock of the bar, and an appointment opened](.github/images/calendars.png)
+
 ## The brightness of the monitors
 
 Put a slider on the deck, on a real fader or on the bar, for one monitor or for all. It works with external monitors that accept commands from the PC (DDC/CI, often to be turned on in the monitor's own menu), not with the screens of laptops.
@@ -47,11 +49,21 @@ It holds the open and pinned apps, music, the icons next to the clock with their
 
 **Weather, batteries and brightness**: add them from **Studio → Bar**. The weather has the next hours and days, the brightness has a slider for each monitor.
 
+![The weather and the brightness of the monitors open from the bar](.github/images/panels.png)
+
+**Pictures of the screen**: a click starts the Snipping Tool of Windows, a right click offers a video or the folder of the pictures. Add it from **Studio → Bar**.
+
+**Out of the way**: the bar can hide by itself and come back when the mouse reaches its edge.
+
 ### Live previews
 
 ![Stopping on an app to see its windows, then opening one](.github/images/previews.gif)
 
 Stop on an app to see its windows, small and moving. **Win+1** to **Win+9** open the apps in their order.
+
+### Alt+Tab
+
+The windows as live previews, in the style of the bar: hold **Alt** and press **Tab** or the arrows, or click one. Turn it on in **Studio → Bar**.
 
 ### Desktops
 
@@ -78,7 +90,7 @@ Press **Win**, **Win+S** or **Win+R** and write:
 | A few words | Documents that have them inside, where Windows indexes them |
 | `cmd`, `%appdata%`, `D:\Photos`, `example.com` | It runs or opens, as from the Run box |
 
-**Ctrl+Enter** opens the folder of a file, **Ctrl+Shift+Enter** runs as administrator. The names of the files are read once in the background, without administrator rights: with 4 million files it takes about a minute and 220 MB of disk, and each search a few hundredths of a second.
+**Ctrl+Enter** opens the folder of a file, **Ctrl+Shift+Enter** runs as administrator. A right click on an app also uninstalls it, after asking. The names of the files are read once in the background, without administrator rights: with 4 million files it takes about a minute and 220 MB of disk, and each search a few hundredths of a second.
 
 ### A place for every window
 
