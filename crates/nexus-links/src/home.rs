@@ -1,9 +1,11 @@
 //! Home Assistant: states come from the WebSocket, commands go through REST calls, which tell at
 //! once whether they failed.
 
+use crate::agenda;
 use crate::boards::{self, Board};
 use crate::commands::{self, Command};
 use crate::controls::{self, Control};
+use crate::ics::Found;
 use crate::{Link, LinkError, Secret, Shared, fail, network};
 use futures_util::{SinkExt, StreamExt};
 use nexus_text::tr;
@@ -334,6 +336,40 @@ async fn get(shared: &Shared, path: &str) -> Result<Value, LinkError> {
         .await;
     let answer = answer(sent).await?.json().await;
     answer.map_err(|e| network("Home Assistant", &e))
+}
+
+pub fn is_calendar(id: &str) -> bool {
+    valid(id) && domain(id) == "calendar"
+}
+
+/// Entity and name of its calendars.
+pub async fn calendars(shared: &Shared) -> Result<Vec<(String, String)>, LinkError> {
+    let all = get(shared, "calendars").await?;
+    let read = |v: &Value| {
+        let id = v["entity_id"].as_str()?;
+        Some((id.to_owned(), v["name"].as_str().unwrap_or(id).to_owned()))
+    };
+    Ok(all
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(read)
+        .collect())
+}
+
+/// The appointments of one of them between two moments.
+pub async fn events(
+    shared: &Shared,
+    id: &str,
+    (from, to): (i64, i64),
+) -> Result<Vec<Found>, LinkError> {
+    if !is_calendar(id) {
+        return fail(tr!("Invalid Home Assistant entity"));
+    }
+    let (from, to) = (agenda::to_iso(from), agenda::to_iso(to));
+    let all = get(shared, &format!("calendars/{id}?start={from}&end={to}")).await?;
+    let all = all.as_array().into_iter().flatten();
+    Ok(all.filter_map(agenda::from_home).collect())
 }
 
 /// Checks address and token.

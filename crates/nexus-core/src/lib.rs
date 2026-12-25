@@ -59,6 +59,8 @@ pub enum Pressed {
 
 /// Goes before the name, for volumes and faders that adjust a Home Assistant entity.
 pub const HOME: &str = "ha:";
+/// The same, for the brightness of a monitor or of all of them.
+pub const LIGHT: &str = "light:";
 
 /// The parts the engine puts together.
 pub struct Parts {
@@ -116,8 +118,12 @@ impl Desk {
         let settings = Arc::new(watch::Sender::new(settings));
         let faders = if use_faders {
             let (settings, audio, links) = (settings.clone(), audio.clone(), links.clone());
+            let lights = screens.lights.clone();
             Faders::start(count, move |fader, level| {
                 if let Some(target) = settings.borrow().faders.get(fader) {
+                    if let Some(monitor) = target.strip_prefix(LIGHT) {
+                        return lights.set(monitor, level);
+                    }
                     match target.strip_prefix(HOME) {
                         // A fader can't ask for confirmation: it doesn't move locks and gates.
                         Some(entity) if links.home_risky(entity) => {}
@@ -405,6 +411,10 @@ impl Desk {
     /// A slider on the deck: Windows volume or Home Assistant entity. `sure`: confirmed. `false` if
     /// a confirmation was needed and wasn't there.
     pub fn set_level(&self, id: &str, level: u8, sure: bool) -> bool {
+        if let Some(monitor) = id.strip_prefix(LIGHT) {
+            self.screens.lights.set(monitor, level);
+            return true;
+        }
         match id.strip_prefix(HOME) {
             // The phone only adjusts what is on the pages.
             Some(entity)
@@ -428,6 +438,10 @@ impl Desk {
 
     /// A tap on the slider.
     pub async fn toggle(&self, id: &str) -> Result<(), ActionError> {
+        // A monitor has nothing to mute.
+        if id.starts_with(LIGHT) {
+            return Ok(());
+        }
         let Some(entity) = id.strip_prefix(HOME) else {
             self.audio.toggle_mute(id);
             return Ok(());
@@ -813,6 +827,10 @@ fn link_needs(config: &Config, settings: &Settings) -> nexus_links::Needs {
     found
         .entities
         .extend(settings.faders.iter().filter_map(|f| slider(f)));
+    let bar = &settings.bar;
+    if bar.on && bar.has("weather") && !bar.city.is_empty() {
+        found.cities.insert(bar.city.clone());
+    }
     let mut bars: Vec<&Value> = config.extra.get("top_bar").into_iter().collect();
     let pages = config.pages().unwrap_or_default();
     for (_, page) in &pages {
@@ -1021,13 +1039,16 @@ mod tests {
         let mut settings: Settings =
             serde_json::from_str(r#"{"faders": ["master", "ha:light.studio"]}"#).unwrap();
         settings.resize(2);
+        settings.bar.on = true;
+        settings.bar.city = "Torino".into();
+        settings.bar.end.push("weather".into());
         let needs = link_needs(&config, &settings);
         let all = |s: &BTreeSet<String>| s.iter().cloned().collect::<Vec<_>>().join(" ");
         assert_eq!(
             all(&needs.entities),
             "light.sala light.studio lock.porta script.a"
         );
-        assert_eq!(all(&needs.cities), "Milano Roma");
+        assert_eq!(all(&needs.cities), "Milano Roma Torino");
         assert_eq!(all(&needs.printers), "192.168.1.30");
         assert_eq!(all(&needs.obs_inputs), "Mic/Aux");
     }

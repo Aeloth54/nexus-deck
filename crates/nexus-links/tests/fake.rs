@@ -554,6 +554,95 @@ async fn only_one_phone_is_followed() {
 }
 
 #[tokio::test]
+async fn calendars_from_a_link_and_from_home_assistant() {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    let today = now.unwrap().as_secs() as i64 / 86_400 * 86_400;
+    let router = Router::new()
+        .route(
+            "/segreto.ics",
+            get(async || {
+                "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART:20200101T100000Z\r\nDTEND:20200101T110000Z\r\nSUMMARY:Ogni giorno\r\nRRULE:FREQ=DAILY\r\nEND:VEVENT\r\nEND:VCALENDAR"
+            }),
+        )
+        .route("/pagina", get(async || "<html></html>"))
+        .route(
+            "/api/calendars/calendar.casa",
+            get(async |headers: HeaderMap, Query(q): Query<HashMap<String, String>>| {
+                assert!(authorized(&headers) && q["start"] < q["end"]);
+                Json(json!([{"summary": "Cena", "location": "Roma",
+                    "start": {"dateTime": "2026-12-25T20:00:00+01:00"}, "end": {"dateTime": "2026-12-25T21:00:00+01:00"}}]))
+            }),
+        );
+    let address = serve(router).await;
+    let links = links("calendari", Services::default());
+    links.set(Secret::HomeUrl, &address).unwrap();
+    links.set(Secret::HomeToken, "buono").unwrap();
+    let one = |name: &str, link: Option<String>, home: Option<&str>| nexus_links::Wanted {
+        name: name.into(),
+        color: "#89B4FA".into(),
+        link,
+        home: home.map(str::to_owned),
+        ..Default::default()
+    };
+    let wrong = one("x", Some("ftp://a".into()), None);
+    assert!(links.set_calendars(vec![wrong]).is_err());
+    let wrong = one("x", None, Some("light.sala"));
+    assert!(links.set_calendars(vec![wrong]).is_err());
+    links
+        .set_calendars(vec![
+            one(
+                "Lavoro",
+                Some(format!("http://{address}/segreto.ics")),
+                None,
+            ),
+            one("Casa", None, Some("calendar.casa")),
+            one("Rotto", Some(format!("http://{address}/pagina")), None),
+        ])
+        .unwrap();
+    let state = until(&links, |s| {
+        s.calendars.len() == 3 && s.calendars.values().all(|l| *l != Link::Connecting)
+    })
+    .await;
+    let mine = |name: &str| {
+        state
+            .events
+            .iter()
+            .filter(|e| e.calendar == name)
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    assert!(mine("Lavoro").len() > 400);
+    assert!(
+        mine("Lavoro")
+            .iter()
+            .any(|e| e.start == (today + 36_000) * 1000)
+    );
+    assert_eq!(
+        (mine("Casa")[0].title.as_str(), mine("Casa")[0].start),
+        ("Cena", 1_798_225_200_000)
+    );
+    let list = links.calendars();
+    let shown = serde_json::to_string(&list).unwrap();
+    assert!(!shown.contains("segreto"), "the link stays here");
+    assert!(matches!(&list[2].link, Link::Failed(why) if why.contains("iCal")));
+
+    // A new name keeps the link; those left out go away with their appointments.
+    let renamed = nexus_links::Wanted {
+        id: Some(list[0].id.clone()),
+        ..one("Ufficio", None, None)
+    };
+    links.set_calendars(vec![renamed]).unwrap();
+    let state = until(&links, |s| {
+        s.calendars.len() == 1 && s.events.iter().all(|e| e.calendar == "Ufficio")
+    })
+    .await;
+    assert!(state.events.len() > 400);
+    links.set_calendars(Vec::new()).unwrap();
+    until(&links, |s| s.events.is_empty()).await;
+    assert!(!links.has(Secret::Calendars));
+}
+
+#[tokio::test]
 async fn weather() {
     let router = Router::new()
         .route(
@@ -566,7 +655,10 @@ async fn weather() {
                 assert_eq!(q["latitude"], "1.5");
                 Json(
                     json!({"current": {"temperature_2m": 11.6, "weather_code": 3, "is_day": 1},
-                "daily": {"temperature_2m_max": [14.2], "temperature_2m_min": [6.8]}}),
+                "hourly": {"time": ["2026-12-25T13:00", "2026-12-25T14:00", "2026-12-25T15:00"], "temperature_2m": [11.6, 12.0, 12.4],
+                    "weather_code": [3, 3, 61], "is_day": [1, 1, 1], "precipitation_probability": [0, 10, null]},
+                "daily": {"time": ["2026-12-25", "2026-12-26"], "temperature_2m_max": [14.2, 9.0], "temperature_2m_min": [6.8, 1.2],
+                    "weather_code": [3, 71], "precipitation_probability_max": [10, 80]}}),
                 )
             }),
         );
@@ -586,6 +678,16 @@ async fn weather() {
     assert_eq!(
         (w.temperature, w.min, w.max, w.text),
         (12, Some(7), Some(14), "Cloudy")
+    );
+    let hour = &w.hours[0];
+    assert_eq!(
+        (w.hours.len(), hour.time.as_str(), hour.rain),
+        (1, "15:00", None)
+    );
+    let snow = &w.days[1];
+    assert_eq!(
+        (snow.min, snow.max, snow.text, snow.rain),
+        (1, 9, "Snow", Some(80))
     );
 }
 

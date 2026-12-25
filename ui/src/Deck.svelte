@@ -5,6 +5,7 @@
   import { backdrop } from './backdrop'
   import { connect, media, mute, pc, type Page, type Weather } from './link.svelte'
   import Mixer from './Mixer.svelte'
+  import Agenda from './Agenda.svelte'
   import Camera from './Camera.svelte'
   import Home from './Home.svelte'
   import Picker from './Picker.svelte'
@@ -177,6 +178,11 @@
   {/if}
   {#if pc.picker?.from === 'groups'}
     <Wallpapers onclose={() => (pc.picker = null)} />
+  {:else if pc.picker?.from === 'agenda'}
+    <div class="folder" role="dialog" aria-label={tr('Calendar')}>
+      <button class="close" onclick={() => (pc.picker = null)}><i class="fa-solid fa-chevron-left"></i> {tr('Calendar')}</button>
+      <div class="inside agenda"><Agenda wide /></div>
+    </div>
   {:else if pc.picker}
     <Picker source={pc.picker} onclose={() => (pc.picker = null)} />
   {:else if page && folder?.folder}
@@ -218,6 +224,7 @@
   .page { background: center / cover; flex: 0 0 100%; min-width: 0; height: 100%; contain: strict; }
   .folder { position: fixed; inset: 0; background: var(--bg); display: flex; flex-direction: column; }
   .close { height: var(--bar); flex: none; align-self: flex-start; padding: 0 20px; color: var(--gold); font-weight: 600; }
+  .agenda { padding: 0 20px 14px; }
   .inside { flex: 1; min-height: 0; }
   .link { color: var(--gold); }
   .cam { position: fixed; inset: 0; z-index: 5; background: #000; }

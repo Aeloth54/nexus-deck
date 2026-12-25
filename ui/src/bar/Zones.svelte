@@ -1,5 +1,5 @@
 <script module lang="ts">
-  export type Open = { what: 'start'; run?: boolean } | { what: 'media' | 'tray' | 'stats' | 'volume' | 'notices' | 'clock' | 'ai' | 'net' | 'using' | 'desks' | 'clips' | 'blank' } | { what: 'windows' | 'menu'; path: string; /** Opened by the mouse passing by. */ peek?: boolean }
+  export type Open = { what: 'start'; run?: boolean } | { what: 'media' | 'tray' | 'stats' | 'volume' | 'notices' | 'clock' | 'ai' | 'net' | 'using' | 'desks' | 'weather' | 'battery' | 'light' | 'clips' | 'blank' } | { what: 'windows' | 'menu'; path: string; /** Opened by the mouse passing by. */ peek?: boolean }
   export interface On { show(e: Event, next: Open): void; menu(e: MouseEvent, next: Open): void; icon(e: MouseEvent, icon: TrayIcon, touch: Touch): void; shut(): void; /** The mouse on an app, or away from it. */ hover(el: Element | null, app?: App): void }
 </script>
 
@@ -92,8 +92,12 @@
     rolled = Date.now()
     act({ t: 'desk', at })
   }
+  const sky = $derived(pc.weather[bar.city])
+  /** The one that ends first. */
+  const low = $derived(pc.batteries.reduce<(typeof pc.batteries)[number] | null>((a, b) => (a && a.level <= b.level ? a : b), null))
+  const charge = (level: number) => ['empty', 'quarter', 'half', 'three-quarters', 'full'][Math.round(level / 25)]
   /** Pieces that now have nothing to show. */
-  const blank = (id: string) => (id === 'start' && !bar.menu) || (id === 'tray' && !bar.tray?.length) || (id === 'media' && !pc.media) || (id === 'using' && !bar.using.length) || (id === 'apps' && !list.length)
+  const blank = (id: string) => (id === 'start' && !bar.menu) || (id === 'tray' && !bar.tray?.length) || (id === 'media' && !pc.media) || (id === 'using' && !bar.using.length) || (id === 'apps' && !list.length) || (id === 'battery' && !low) || (id === 'light' && !pc.volumes['light:*'])
 </script>
 
 {#snippet piece(id: string)}
@@ -168,6 +172,16 @@
     <button class="volume" title={tr('Wheel: volume. Middle click: mute.')} onclick={(e) => on.show(e, { what: 'volume' })} onwheel={(e) => wheel(e, 'master')} onmousedown={(e) => e.button === 1 && (e.preventDefault(), mute('master'))}>
       <i class="fa-solid {speaker}"></i><b>{master?.level ?? '–'}</b>
     </button>
+  {:else if id === 'weather'}
+    <button class="volume" title={sky ? `${bar.city}: ${sky.text}` : tr('Weather')} onclick={(e) => on.show(e, { what: 'weather' })}>
+      <i class={sky?.icon ?? 'fa-solid fa-cloud-sun'}></i><b>{sky ? `${sky.temperature}°` : bar.city ? '–' : tr('City?')}</b>
+    </button>
+  {:else if id === 'battery' && low}
+    <button class="volume" title="{low.name}: {low.level}%" aria-label={tr('Batteries')} onclick={(e) => on.show(e, { what: 'battery' })}>
+      <i class="fa-solid fa-battery-{charge(low.level)}"></i><b class={{ full: low.level <= 20 && !low.charging }}>{low.level}%</b>
+    </button>
+  {:else if id === 'light' && pc.volumes['light:*']}
+    <button class="key" title={tr('Brightness: {0}%. The wheel changes it.', pc.volumes['light:*'].level)} aria-label={tr('Brightness')} onclick={(e) => on.show(e, { what: 'light' })} onwheel={(e) => wheel(e, 'light:*')}><i class="fa-solid fa-sun"></i></button>
   {:else if id === 'clock'}
     <button class="clock" onclick={(e) => on.show(e, { what: 'clock' })}><span>{date}</span><b>{clock.time}</b></button>
   {/if}

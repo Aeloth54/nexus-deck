@@ -2,6 +2,9 @@
   import { tr } from './tr'
   import Camera from './Camera.svelte'
   import Calendar from './Calendar.svelte'
+  import { coming } from './agenda'
+  import { clock } from './clock.svelte'
+  import Events from './Events.svelte'
   import Game from './Game.svelte'
   import Icon from './Icon.svelte'
   import Meter from './Meter.svelte'
@@ -105,6 +108,8 @@
     return plain
   })
 
+  const soon = $derived(item.kind === 'calendar' ? coming(pc.events, clock.now).slice(0, 8) : [])
+
   const stats: Record<string, [string, string, string]> = {
     cpu: ['CPU', 'fa-solid fa-microchip', '%'],
     gpu: ['GPU', 'fa-solid fa-display', '%'],
@@ -164,7 +169,10 @@
   {:else if item.kind === 'category_volume'}
     <Volume {item} />
   {:else if item.kind === 'calendar'}
-    <div class="pad"><Calendar /></div>
+    <button class="pad" onclick={() => (pc.picker = { from: 'agenda' })} aria-label={tr('Calendar')}>
+      <div class="month"><Calendar /></div>
+      {#if soon.length}<div class="soon-list"><Events events={soon} /></div>{/if}
+    </button>
   {:else if item.kind === 'folder'}
     <button class="key" onclick={() => onfolder?.(item.i)} aria-label={tr('Folder {0}', item.name)}>
       <span class="icon"><Icon icon={item.icon} /></span>
@@ -277,5 +285,9 @@
     position: absolute; top: 6px; right: 6px; min-width: 20px; padding: 2px 5px; border-radius: 10px;
     background: var(--s3); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums;
   }
-  .pad { height: 100%; padding: 8px 12px; display: flex; flex-direction: column; gap: 2px; }
+  .pad { width: 100%; height: 100%; padding: 8px 12px; display: flex; gap: 14px; container-type: size; text-align: left; }
+  .month { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .soon-list { display: none; flex: 1; min-width: 0; overflow: hidden; }
+  /* The appointments only where the month stays readable. */
+  @container (min-width: 340px) and (min-aspect-ratio: 3 / 2) { .soon-list { display: block; } }
 </style>

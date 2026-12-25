@@ -1,10 +1,11 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte'
   import { tr, locale } from './tr'
-  import Calendar from './Calendar.svelte'
+  import Agenda from './Agenda.svelte'
   import { clock } from './clock.svelte'
+  import Forecast from './Forecast.svelte'
   import Icon from './Icon.svelte'
-  import { connect, dragVolume, endDrag, mute, pc, wheel } from './link.svelte'
+  import { connect, dragVolume, endDrag, lookAtLights, mute, pc, wheel } from './link.svelte'
   import Meter from './Meter.svelte'
   import Player from './Player.svelte'
   import { act, apps, askMenu, bar, chooseMenu, deskName, icons, readAi, readLink, room, shape, toggleIcon, togglePin, wantIcon, type MenuItem, type Touch, type App, type TrayIcon } from './bar/host.svelte'
@@ -24,7 +25,11 @@
   const upright = $derived(bar.edge === 'left' || bar.edge === 'right')
   const list = $derived(apps())
   $effect(() => list.forEach((a) => wantIcon(a.path)))
-  const channels = $derived((pc.faders?.choices ?? []).filter((c) => !c.id.startsWith('ha:') && pc.volumes[c.id]))
+  const channels = $derived((pc.faders?.choices ?? []).filter((c) => !/^(ha|light):/.test(c.id) && pc.volumes[c.id]))
+  const lights = $derived((pc.faders?.choices ?? []).filter((c) => c.id.startsWith('light:') && pc.volumes[c.id]))
+  $effect(() => {
+    if (open?.what === 'light') untrack(lookAtLights)
+  })
 
   const has = (id: string) => [bar.start, bar.center, bar.end].some((zone) => zone.includes(id))
   const every = (seconds: number, read: () => void) => {
@@ -274,6 +279,28 @@
           <b>{v.level ?? '–'}</b>
         </div>
       {/each}
+    {:else if open.what === 'light'}
+      <header><h2>{tr('Brightness')}</h2></header>
+      {#each lights as c (c.id)}
+        {const level = $derived(pc.volumes[c.id].level ?? 0)}
+        <div class="light">
+          <span class="name" title={c.name}>{c.name}</span>
+          <input
+            type="range" min="0" max="100" value={level} aria-label={c.name} style:--v="{level}%"
+            oninput={(e) => dragVolume(c.id, e.currentTarget.valueAsNumber)} onchange={() => endDrag(c.id)} onwheel={(e) => wheel(e, c.id)}
+          />
+          <b>{level}</b>
+        </div>
+      {/each}
+    {:else if open.what === 'weather'}
+      {#if pc.weather[bar.city]}<Forecast city={bar.city} now={pc.weather[bar.city]} />
+      {:else}
+        <p>{bar.city ? tr('No weather for {0}, for now', bar.city) : tr('Which city? Choose it in the Studio, under Bar.')}</p>
+        <button class="line" onclick={() => pick(() => act({ t: 'studio' }))}><i class="fa-solid fa-gear"></i>{tr('Open the Studio')}</button>
+      {/if}
+    {:else if open.what === 'battery'}
+      <header><h2>{tr('Batteries')}</h2></header>
+      {#each pc.batteries as b (b.id)}<Meter icon={b.icon} name={b.name} value={b.level} charging={b.charging} />{/each}
     {:else if open.what === 'stats'}
       <Meter icon="fa-solid fa-microchip" name="CPU" value={pc.stats.cpu} />
       <Meter icon="fa-solid fa-display" name="GPU" value={pc.stats.gpu} />
@@ -326,7 +353,7 @@
       {/each}
       <button class="line" onclick={() => pick(() => act({ t: 'newdesk' }))}><i class="fa-solid fa-plus"></i>{tr('New desktop')}</button>
     {:else if open.what === 'media'}<Player />
-    {:else if open.what === 'clock'}<Calendar browse />
+    {:else if open.what === 'clock'}<Agenda />
     {:else if open.what === 'windows' && chosen}
       <Peek app={chosen} {spot} onpick={shut} />
     {:else if open.what === 'menu' && chosen}
@@ -362,8 +389,13 @@
   .panel { position: fixed; width: 260px; max-height: calc(100vh - 56px); overflow-y: auto; scrollbar-width: none; padding: 14px; border-radius: 12px; background: var(--s1); border: 1px solid var(--s3); }
   .volume.panel { width: 330px; }
   .media.panel { display: block; width: 330px; height: 124px; padding: 4px; }
-  .clock.panel { height: 270px; display: flex; flex-direction: column; gap: 10px; }
-  .stats.panel { display: grid; gap: 12px; }
+  .clock.panel { width: 300px; }
+  .weather.panel { width: 330px; }
+  .weather p { color: var(--dim); margin-bottom: 8px; }
+  .light.panel { width: 360px; }
+  .light .light { display: grid; grid-template-columns: 116px 1fr 28px; gap: 10px; align-items: center; height: 36px; }
+  .light b { text-align: right; font-variant-numeric: tabular-nums; }
+  .stats.panel, .battery.panel { display: grid; gap: 12px; }
   .windows, .menu, .blank, .desks { padding: 6px; }
   .using.panel { padding: 14px 8px 8px; }
   .using header { padding: 0 8px 6px; }

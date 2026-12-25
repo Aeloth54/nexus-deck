@@ -77,6 +77,8 @@ struct View<'a> {
     pins: &'a [nexus_config::Pin],
     /// Always visible icons.
     icons: &'a [String],
+    /// Where the weather is.
+    city: &'a str,
     tasks: Vec<&'a Task>,
     /// Whether the Start menu is on this bar.
     menu: bool,
@@ -185,6 +187,7 @@ impl Now {
             end: &self.bar.end,
             pins: &self.bar.pins,
             icons: &self.bar.icons,
+            city: &self.bar.city,
             tasks: self.tasks.iter().filter(mine).collect(),
             menu: self.menu(label),
         };

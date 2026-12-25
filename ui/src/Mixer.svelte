@@ -51,7 +51,7 @@
         <b>{v?.level ?? '–'}</b>
       </div>
       {#if pc.sure?.id === fader.id}<button class="sure" onclick={confirmVolume}>{tr('Confirm')}</button>
-      {:else}<button onclick={() => mute(fader.id)}>{fader.id.startsWith('ha:') ? (v?.muted ? tr('Turn on') : tr('Turn off')) : v?.muted ? tr('Unmute') : tr('Mute')}</button>{/if}
+      {:else if !fader.id.startsWith('light:')}<button onclick={() => mute(fader.id)}>{fader.id.startsWith('ha:') ? (v?.muted ? tr('Turn on') : tr('Turn off')) : v?.muted ? tr('Unmute') : tr('Mute')}</button>{/if}
     </div>
   {:else}
     <div class="channel off"><h2>{tr('Faders')} {i + 1}</h2><p>{tr('Free. Assign it on the PC.')}</p></div>

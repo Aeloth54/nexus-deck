@@ -1,4 +1,5 @@
 // Connection with the PC: it recovers by itself and keeps the state the widgets read.
+import type { Event } from './agenda'
 import { tr } from './tr'
 import { hmac } from './hmac'
 
@@ -66,6 +67,8 @@ export interface Weather {
   max: number | null
   text: string
   icon: string
+  hours: { time: string; temperature: number; icon: string; rain: number | null }[]
+  days: { date: string; min: number; max: number; text: string; icon: string; rain: number | null }[]
 }
 export interface PrinterState {
   phase: 'off' | 'denied' | 'starting' | 'idle' | 'printing' | 'paused' | 'done' | 'cancelled' | 'failed'
@@ -94,7 +97,7 @@ export type Control = { key: string; label: string } & (
   | { kind: 'color'; value: number[] | null }
 )
 export interface Panel { entity: string; name: string; text: string; risky: boolean; controls: Control[] }
-export type Source = { from: 'spotify'; tab: 'tracks' | 'albums' | 'playlists' } | { from: 'walls'; wall: number } | { from: 'groups' }
+export type Source = { from: 'spotify'; tab: 'tracks' | 'albums' | 'playlists' } | { from: 'walls'; wall: number } | { from: 'groups' } | { from: 'agenda' }
 /** The wallpaper groups, with the photos of one of them. */
 export interface Groups {
   sets: { id: string; name: string }[]
@@ -190,9 +193,10 @@ type FromPc =
   | ({ t: 'panel' } & Panel)
   | { t: 'obs'; on: string[] }
   | { t: 'weather'; list: Record<string, Weather> }
+  | { t: 'agenda'; list: Event[] }
   | { t: 'printers'; list: Record<string, PrinterState> }
   | { t: 'spotify'; on: boolean; liked: boolean | null }
-  | ({ t: 'list'; items: ListItem[] } & Exclude<Source, { from: 'groups' }>)
+  | ({ t: 'list'; items: ListItem[] } & Exclude<Source, { from: 'groups' | 'agenda' }>)
   | ({ t: 'groups' } & Groups)
   | { t: 'openspotify' }
   | { t: 'screen'; on: boolean }
@@ -260,6 +264,8 @@ export const pc = $state({
   /** OBS commands of the buttons that are active now. */
   obs: [] as string[],
   weather: {} as Record<string, Weather>,
+  /** Of every connected calendar, in order. */
+  events: [] as Event[],
   printers: {} as Record<string, PrinterState>,
   spotify: false,
   /** Is the current track among the favorites? null = not known. */
@@ -412,6 +418,8 @@ export function connect(studio = false) {
       pc.obs = m.on
     } else if (m.t === 'weather') {
       pc.weather = m.list
+    } else if (m.t === 'agenda') {
+      pc.events = m.list
     } else if (m.t === 'printers') {
       pc.printers = m.list
     } else if (m.t === 'spotify') {
@@ -464,6 +472,8 @@ function send(message: object) {
 /** `sub`: the item tapped inside folder `i`. */
 export const press = (page: string, i: number, sub?: number, hold = false) => send({ t: 'press', page, i, sub, hold, layout })
 export const media = (c: 'toggle' | 'next' | 'previous') => send({ t: 'media', c })
+/** The brightness of the monitors is on screen: their keys may have changed it. */
+export const lookAtLights = () => send({ t: 'lights' })
 export const mute = (id: string) => send({ t: 'mute', id })
 export const assign = (fader: number, target: string) => send({ t: 'assign', fader, target })
 export const setCount = (n: number) => send({ t: 'count', n })

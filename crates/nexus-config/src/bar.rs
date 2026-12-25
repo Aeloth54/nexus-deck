@@ -4,9 +4,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// What can be on the bar.
-pub const MODULES: [&str; 12] = [
+pub const MODULES: [&str; 15] = [
     "start", "desks", "apps", "media", "tray", "stats", "ai", "net", "volume", "notices", "clock",
-    "using",
+    "using", "weather", "battery", "light",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -45,6 +45,8 @@ pub struct Bar {
     pub pins: Vec<Pin>,
     /// Apps whose icon next to the clock is always visible: the executable, lowercase.
     pub icons: Vec<String>,
+    /// Where the weather is.
+    pub city: String,
     /// The screen with the Start menu: empty is the main one, `*` all of them.
     pub start_on: String,
     /// The Start menu is only a search, in the middle of the screen.
@@ -88,6 +90,7 @@ impl Default for Bar {
             ]),
             pins: Vec::new(),
             icons: Vec::new(),
+            city: String::new(),
             start_on: String::new(),
             start_center: false,
             win_key: true,
@@ -120,6 +123,7 @@ impl Bar {
 
     /// Each module and layout only once, and only those that exist.
     pub fn tidy(&mut self) {
+        self.city = self.city.trim().chars().take(80).collect();
         let mut seen = Vec::new();
         for zone in [&mut self.start, &mut self.center, &mut self.end] {
             zone.retain(|m| {

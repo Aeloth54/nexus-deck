@@ -6,7 +6,7 @@
   "scripts": {
     "build": "vite build",
     "check": "svelte-check --fail-on-warnings",
-    "test": "node --test test/hmac.test.ts test/merge.test.ts test/tr.test.ts test/calc.test.ts test/places.test.ts"
+    "test": "node --test test/hmac.test.ts test/merge.test.ts test/tr.test.ts test/calc.test.ts test/places.test.ts test/agenda.test.ts"
   },
   "devDependencies": {
     "@mdi/svg": "^7.4.47",

@@ -9,6 +9,8 @@
   const muted = $derived(volume?.muted ?? false)
   /** Lights and other home items aren't "muted". */
   const home = $derived(id.startsWith('ha:'))
+  /** The brightness of a monitor: nothing to turn off. */
+  const light = $derived(id.startsWith('light:'))
   const silent = $derived(home ? tr('Off') : tr('Muted'))
   // With the app closed and no value chosen it starts from 100, as Windows does.
   const asking = $derived(pc.sure?.id === id)
@@ -68,7 +70,7 @@
   onpointercancel={up}
   onkeydown={key}
   oncontextmenu={(e) => e.preventDefault()}
-  onclick={() => !moved && level !== null && (asking ? confirmVolume() : mute(id))}
+  onclick={() => !moved && level !== null && (asking ? confirmVolume() : !light && mute(id))}
   aria-label="{item.name}, {asking ? tr('tap again to confirm {0}', level) : muted ? silent.toLowerCase() : known ? level : tr('not available')}"
 >
   <span class="icon"><Icon icon={item.icon} /></span>

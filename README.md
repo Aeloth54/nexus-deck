@@ -9,7 +9,7 @@
 - **Home Assistant**: pick the pieces of the dashboards you already have. Names, icons and colors come along.
 - **Wallpapers**: one photo lined up across screens of different sizes, changed with a tap.
 - **A bar for the PC** (optional): apps, search, volumes, notifications and places for the windows, instead of the Windows taskbar.
-- **And also**: Spotify, OBS, 3D printers with Klipper, weather, timers, temperatures, batteries.
+- **And also**: Spotify, OBS, 3D printers with Klipper, your calendars, the brightness of the monitors, weather, timers, temperatures, batteries.
 
 | Home Assistant | Streaming |
 |---|---|
@@ -27,6 +27,14 @@ The optional faders are a Raspberry Pi Pico with six potentiometers: Nexus uploa
 
 Nexus works out the real size of each screen, so the picture continues straight from one to the next, and the mouse does too.
 
+## Your calendars
+
+In **Studio → Connections → Calendars**, choose those of Home Assistant or paste the iCal link of Google, Outlook, Apple or any other calendar: the steps are written there. The appointments appear in the Calendar widget of the deck and under the clock of the bar. Nexus only reads them.
+
+## The brightness of the monitors
+
+Put a slider on the deck, on a real fader or on the bar, for one monitor or for all. It works with external monitors that accept commands from the PC (DDC/CI, often to be turned on in the monitor's own menu), not with the screens of laptops.
+
 ## A bar for the PC
 
 Turn it on in **Studio → Bar**: it's off until you want it. It goes on any edge of each screen, attached, floating or in pieces, and it can hide the Windows taskbar. Turn it off and everything is as before. If Nexus ever stops, the Windows taskbar comes back by itself.
@@ -36,6 +44,8 @@ Turn it on in **Studio → Bar**: it's off until you want it. It goes on any edg
 It holds the open and pinned apps, music, the icons next to the clock with their menus, notifications, network with Wi-Fi, VPN and a speed test, and, if you use them, the limits of Claude and Antigravity.
 
 **Microphone and camera**: an icon appears while an app is using them, and says which one.
+
+**Weather, batteries and brightness**: add them from **Studio → Bar**. The weather has the next hours and days, the brightness has a slider for each monitor.
 
 ### Live previews
 
@@ -115,7 +125,7 @@ Updates install by themselves, and only if they are signed by the publisher of N
 
 ## Where things are stored
 
-Files are in `%APPDATA%\Nexus`. The list of file names for the search is in `%LOCALAPPDATA%\it.nexus.deck\files`: it is made only if you use the bar with its menu, and never leaves the PC. Service credentials are in `secrets.bin`, encrypted by Windows for your user. Nexus only contacts GitHub for updates and the services you connect: Spotify, Home Assistant, Open-Meteo, micropython.org. The speed test of the bar uses Cloudflare, only when you start it.
+Files are in `%APPDATA%\Nexus`. The list of file names for the search is in `%LOCALAPPDATA%\it.nexus.deck\files`: it is made only if you use the bar with its menu, and never leaves the PC. Service credentials are in `secrets.bin`, encrypted by Windows for your user. Nexus only contacts GitHub for updates and the services you connect: Spotify, Home Assistant, your calendars, Open-Meteo, micropython.org. The speed test of the bar uses Cloudflare, only when you start it.
 
 ## Build
 

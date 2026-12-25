@@ -1,17 +1,19 @@
 <script lang="ts">
   import { tr } from '../tr'
   import { pc, toast } from '../link.svelte'
+  import Calendars, { type Connected } from './Calendars.svelte'
   import { openMenu } from './context.svelte'
   import Modal from './Modal.svelte'
   import { api, go, pageNames, studio } from './store.svelte'
 
-  type Id = 'home' | 'spotify' | 'phone' | 'obs'
+  type Id = 'home' | 'spotify' | 'phone' | 'obs' | 'calendar'
   interface Link { state: 'off' | 'connecting' | 'connected' | 'failed'; why?: string }
   interface Status {
     home: { link: Link; url: string | null; token: boolean }
     spotify: { user: string | null; client: string | null; back: string }
     obs: { link: Link; host: string | null; password: boolean }
     phone: { link: Link; host: string | null; password: boolean; here: string[]; app: boolean }
+    calendars: Connected[]
   }
   interface Field { key: string; label: string; now: string | null; secret?: boolean; saved?: boolean; hint?: string }
   interface Service { id: Id; name: string; icon: string; link: Link; on: boolean; about: string; fields: Field[]; steps: string[] }
@@ -29,7 +31,9 @@
 
   const services = $derived.by((): Service[] => {
     if (!s) return []
-    const { home, spotify, phone, obs } = s
+    const { home, spotify, phone, obs, calendars } = s
+    const states = calendars.map((c) => c.link.state)
+    const worst = (['failed', 'connecting', 'connected'] as const).find((x) => states.includes(x)) ?? 'off'
     return [
       {
         id: 'home', name: 'Home Assistant', icon: 'fa-solid fa-house-signal', link: home.link, on: !!home.url && home.token, about: home.url ?? '',
@@ -39,6 +43,7 @@
         ],
         steps: [tr('In Home Assistant open your profile, then Security.'), tr('At the bottom, create a long-lived access token.'), tr('Copy it and paste it here: Home Assistant shows it only once.')],
       },
+      { id: 'calendar', name: tr('Calendars'), icon: 'fa-solid fa-calendar-days', link: { state: worst }, on: !!calendars.length, about: '', fields: [], steps: [] },
       {
         id: 'spotify', name: 'Spotify', icon: 'fa-brands fa-spotify', link: { state: spotify.user ? 'connected' : 'off' }, on: !!spotify.user, about: `Account: ${spotify.user}`,
         fields: [{ key: 'spotify_client', label: 'Client ID', now: spotify.client }],
@@ -81,6 +86,7 @@
       spotify: kind === 'system' && what.startsWith('spotify_'),
       phone: kind === 'system' && phoneKeys.includes(what),
       obs: kind === 'obs',
+      calendar: value.elementType === 'calendar',
     }[id]
     return mine || Object.entries(value).some(([k, v]) => k !== 'folder' && uses(v, id))
   }
@@ -133,7 +139,7 @@
     if (picked === id) result = answer
     return answer.good
   }
-  const works = (x: Service) => ({ home: tr('Home Assistant is responding.'), spotify: tr('Spotify is responding.'), phone: tr('The phone is responding.'), obs: tr('OBS is responding.') })[x.id]
+  const works = (x: Service) => ({ home: tr('Home Assistant is responding.'), spotify: tr('Spotify is responding.'), phone: tr('The phone is responding.'), obs: tr('OBS is responding.'), calendar: '' })[x.id]
   const test = (x: Service) => work(works(x), () => api('links/test', 'POST', { service: x.id }))
   const screen = (on: boolean) => work(on ? tr('Screen turned on.') : tr('Screen turned off.'), () => api('phone/screen', 'POST', { on }))
   const open = (id: Id) => api('links/open', 'POST', { service: id }).catch((e) => toast(e.message))
@@ -155,11 +161,12 @@
   }
   async function cut(x: Service) {
     cutting = false
-    const empty = { home: { home_token: '' }, phone: { phone_password: '' }, obs: { obs_host: '', obs_password: '' } }
+    const empty: Record<string, object> = { home: { home_token: '' }, phone: { phone_password: '' }, obs: { obs_host: '', obs_password: '' } }
     const good = await work(tr('{0} is disconnected.', x.name), () => (x.id === 'spotify' ? api('spotify', 'DELETE') : api('links', 'PUT', empty[x.id])))
     if (good) editing = false
   }
   function context(e: MouseEvent, x: Service) {
+    if (x.id === 'calendar') return openMenu(e, [{ icon: 'fa-solid fa-pen', name: tr('Edit'), run: () => pick(x.id) }])
     openMenu(e, [
       { icon: 'fa-solid fa-plug-circle-check', name: tr('Test'), off: !x.on || busy, run: () => { pick(x.id); test(x) } },
       ...(x.id === 'home' ? [{ icon: 'fa-solid fa-arrow-up-right-from-square', name: tr('Open in the browser'), off: !x.about, run: () => open('home') }] : []),
@@ -185,7 +192,8 @@
     {#if now}
       <article>
         <header><h2>{now.name}</h2><span class="state"><span class="dot {dot(now)}"></span>{say(now)}</span></header>
-        {#if form}
+        {#if now.id === 'calendar'}<Calendars list={s!.calendars} home={!!s!.home.url && s!.home.token} {read} />
+        {:else if form}
           <ol>
             {#each now.steps as step, n (n)}
               <li>{step}{#if now.id === 'spotify' && n === 1}<code>{s?.spotify.back}</code>{/if}</li>

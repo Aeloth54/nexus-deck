@@ -19,4 +19,5 @@ Use "Report a vulnerability" in the repository's Security tab: the report stays 
 - **Programs already running as your Windows user.** They can do whatever you can do, Nexus included. The Studio trusts the whole PC: other Windows accounts signed in at the same time can reach it too.
 - **What you copied.** With Win+V turned on, the bar keeps the last texts and pictures in memory, never on disk. It skips what password managers mark as private; a password copied from somewhere else is kept like any text, until you remove it or the bar closes.
 - **What the search remembers.** The names of your files, the last commands run from it and what you open most stay on the PC in clear text, readable by programs of your Windows user.
+- **Your appointments on the deck.** Approved phones receive them, over the same plain HTTP. The links of the calendars stay on the PC, encrypted, and are never shown again.
 - **The Fully Kiosk password**, if you use it instead of the app: Fully only accepts it in clear text in the address.

@@ -15,7 +15,7 @@ interface View {
   edge: Edge; look: Look
   /** The Start menu is only a search, in the middle of the screen. */
   search: boolean
-  start: string[]; center: string[]; end: string[]; pins: Pin[]; icons: string[]; tasks: Task[]
+  start: string[]; center: string[]; end: string[]; pins: Pin[]; icons: string[]; city: string; tasks: Task[]
   /** Whether the Start menu is on this bar. */
   menu: boolean
   /** Only on one of the bars. */
@@ -43,7 +43,7 @@ const onBar = location.pathname.startsWith('/bar')
 const tauri = onBar && (window as { __TAURI_INTERNALS__?: { invoke<T>(name: string, values?: object): Promise<T> } }).__TAURI_INTERNALS__
 const ask = <T>(name: string, values?: object) => (tauri ? tauri.invoke<T>(name, values) : Promise.resolve(null))
 
-export const bar = $state<View>({ edge: 'top', look: 'fixed', search: false, start: [], center: [], end: [], pins: [], icons: [], tasks: [], menu: false, tray: null, notices: [], speed: { stage: 'never', ping: null, down: null, up: null, when: 0 }, using: [], desks: { names: [''], now: 0 }, sends: false })
+export const bar = $state<View>({ edge: 'top', look: 'fixed', search: false, start: [], center: [], end: [], pins: [], icons: [], city: '', tasks: [], menu: false, tray: null, notices: [], speed: { stage: 'never', ping: null, down: null, up: null, when: 0 }, using: [], desks: { names: [''], now: 0 }, sends: false })
 Object.assign(window, { nexusBar: (piece: Partial<View>) => Object.assign(bar, piece) })
 ask<Partial<View>[]>('bar_state').then((pieces) => pieces?.forEach((piece) => Object.assign(bar, piece)))
 

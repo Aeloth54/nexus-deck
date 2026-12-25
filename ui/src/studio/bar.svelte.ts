@@ -6,7 +6,7 @@ import type { Snap } from './places'
 import { api, attempt, note, type Step } from './store.svelte'
 
 export interface Monitor { id: string; name: string; primary: boolean; place: Place; wide: number; usual: string[] }
-interface Bar extends Layout { on: boolean; look: Look; screens: Record<string, Edge>; pins: Pin[]; start_on: string; start_center: boolean; win_key: boolean; clips: boolean; alone: boolean; gaps: boolean; snap: boolean; layouts: Record<string, string[]> }
+interface Bar extends Layout { on: boolean; look: Look; screens: Record<string, Edge>; pins: Pin[]; city: string; start_on: string; start_center: boolean; win_key: boolean; clips: boolean; alone: boolean; gaps: boolean; snap: boolean; layouts: Record<string, string[]> }
 type Some = Partial<Record<keyof Bar, unknown>>
 
 class Edited {

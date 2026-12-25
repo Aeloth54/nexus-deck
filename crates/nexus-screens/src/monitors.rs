@@ -51,8 +51,32 @@ pub struct Monitor {
     pub panel: Panel,
 }
 
+/// A screen by the name Windows knows it now.
+pub(crate) struct Handle {
+    /// What Windows gives to point at it, as a number.
+    pub handle: isize,
+    pub id: String,
+    pub name: String,
+}
+
+pub(crate) fn handles() -> Vec<Handle> {
+    let all = found().into_iter().map(|(handle, m)| Handle {
+        handle: handle.0 as isize,
+        id: m.id,
+        name: m.name,
+    });
+    all.collect()
+}
+
 pub fn list(wanted: &Screens) -> Vec<Monitor> {
-    let mut found: Vec<Monitor> = Vec::new();
+    let mut found: Vec<Monitor> = found().into_iter().map(|(_, m)| m).collect();
+    measure(&mut found, &wanted.places, &wanted.panels);
+    found
+}
+
+/// From left to right.
+fn found() -> Vec<(HMONITOR, Monitor)> {
+    let mut found: Vec<(HMONITOR, Monitor)> = Vec::new();
     // SAFETY: Windows calls `each` only during this call, with the pointer to `found`.
     let _ = unsafe {
         EnumDisplayMonitors(
@@ -62,8 +86,7 @@ pub fn list(wanted: &Screens) -> Vec<Monitor> {
             LPARAM(std::ptr::from_mut(&mut found) as isize),
         )
     };
-    found.sort_by_key(|m| (m.area.x, m.area.y));
-    measure(&mut found, &wanted.places, &wanted.panels);
+    found.sort_by_key(|(_, m)| (m.area.x, m.area.y));
     found
 }
 
@@ -144,10 +167,10 @@ fn resize(places: &mut [Place], i: usize, w: f64, h: f64) {
 }
 
 unsafe extern "system" fn each(handle: HMONITOR, _: HDC, _: *mut RECT, found: LPARAM) -> BOOL {
-    // SAFETY: it's the pointer passed by `list`, alive and not used by others during the listing.
-    let found = unsafe { &mut *(found.0 as *mut Vec<Monitor>) };
+    // SAFETY: it's the pointer passed by `found`, alive and not used by others during the listing.
+    let found = unsafe { &mut *(found.0 as *mut Vec<(HMONITOR, Monitor)>) };
     if let Some(monitor) = read(handle) {
-        found.push(monitor);
+        found.push((handle, monitor));
     }
     true.into()
 }

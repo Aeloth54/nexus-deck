@@ -39,6 +39,8 @@ pub fn router() -> Router<Arc<App>> {
         .route("/api/links", get(links).put(secrets))
         .route("/api/links/test", post(test_link))
         .route("/api/links/open", post(open_link))
+        .route("/api/calendars", put(set_calendars).post(read_calendars))
+        .route("/api/calendars/home", get(home_calendars))
         .route("/api/phone/screen", post(phone_screen))
         .route("/api/entities", get(entities))
         .route("/api/dashboards", get(boards))
@@ -700,17 +702,51 @@ async fn links(State(app): Shared) -> Json<Value> {
         "spotify": { "user": state.spotify, "client": links.public(Secret::SpotifyClient), "back": back(&app) },
         "obs": { "link": link_view(&state.obs), "host": links.public(Secret::ObsHost), "password": filled(Secret::ObsPassword) },
         "phone": { "link": link_view(&links.phone()), "host": links.public(Secret::PhoneHost), "password": filled(Secret::PhonePassword), "here": app.here(), "app": links.has_phone_app() },
+        "calendars": calendars_view(&app),
     }))
 }
 
 async fn secrets(State(app): Shared, Json(new): Json<BTreeMap<Secret, String>>) -> Answer {
-    // Only the Spotify sign-in and the deck write these.
-    let ours = [Secret::SpotifyRefresh, Secret::SpotifyUser, Secret::PhoneId];
+    // Only the Spotify sign-in, the deck and the list of the calendars write these.
+    let ours = [
+        Secret::SpotifyRefresh,
+        Secret::SpotifyUser,
+        Secret::PhoneId,
+        Secret::Calendars,
+    ];
     if ours.iter().any(|s| new.contains_key(s)) {
         return Err(oops("Can't be set by hand"));
     }
     app.desk.links.save(&new)?;
     Ok(Json(json!({})))
+}
+
+fn calendars_view(app: &App) -> Vec<Value> {
+    let view = |c: nexus_links::Connected| {
+        let mut view = json!(c);
+        view["link"] = link_view(&c.link);
+        view
+    };
+    app.desk.links.calendars().into_iter().map(view).collect()
+}
+
+async fn set_calendars(State(app): Shared, Json(new): Json<Vec<nexus_links::Wanted>>) -> Answer {
+    app.desk.links.set_calendars(new)?;
+    Ok(Json(json!({})))
+}
+
+/// Reads them again now.
+async fn read_calendars(State(app): Shared) -> Json<Value> {
+    app.desk.links.refresh_calendars();
+    Json(json!({}))
+}
+
+async fn home_calendars(State(app): Shared) -> Answer {
+    let all = app.desk.links.home_calendars().await?;
+    let all = all
+        .into_iter()
+        .map(|(id, name)| json!({ "id": id, "name": name }));
+    Ok(Json(all.collect()))
 }
 
 #[derive(Deserialize)]

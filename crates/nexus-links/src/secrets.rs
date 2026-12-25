@@ -28,6 +28,8 @@ pub enum Secret {
     PhonePassword,
     /// The phone to send the commands to, by the name it gave itself.
     PhoneId,
+    /// The connected calendars with their links: see `agenda.rs`.
+    Calendars,
 }
 
 impl Secret {

@@ -3,9 +3,10 @@
 use nexus_actions::Action;
 use nexus_audio::{MASTER, MIC};
 use nexus_config::{Button, Config, ConfigError, Page};
-use nexus_core::HOME;
+use nexus_core::{HOME, LIGHT};
 use nexus_extras::Battery;
 use nexus_links::Entity;
+use nexus_screens::lights::{ALL, Levels};
 use nexus_text::tr;
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -206,6 +207,25 @@ pub fn home_choices<'a>(
         }
         .into(),
     })
+}
+
+/// The brightness of the monitors, and of all of them together.
+pub fn light_choices(lights: &Levels) -> Vec<Choice> {
+    let choice = |id: &str, name: &str| Choice {
+        id: format!("{LIGHT}{id}"),
+        name: name.into(),
+        icon: "fa-solid fa-sun".into(),
+    };
+    let mut lights: Vec<_> = lights.iter().collect();
+    lights.sort_by_key(|(_, l)| l.at);
+    match lights[..] {
+        // The same id wherever Nexus goes.
+        [(_, only)] => vec![choice(ALL, &only.name)],
+        [] => Vec::new(),
+        _ => std::iter::once(choice(ALL, tr!("All the monitors")))
+            .chain(lights.iter().map(|(id, l)| choice(id, &l.name)))
+            .collect(),
+    }
 }
 
 pub fn choices(config: &Config) -> Vec<Choice> {

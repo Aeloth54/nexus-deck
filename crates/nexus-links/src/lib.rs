@@ -1,14 +1,16 @@
-//! Links to other programs: Home Assistant, Spotify, OBS, weather, 3D printers and the phone's
+//! Links to other programs: Home Assistant, calendars, Spotify, OBS, weather, 3D printers and the phone's
 //! screen.
 //!
 //! Every link recovers by itself. Passwords and tokens live in a file encrypted by Windows and
 //! never go out to the pages.
 
+mod agenda;
 mod boards;
 mod commands;
 mod controls;
 mod follow;
 mod home;
+mod ics;
 mod obs;
 mod phone;
 mod printer;
@@ -16,6 +18,7 @@ mod secrets;
 mod spotify;
 mod weather;
 
+pub use agenda::{Connected, Event, Wanted};
 pub use boards::Board;
 pub use commands::Command;
 pub use controls::Control;
@@ -26,7 +29,7 @@ pub use obs::Obs;
 pub use printer::{Found, Phase, Printer};
 pub use secrets::Secret;
 pub use spotify::{Card, Kind};
-pub use weather::Weather;
+pub use weather::{Day, Hour, Weather};
 
 use secrets::Secrets;
 use sha2::{Digest, Sha256};
@@ -63,6 +66,10 @@ pub struct State {
     pub obs: Link,
     pub obs_state: Obs,
     pub weather: BTreeMap<String, Weather>,
+    /// The appointments of every calendar, in order.
+    pub events: Arc<Vec<Event>>,
+    /// The connected calendars, by id.
+    pub calendars: BTreeMap<String, Link>,
     /// 3D printers, by the address written in the widget.
     pub printers: BTreeMap<String, Printer>,
     /// Name of the connected Spotify account.
@@ -149,6 +156,7 @@ impl Links {
         ));
         tokio::spawn(obs::run(links.shared.clone(), inbox));
         tokio::spawn(weather::run(links.shared.clone()));
+        tokio::spawn(agenda::run(links.shared.clone()));
         tokio::spawn(printer::run(links.shared.clone()));
         tokio::spawn(phone::keep_awake(links.shared.clone()));
         links
@@ -393,6 +401,26 @@ impl Links {
     /// Brightness, blinds, volume... from 0 to 100. Close requests are reduced to the last one.
     pub fn home_level(&self, entity: &str, level: u8) {
         self.levels.set(entity, level.min(100));
+    }
+
+    // ── Calendars ───────────────────────────────────────────────────────────
+
+    pub fn calendars(&self) -> Vec<Connected> {
+        agenda::list(&self.shared)
+    }
+
+    pub fn set_calendars(&self, wanted: Vec<Wanted>) -> Result<(), LinkError> {
+        agenda::save(&self.shared, wanted)
+    }
+
+    /// Reads them again now.
+    pub fn refresh_calendars(&self) {
+        self.shared.changed.send_modify(|n| *n += 1);
+    }
+
+    /// Those of Home Assistant, to choose from: entity and name.
+    pub async fn home_calendars(&self) -> Result<Vec<(String, String)>, LinkError> {
+        home::calendars(&self.shared).await
     }
 
     // ── OBS ─────────────────────────────────────────────────────────────────

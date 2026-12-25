@@ -1,5 +1,6 @@
 //! The PC's screens: the mouse crossing at the same height, and wallpapers for every screen.
 
+pub mod lights;
 mod monitors;
 mod mouse;
 mod thumbs;
@@ -66,6 +67,7 @@ enum Event {
 
 #[derive(Clone)]
 pub struct Screens {
+    pub lights: lights::Lights,
     events: Sender<Event>,
     state: Arc<watch::Sender<State>>,
     thumbs: Arc<Mutex<thumbs::Thumbs>>,
@@ -84,7 +86,7 @@ const TRIES: usize = 20;
 impl Screens {
     /// `folder`: where to keep the cropped pictures.
     pub fn start(folder: PathBuf) -> Self {
-        let (screens, inbox) = Self::parts();
+        let (screens, inbox) = Self::parts(lights::Lights::start());
         let (events, state) = (screens.events.clone(), screens.state.clone());
         let run = move || Worker::new(folder, events, state).run(&inbox);
         if let Err(e) = std::thread::Builder::new()
@@ -98,17 +100,18 @@ impl Screens {
 
     /// Without threads, for tests: it touches neither mouse nor wallpapers.
     pub fn fake(state: State) -> Self {
-        let (screens, _) = Self::parts();
+        let (screens, _) = Self::parts(lights::Lights::fake());
         screens.state.send_replace(state);
         screens
     }
 
-    fn parts() -> (Self, mpsc::Receiver<Event>) {
+    fn parts(lights: lights::Lights) -> (Self, mpsc::Receiver<Event>) {
         let (events, inbox) = mpsc::channel();
         let state = Arc::default();
         let thumbs = Arc::default();
         (
             Self {
+                lights,
                 events,
                 state,
                 thumbs,

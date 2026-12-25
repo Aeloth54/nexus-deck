@@ -40,6 +40,7 @@ export const library: { title: string; kinds: Kind[] }[] = [
     title: tr('Widgets'),
     kinds: [
       widget('category_volume', 'Volume', 'volume-high', 2, 1, { widgetData: 'master' }),
+      { ...widget('category_volume', tr('Brightness'), 'sun', 2, 1, { widgetData: 'light:*' }), id: 'light' },
       widget('media', tr('Music'), 'music', 3, 2),
       widget('sys_stat', tr('PC sensors'), 'microchip', 2, 1, { widgetData: 'cpu' }),
       widget('battery', tr('Batteries'), 'battery-half', 2, 2),

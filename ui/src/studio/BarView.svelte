@@ -46,8 +46,8 @@
   $effect(() => {
     if (!bar) return
     const main = monitors.find((m) => m.primary && where(m)) ?? monitors.find(where)
-    const { look, start, center, end, pins } = bar
-    Object.assign(shown, { edge: (main && where(main)) ?? 'top', look, start, center, end, pins, menu: true })
+    const { look, start, center, end, pins, city } = bar
+    Object.assign(shown, { edge: (main && where(main)) ?? 'top', look, start, center, end, pins, city, menu: true })
   })
   const upright = $derived(shown.edge === 'left' || shown.edge === 'right')
   let strip = $state<HTMLElement>()
@@ -147,6 +147,13 @@
         <button class={{ held: arrange.held === id }} onpointerdown={(e) => arrange.down(e, id)} onclick={() => unused.includes(id) && add(id)} aria-label={tr('Add {0}', modules[id][0])} title={tr('Drag it onto the bar, or click to add it')}><i class="fa-solid {modules[id][1]}"></i> {modules[id][0]}</button>
       {:else}<small>{tr('Everything is on the bar.')}</small>{/each}
     </div>
+    {#if ZONES.some((z) => bar[z].includes('weather'))}
+      <article class="fields">
+        <label for="city">{tr('City of the weather')}</label>
+        <input id="city" value={bar.city} maxlength="80" onchange={(e) => ((bar!.city = e.currentTarget.value.trim()), save())} />
+        <p>{tr('The city name is sent to open-meteo.com.')}</p>
+      </article>
+    {/if}
     <h2>{tr('Pinned apps')}</h2>
     <article class="pins" role="list">
       {#each bar.pins as p (p.path)}

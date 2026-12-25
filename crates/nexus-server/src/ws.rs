@@ -5,10 +5,11 @@ use axum::extract::ws::{Message, WebSocket};
 use nexus_actions::ActionError;
 use nexus_audio::{APP, State};
 use nexus_config::{Button, ConfigError, Page};
-use nexus_core::{HOME, Now, Pressed};
+use nexus_core::{HOME, LIGHT, Now, Pressed};
 use nexus_extras::{Live, MediaCommand};
 use nexus_faders::{Calibrate, Link};
 use nexus_links::{Card, Kind, State as Links};
+use nexus_screens::lights::{ALL, Levels};
 use nexus_text::tr;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -95,6 +96,8 @@ enum FromDeck {
         key: String,
         value: Value,
     },
+    /// The brightness of the monitors is on screen: their keys may have changed it.
+    Lights,
     // From here on only from the Studio, on the PC.
     Assign {
         fader: usize,
@@ -281,7 +284,7 @@ enum ToDeck<'a> {
     },
     /// A second tap is needed.
     Confirm(&'a Tap),
-    /// States of Home Assistant, OBS, weather and printers.
+    /// States of Home Assistant, OBS, weather, calendars and printers.
     Home {
         list: Vec<EntityView<'a>>,
     },
@@ -290,6 +293,9 @@ enum ToDeck<'a> {
     },
     Weather {
         list: &'a std::collections::BTreeMap<String, nexus_links::Weather>,
+    },
+    Agenda {
+        list: &'a [nexus_links::Event],
     },
     Printers {
         list: &'a std::collections::BTreeMap<String, nexus_links::Printer>,
@@ -463,6 +469,7 @@ pub async fn run(mut socket: WebSocket, app: Arc<App>, peer: SocketAddr) {
         panel: None,
         panel_due: false,
         choices: Vec::new(),
+        lights: studio,
         done,
         asked: None,
         moving: None,
@@ -590,6 +597,8 @@ struct Session<'a> {
     panel: Option<String>,
     panel_due: bool,
     choices: Vec<view::Choice>,
+    /// Whether the brightness of the monitors can be seen here.
+    lights: bool,
     /// The number of the last pages sent.
     layout: u64,
 }
@@ -616,6 +625,8 @@ impl Session<'_> {
         let (mut now, mut alts) = (desk.now(), desk.alts());
         let mut now_due = true;
         let (mut screens, mut screens_due) = (desk.screens.subscribe(), true);
+        let (mut lights, mut lights_due) = (desk.screens.lights.subscribe(), true);
+        let mut sent_lights = Levels::default();
         let mut sent_live = Live::default();
         let mut sent: Option<State> = None;
         let (mut audio_due, mut faders_due) = (true, true);
@@ -637,8 +648,11 @@ impl Session<'_> {
                 Ok(()) = now.changed(), if !now_due => now_due = true,
                 Ok(()) = alts.changed(), if !now_due => now_due = true,
                 Ok(()) = screens.changed(), if !screens_due => screens_due = true,
+                Ok(()) = lights.changed(), if !lights_due => lights_due = true,
                 Ok(()) = version.changed() => {
                     self.load(socket).await?;
+                    // Their brightness may be on the pages now.
+                    screens_due = true;
                     // Wallpapers and batteries depend on the pages: all are sent again.
                     sent_live = Live::default();
                     live_due = true;
@@ -689,10 +703,20 @@ impl Session<'_> {
                     };
                     send(socket, &message).await?;
                 }
-                () = sleep_until(next), if audio_due || faders_due || live_due || requests_due || now_due || links_due || screens_due => {
+                () = sleep_until(next), if audio_due || faders_due || live_due || requests_due || now_due || links_due || screens_due || lights_due => {
                     if std::mem::take(&mut screens_due) {
                         let now = screens.borrow_and_update().clone();
+                        if self.lights {
+                            desk.screens.lights.look();
+                        }
                         send(socket, &desktop(&now)).await?;
+                    }
+                    if std::mem::take(&mut lights_due) {
+                        let now = lights.borrow_and_update().clone();
+                        send_lights(socket, &sent_lights, &now).await?;
+                        // Their names among the choices.
+                        faders_due |= sent_lights.len() != now.len();
+                        sent_lights = now;
                     }
                     if std::mem::take(&mut links_due) {
                         let now = links.borrow_and_update().clone();
@@ -722,7 +746,7 @@ impl Session<'_> {
                         send(socket, &ToDeck::Pairing { list }).await?;
                     }
                     let faders_changed = std::mem::take(&mut faders_due);
-                    let choices: Vec<_> = self.choices.iter().cloned().chain(view::home_choices(sent_links.entities.values())).collect();
+                    let choices: Vec<_> = self.choices.iter().cloned().chain(view::light_choices(&sent_lights)).chain(view::home_choices(sent_links.entities.values())).collect();
                     if faders_changed && !self.studio {
                         let faders = view::mixer(&settings.borrow_and_update().faders, &choices);
                         send(socket, &ToDeck::Mixer { faders }).await?;
@@ -796,7 +820,12 @@ impl Session<'_> {
         let sent: BTreeSet<String> = views.iter().map(|v| v.name.clone()).collect();
         let inside = views.iter().flat_map(|v| &v.grid.items);
         let all = inside.flat_map(|i| i.folder.iter().flat_map(|f| &f.items).chain([i]));
-        self.obs = all.filter_map(|i| i.extra.obs.clone()).collect();
+        let all: Vec<_> = all.collect();
+        let light = |t: &String| t.starts_with(LIGHT);
+        let faders = self.app.desk.settings().borrow().faders.iter().any(light);
+        self.lights =
+            self.studio || faders || all.iter().any(|i| i.target.as_ref().is_some_and(light));
+        self.obs = all.iter().filter_map(|i| i.extra.obs.clone()).collect();
         self.layout += 1;
         let message = ToDeck::Layout {
             n: self.layout,
@@ -971,6 +1000,9 @@ impl Session<'_> {
         if old.is_none_or(|o| o.weather != now.weather) {
             send(socket, &ToDeck::Weather { list: &now.weather }).await?;
         }
+        if old.is_none_or(|o| o.events != now.events) {
+            send(socket, &ToDeck::Agenda { list: &now.events }).await?;
+        }
         if old.is_none_or(|o| o.printers != now.printers) {
             let list = &now.printers;
             send(socket, &ToDeck::Printers { list }).await?;
@@ -1031,6 +1063,7 @@ impl Session<'_> {
                     }
                 });
             }
+            FromDeck::Lights => desk.screens.lights.look(),
             FromDeck::List(source) => self.list(source)?,
             FromDeck::Pick { n, queue } => self.pick(n, queue),
             FromDeck::Groups { set, screen } => {
@@ -1246,6 +1279,36 @@ async fn send_now(
         game,
     };
     send(socket, &message).await
+}
+
+/// A monitor is a slider like the volumes.
+async fn send_lights(
+    socket: &mut WebSocket,
+    old: &Levels,
+    now: &Levels,
+) -> Result<(), axum::Error> {
+    // For all of them together, the first one speaks.
+    let shown = |all: &Levels| -> HashMap<String, u8> {
+        let first = all.values().min_by_key(|l| l.at).map(|l| l.level);
+        let first = first.map(|l| (format!("{LIGHT}{ALL}"), l));
+        let each = all.iter().map(|(id, l)| (format!("{LIGHT}{id}"), l.level));
+        each.chain(first).collect()
+    };
+    let (old, now) = (shown(old), shown(now));
+    for id in old.keys().filter(|id| !now.contains_key(*id)) {
+        send(socket, &ToDeck::VolGone { id }).await?;
+    }
+    for (id, level) in now.iter().filter(|(id, l)| old.get(*id) != Some(l)) {
+        let message = ToDeck::Vol {
+            id,
+            v: Some(*level),
+            m: false,
+            on: true,
+            ask: false,
+        };
+        send(socket, &message).await?;
+    }
+    Ok(())
 }
 
 /// Sends only what changed since the last time. The volumes of the single apps are for the Studio
