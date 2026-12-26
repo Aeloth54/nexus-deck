@@ -2,6 +2,8 @@
 
 **Turn an old Android phone into a control deck for your Windows PC**, and give the PC a new taskbar and a search that finds everything. Free, open source, all on your home network: no cloud, no account.
 
+**[See it and try it on the site](https://aeloth54.github.io/nexus-deck/)**
+
 ![The Nexus home page on the phone: music, weather, wallpapers, apps and volumes](.github/images/deck-home.png)
 
 - **Apps and macros**: open programs, websites and folders, send shortcuts, chain actions, one page per game.
