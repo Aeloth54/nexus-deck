@@ -510,6 +510,14 @@ pub fn icon(path: &str) -> Option<String> {
 
 /// The same, as a PNG file. For a Steam game, that of its program. It blocks.
 pub fn icon_file(path: &str) -> Option<Vec<u8>> {
+    match crate::helper::icon(path) {
+        Some(png) => (!png.is_empty()).then_some(png),
+        None => draw(path),
+    }
+}
+
+/// Reads it in this program.
+pub(crate) fn draw(path: &str) -> Option<Vec<u8>> {
     let game = path
         .strip_prefix("steam://rungameid/")
         .and_then(nexus_apps::game_exe)

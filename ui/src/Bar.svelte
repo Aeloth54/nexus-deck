@@ -5,7 +5,7 @@
   import { clock } from './clock.svelte'
   import Forecast from './Forecast.svelte'
   import Icon from './Icon.svelte'
-  import { connect, dragVolume, endDrag, lookAtLights, mute, pc, wheel } from './link.svelte'
+  import { connect, coverScreen, dragVolume, endDrag, keepAwake, lookAtLights, lookAtScreens, mute, pc, turnScreen, wheel } from './link.svelte'
   import Meter from './Meter.svelte'
   import Player from './Player.svelte'
   import { act, apps, askMenu, bar, chooseMenu, deskName, icons, readAi, readLink, room, shape, toggleIcon, togglePin, wantIcon, type MenuItem, type Touch, type App, type Task, type TrayIcon } from './bar/host.svelte'
@@ -29,7 +29,7 @@
   const channels = $derived((pc.faders?.choices ?? []).filter((c) => !/^(ha|light):/.test(c.id) && pc.volumes[c.id]))
   const lights = $derived((pc.faders?.choices ?? []).filter((c) => c.id.startsWith('light:') && pc.volumes[c.id]))
   $effect(() => {
-    if (open?.what === 'light') untrack(lookAtLights)
+    if (open?.what === 'light') untrack(() => (lookAtLights(), lookAtScreens()))
   })
 
   const has = (id: string) => [bar.start, bar.center, bar.end].some((zone) => zone.includes(id))
@@ -340,18 +340,20 @@
         </div>
       {/each}
     {:else if open.what === 'light'}
-      <header><h2>{tr('Brightness')}</h2></header>
-      {#each lights as c (c.id)}
-        {const level = $derived(pc.volumes[c.id].level ?? 0)}
-        <div class="light">
-          <span class="name" title={c.name}>{c.name}</span>
-          <input
-            type="range" min="0" max="100" value={level} aria-label={c.name} style:--v="{level}%"
-            oninput={(e) => dragVolume(c.id, e.currentTarget.valueAsNumber)} onchange={() => endDrag(c.id)} onwheel={(e) => wheel(e, c.id)}
-          />
-          <b>{level}</b>
+      <header><h2>{tr('Displays')}</h2></header>
+      {#if lights.length > 2}<div class="display">{@render level('light:*', tr('All'))}</div>{/if}
+      {#each pc.power.screens as s (s.id)}
+        <div class={['display', { away: s.off }]}>
+          <div class="what">
+            <b title={s.name}>{s.name}</b>
+            <button class={{ on: s.black }} aria-pressed={s.black} onclick={() => coverScreen(s.id, !s.black)} aria-label={tr('Only black: {0}', s.name)} title={tr('Only cover it in black: for monitors that lose their windows, or don’t turn on again')}><i class="fa-solid fa-square"></i></button>
+            <button class="power" role="switch" aria-checked={!s.off} aria-label={s.name} title={s.off ? tr('Turn it on') : tr('Turn it off')} onclick={() => turnScreen(s.id, s.off)}><i class="fa-solid fa-power-off"></i>{s.off ? tr('Off') : tr('On')}</button>
+          </div>
+          {#if !s.off && pc.volumes[`light:${s.id}`]}{@render level(`light:${s.id}`, '')}{/if}
         </div>
       {/each}
+      <small class="note">{tr('The windows stay where they are. A click on a black screen turns it on.')}</small>
+      <button class="line" onclick={() => pick(() => act({ t: 'dim' }))}><i class="fa-solid fa-moon"></i>{tr('Turn them all off')}</button>
     {:else if open.what === 'weather'}
       {#if pc.weather[bar.city]}<Forecast city={bar.city} now={pc.weather[bar.city]} />
         {#if moving}{@render where()}{:else}<button class="line" onclick={() => (moving = true)}><i class="fa-solid fa-location-dot"></i>{tr('Change city')}</button>{/if}
@@ -403,6 +405,13 @@
       <button class="line" onclick={() => pick(() => act({ t: 'shot', film: false }))}><i class="fa-solid fa-camera"></i>{tr('Picture of the screen')}</button>
       <button class="line" onclick={() => pick(() => act({ t: 'shot', film: true }))}><i class="fa-solid fa-video"></i>{tr('Video of the screen')}</button>
       <button class="line" onclick={() => pick(() => act({ t: 'launch', path: 'shell:Screenshots' }))}><i class="fa-solid fa-folder-open"></i>{tr('Open the folder of the pictures')}</button>
+    {:else if open.what === 'awake'}
+      <header><h2>{tr('Keep the PC awake')}</h2></header>
+      <p>{pc.power.awake === null ? tr('It doesn’t sleep and the screens stay on, whatever Windows says.') : pc.power.awake ? tr('Until {0}', new Date(pc.power.awake).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })) : tr('Until you turn it off.')}</p>
+      {#each [[30, tr('30 minutes')], [60, tr('1 hour')], [120, tr('2 hours')], [0, tr('Always')]] as const as [minutes, name] (minutes)}
+        <button class={['line', { on: minutes === 0 && pc.power.awake === 0 }]} onclick={() => pick(() => keepAwake(minutes))}><i class="fa-solid {minutes ? 'fa-hourglass-half' : 'fa-infinity'}"></i>{name}</button>
+      {/each}
+      {#if pc.power.awake !== null}<button class="line" onclick={() => pick(() => keepAwake(null))}><i class="fa-solid fa-moon"></i>{tr('It can sleep again')}</button>{/if}
     {:else if open.what === 'using'}
       <header><h2>{tr('In use now')}</h2></header>
       {#each bar.using as u (u.path)}
@@ -449,6 +458,15 @@
   </div>
 {/if}
 
+{#snippet level(id: string, name: string)}
+  {const now = $derived(pc.volumes[id]?.level ?? 0)}
+  <div class="level">
+    <span title={tr('Brightness')}>{#if name}{name}{:else}<i class="fa-solid fa-sun"></i>{/if}</span>
+    <input type="range" min="0" max="100" value={now} aria-label={tr('Brightness')} style:--v="{now}%" oninput={(e) => dragVolume(id, e.currentTarget.valueAsNumber)} onchange={() => endDrag(id)} onwheel={(e) => wheel(e, id)} />
+    <b>{now}</b>
+  </div>
+{/snippet}
+
 <style>
   :global(html), :global(body) { background: transparent; font-size: 13px; }
   .notices header { position: sticky; top: -14px; margin: -14px -14px 0; padding: 14px 14px 8px; background: var(--s1); }
@@ -467,14 +485,26 @@
   .city button { padding: 0 14px; border-radius: 8px; background: var(--gold); color: #1b1508; font-weight: 600; }
   .weather small { font-size: 11px; color: var(--dim); }
   .weather p { color: var(--dim); margin-bottom: 8px; }
-  .light.panel { width: 360px; }
-  .light .light { display: grid; grid-template-columns: 116px 1fr 28px; gap: 10px; align-items: center; height: 36px; }
-  .light b { text-align: right; font-variant-numeric: tabular-nums; }
+  .light.panel { width: 320px; padding: 14px 8px 8px; }
+  .display { margin: 0 6px 6px; padding: 8px 10px; border-radius: 9px; background: var(--s2); }
+  .display.away b { color: var(--dim); }
+  .what { display: flex; align-items: center; gap: 6px; }
+  .what b { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .what button { height: 28px; min-width: 28px; color: var(--dim); }
+  .what button:hover { background: var(--s3); }
+  .what .on, .what [aria-checked='true'] { color: var(--gold); }
+  .what .power { display: flex; align-items: center; justify-content: center; gap: 7px; min-width: 84px; background: var(--s3); }
+  .level { display: grid; grid-template-columns: auto 1fr 26px; gap: 10px; align-items: center; height: 30px; color: var(--dim); }
+  .level b { text-align: right; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--tx); }
   .stats.panel, .battery.panel { display: grid; gap: 12px; }
   .windows, .menu, .blank, .desks, .shot { padding: 6px; }
   .panel.switch { width: max-content; max-width: min(1340px, 92vw); max-height: 70vh; padding: 10px; }
   .line.bad, .line.bad i { color: var(--bad); }
   .paper .line:hover { background: var(--s3); }
+  .awake.panel { padding: 14px 8px 8px; }
+  :is(.awake, .light) header { padding: 0 8px; }
+  .awake p, .note { display: block; padding: 0 8px 8px; font-size: 12px; line-height: 1.4; color: var(--dim); }
+  .note { padding-top: 6px; }
   .using.panel { padding: 14px 8px 8px; }
   .using header { padding: 0 8px 6px; }
   .using p { padding: 0 8px 8px; color: var(--dim); }

@@ -5,6 +5,7 @@
 
 mod engine;
 mod wanted;
+pub mod wave;
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::mpsc::{self, Sender};

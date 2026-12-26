@@ -24,6 +24,9 @@ fn main() {
         "bar_ai",
         "bar_claude",
         "bar_remover",
+        "ground_state",
+        "ground_shape",
+        "ground_lift",
     ]);
     let attributes = tauri_build::Attributes::new().app_manifest(commands);
     if let Err(e) = tauri_build::try_build(attributes) {

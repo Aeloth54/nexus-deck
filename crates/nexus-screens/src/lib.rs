@@ -1,11 +1,15 @@
 //! The PC's screens: the mouse crossing at the same height, and wallpapers for every screen.
 
+pub mod dark;
+mod fonts;
 pub mod lights;
 mod monitors;
 mod mouse;
+pub mod power;
 mod thumbs;
 mod walls;
 
+pub use fonts::families as fonts;
 pub use monitors::{Area, Monitor, list as monitors};
 use nexus_text::tr;
 pub use walls::photos;
@@ -68,6 +72,8 @@ enum Event {
 #[derive(Clone)]
 pub struct Screens {
     pub lights: lights::Lights,
+    pub dark: dark::Dark,
+    pub power: power::Power,
     events: Sender<Event>,
     state: Arc<watch::Sender<State>>,
     thumbs: Arc<Mutex<thumbs::Thumbs>>,
@@ -86,7 +92,11 @@ const TRIES: usize = 20;
 impl Screens {
     /// `folder`: where to keep the cropped pictures.
     pub fn start(folder: PathBuf) -> Self {
-        let (screens, inbox) = Self::parts(lights::Lights::start());
+        let (screens, inbox) = Self::parts(
+            lights::Lights::start(),
+            dark::Dark::start(),
+            power::Power::start(),
+        );
         let (events, state) = (screens.events.clone(), screens.state.clone());
         let run = move || Worker::new(folder, events, state).run(&inbox);
         if let Err(e) = std::thread::Builder::new()
@@ -100,18 +110,28 @@ impl Screens {
 
     /// Without threads, for tests: it touches neither mouse nor wallpapers.
     pub fn fake(state: State) -> Self {
-        let (screens, _) = Self::parts(lights::Lights::fake());
+        let (screens, _) = Self::parts(
+            lights::Lights::fake(),
+            dark::Dark::fake(),
+            power::Power::fake(),
+        );
         screens.state.send_replace(state);
         screens
     }
 
-    fn parts(lights: lights::Lights) -> (Self, mpsc::Receiver<Event>) {
+    fn parts(
+        lights: lights::Lights,
+        dark: dark::Dark,
+        power: power::Power,
+    ) -> (Self, mpsc::Receiver<Event>) {
         let (events, inbox) = mpsc::channel();
         let state = Arc::default();
         let thumbs = Arc::default();
         (
             Self {
                 lights,
+                dark,
+                power,
                 events,
                 state,
                 thumbs,

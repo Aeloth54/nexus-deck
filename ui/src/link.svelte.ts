@@ -200,6 +200,8 @@ type FromPc =
   | ({ t: 'groups' } & Groups)
   | { t: 'openspotify' }
   | { t: 'screen'; on: boolean }
+  | { t: 'rest'; on: boolean }
+  | ({ t: 'power' } & Power)
   | { t: 'say'; text: string }
   | { t: 'error'; text: string }
   | { t: 'build'; build: string }
@@ -208,6 +210,12 @@ type FromPc =
   | { t: 'key'; key: string }
   | { t: 'pairing'; list: PhoneRequest[] }
   | { t: 'denied' | 'alive' }
+
+export interface Power {
+  /** Until when the PC stays awake, in milliseconds since 1970; 0: always. */
+  awake: number | null
+  screens: { id: string; name: string; off: boolean; black: boolean }[]
+}
 
 export interface PhoneRequest {
   id: number
@@ -277,12 +285,18 @@ export const pc = $state({
   confirm: '',
   /** The slider waiting for the second tap, and the chosen value. */
   sure: null as { id: string; v: number } | null,
+  /** Only in the Studio and on the bar. */
+  power: { awake: null, screens: [] } as Power,
+  /** The screens of the PC are off, and this one is dark with them. */
+  resting: false,
   toast: '',
 })
 
 /** What the page can ask the app on the phone (`android/`, `MainActivity.Bridge`). */
 interface PhoneApp {
   screen(on: boolean): void
+  // Missing up to 0.8: the page goes black by itself.
+  rest?(on: boolean): void
   // Missing in the apps up to 0.5.2, which left the key to the page.
   device?(): string
   name?(): string
@@ -433,6 +447,11 @@ export function connect(studio = false) {
       if ((group.set ?? m.set) === m.set && (group.screen ?? m.screen) === m.screen) pc.groups = m
     } else if (m.t === 'screen') {
       phoneApp?.screen(m.on)
+    } else if (m.t === 'power') {
+      pc.power = m
+    } else if (m.t === 'rest') {
+      if (phoneApp?.rest) phoneApp.rest(m.on)
+      else pc.resting = m.on
     } else if (m.t === 'openspotify') {
       pc.picker = { from: 'spotify', tab: 'tracks' }
     } else if (m.t === 'say') {
@@ -474,6 +493,19 @@ export const press = (page: string, i: number, sub?: number, hold = false) => se
 export const media = (c: 'toggle' | 'next' | 'previous') => send({ t: 'media', c })
 /** The brightness of the monitors is on screen: their keys may have changed it. */
 export const lookAtLights = () => send({ t: 'lights' })
+/** A touch on the dark deck: the screens of the PC turn on too. */
+export function wake() {
+  pc.resting = false
+  // Without the PC there is nothing to wake up, and nothing to say.
+  if (socket?.readyState === WebSocket.OPEN) send({ t: 'wake' })
+}
+Object.assign(window, { nexusWake: wake })
+/** 0 minutes: always. Nothing: it can sleep again. */
+export const keepAwake = (minutes: number | null) => send({ t: 'awake', minutes })
+export const turnScreen = (screen: string, on: boolean) => send({ t: 'turn', screen, on })
+export const coverScreen = (screen: string, on: boolean) => send({ t: 'black', screen, on })
+/** The list of the screens is open: a monitor may have been turned on with its own key. */
+export const lookAtScreens = () => send({ t: 'turned' })
 export const mute = (id: string) => send({ t: 'mute', id })
 export const assign = (fader: number, target: string) => send({ t: 'assign', fader, target })
 export const setCount = (n: number) => send({ t: 'count', n })

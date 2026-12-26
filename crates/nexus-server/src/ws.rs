@@ -98,6 +98,8 @@ enum FromDeck {
     },
     /// The brightness of the monitors is on screen: their keys may have changed it.
     Lights,
+    /// The deck was dark with the PC, and someone touched it.
+    Wake,
     // From here on only from the Studio, on the PC.
     Assign {
         fader: usize,
@@ -109,6 +111,23 @@ enum FromDeck {
     Calibrate {
         step: Step,
     },
+    /// For how many minutes the PC stays awake: 0 always, nothing no longer.
+    Awake {
+        #[serde(default)]
+        minutes: Option<u32>,
+    },
+    /// Turns on or off one screen of the PC.
+    Turn {
+        screen: String,
+        on: bool,
+    },
+    /// Covers it in black instead of turning it off.
+    Black {
+        screen: String,
+        on: bool,
+    },
+    /// The list of the screens is open.
+    Turned,
     /// Answer to a phone asking to come in.
     Pair {
         id: u64,
@@ -316,6 +335,15 @@ enum ToDeck<'a> {
     Screen {
         on: bool,
     },
+    /// The screens of the PC turned off, or on again: the deck goes with them.
+    Rest {
+        on: bool,
+    },
+    /// Until when the PC stays awake, and its screens.
+    Power {
+        awake: Option<i64>,
+        screens: Vec<PowerView<'a>>,
+    },
     Say {
         text: String,
     },
@@ -340,6 +368,14 @@ struct EntityView<'a> {
     /// Where a camera can be seen: only those authorized know.
     #[serde(skip_serializing_if = "Option::is_none")]
     live: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+struct PowerView<'a> {
+    id: &'a str,
+    name: String,
+    off: bool,
+    black: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -378,6 +414,33 @@ struct MediaView<'a> {
 async fn send(socket: &mut WebSocket, message: &ToDeck<'_>) -> Result<(), axum::Error> {
     let text = serde_json::to_string(message).map_err(axum::Error::new)?;
     give(socket, Message::Text(text.into())).await
+}
+
+fn power<'a>(
+    settings: &nexus_config::Settings,
+    monitors: &'a [nexus_screens::Monitor],
+    off: &BTreeSet<String>,
+) -> ToDeck<'a> {
+    // Two of the same model are told apart by their order.
+    let name = |i: usize| {
+        let name = &monitors[i].name;
+        let same =
+            |list: &[nexus_screens::Monitor]| list.iter().filter(|m| m.name == *name).count();
+        match same(monitors) {
+            1 => name.clone(),
+            _ => format!("{name}, {}", same(&monitors[..=i])),
+        }
+    };
+    let view = |(i, m): (usize, &'a nexus_screens::Monitor)| PowerView {
+        id: &m.id,
+        name: name(i),
+        off: off.contains(&m.id),
+        black: settings.black.contains(&m.id),
+    };
+    ToDeck::Power {
+        awake: settings.awake,
+        screens: monitors.iter().enumerate().map(view).collect(),
+    }
 }
 
 /// The next command for the screen; for those without the app it never comes.
@@ -627,6 +690,12 @@ impl Session<'_> {
         let mut now_due = true;
         let (mut screens, mut screens_due) = (desk.screens.subscribe(), true);
         let (mut lights, mut lights_due) = (desk.screens.lights.subscribe(), true);
+        let mut lit = desk.screens.power.lit();
+        let mut rested = None;
+        let mut dark = desk.screens.dark.subscribe();
+        let mut chosen = desk.settings();
+        let mut power_due = true;
+        let mut sent_power = String::new();
         let mut sent_lights = Levels::default();
         let mut sent_live = Live::default();
         let mut sent: Option<State> = None;
@@ -649,6 +718,9 @@ impl Session<'_> {
                 Ok(()) = now.changed(), if !now_due => now_due = true,
                 Ok(()) = alts.changed(), if !now_due => now_due = true,
                 Ok(()) = screens.changed(), if !screens_due => screens_due = true,
+                Ok(()) = lit.changed(), if !power_due => power_due = true,
+                Ok(()) = dark.changed(), if self.studio && !power_due => power_due = true,
+                Ok(()) = chosen.changed(), if !power_due => power_due = true,
                 Ok(()) = lights.changed(), if !lights_due => lights_due = true,
                 Ok(()) = version.changed() => {
                     self.load(socket).await?;
@@ -708,7 +780,25 @@ impl Session<'_> {
                     };
                     send(socket, &message).await?;
                 }
-                () = sleep_until(next), if audio_due || faders_due || live_due || requests_due || now_due || links_due || screens_due || lights_due => {
+                () = sleep_until(next), if audio_due || faders_due || live_due || requests_due || now_due || links_due || screens_due || lights_due || power_due => {
+                    if std::mem::take(&mut power_due) || (screens_due && self.studio) {
+                        lit.mark_unchanged();
+                        let rests = desk.rests();
+                        if !self.studio && rested != Some(rests) {
+                            rested = Some(rests);
+                            send(socket, &ToDeck::Rest { on: rests }).await?;
+                        }
+                        let settings = chosen.borrow_and_update().clone();
+                        let off = dark.borrow_and_update().clone();
+                        if self.studio {
+                            let monitors = desk.screens.state().monitors;
+                            let text = serde_json::to_string(&power(&settings, &monitors, &off)).map_err(axum::Error::new)?;
+                            if text != sent_power {
+                                give(socket, Message::Text(text.clone().into())).await?;
+                                sent_power = text;
+                            }
+                        }
+                    }
                     if std::mem::take(&mut screens_due) {
                         let now = screens.borrow_and_update().clone();
                         if self.lights {
@@ -1074,6 +1164,7 @@ impl Session<'_> {
                 });
             }
             FromDeck::Lights => desk.screens.lights.look(),
+            FromDeck::Wake => desk.screens.power.wake(),
             FromDeck::List(source) => self.list(source)?,
             FromDeck::Pick { n, queue } => self.pick(n, queue),
             FromDeck::Groups { set, screen } => {
@@ -1099,6 +1190,10 @@ impl Session<'_> {
             _ if !self.studio => return Err(tr!("Can only be changed from the PC").into()),
             FromDeck::Assign { fader, target } => return saved(desk.assign(fader, &target)),
             FromDeck::Pair { id, ok } => self.app.pairing.answer(id, ok),
+            FromDeck::Awake { minutes } => return saved(desk.keep_awake(minutes)),
+            FromDeck::Turn { screen, on } => return desk.turn_screen(&screen, on),
+            FromDeck::Black { screen, on } => return saved(desk.set_black(&screen, on)),
+            FromDeck::Turned => desk.screens.dark.look(),
             FromDeck::Count { n } => return saved(desk.set_count(n)),
             FromDeck::Calibrate { step } => {
                 self.calibrating = step == Step::Start;

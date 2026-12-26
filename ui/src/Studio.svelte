@@ -12,6 +12,7 @@
   import Screens from './studio/Screens.svelte'
   import { load, redo, refresh, studio, undo } from './studio/store.svelte'
   import System from './studio/System.svelte'
+  import Widgets from './studio/Widgets.svelte'
 
   connect(true)
   load().catch(() => {})
@@ -21,6 +22,7 @@
     ['audio', tr('Audio and faders'), 'fa-sliders', Audio],
     ['screens', tr('Screens'), 'fa-display', Screens],
     ['bar', tr('Bar'), 'fa-window-maximize', BarView],
+    ['widgets', tr('Widgets'), 'fa-shapes', Widgets],
     ['games', tr('Games and apps'), 'fa-gamepad', Games],
     ['links', tr('Connections'), 'fa-link', Links],
     ['system', tr('System'), 'fa-gear', System],

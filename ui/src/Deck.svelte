@@ -3,7 +3,7 @@
   import { untrack } from 'svelte'
   import { clock } from './clock.svelte'
   import { backdrop } from './backdrop'
-  import { connect, media, mute, pc, type Page, type Weather } from './link.svelte'
+  import { connect, media, mute, pc, wake, type Page, type Weather } from './link.svelte'
   import Mixer from './Mixer.svelte'
   import Agenda from './Agenda.svelte'
   import Camera from './Camera.svelte'
@@ -192,6 +192,10 @@
     </div>
   {/if}
 {/if}
+{#if pc.resting}
+  <!-- svelte-ignore a11y_consider_explicit_label -->
+  <button class="dark" aria-label={tr('Turn the screens on')} onpointerdown={(e) => { e.preventDefault(); e.stopPropagation() }} onclick={wake}></button>
+{/if}
 <div class={['toast', { show: pc.toast }]} role="status">{pc.toast}</div>
 
 {#snippet sky(city: string, w: Weather)}
@@ -227,6 +231,7 @@
   .agenda { padding: 0 20px 14px; }
   .inside { flex: 1; min-height: 0; }
   .link { color: var(--gold); }
+  .dark { position: fixed; inset: 0; z-index: 9; background: #000; outline: none; cursor: none; }
   .cam { position: fixed; inset: 0; z-index: 5; background: #000; }
   .cam button { position: absolute; top: 8px; left: 8px; height: 44px; padding: 0 16px; border-radius: 12px; background: rgb(10 12 16 / 0.75); color: var(--gold); font-weight: 600; }
   main { height: calc(100% - var(--bar)); overflow: hidden; touch-action: none; }

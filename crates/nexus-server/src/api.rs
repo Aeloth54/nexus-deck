@@ -56,6 +56,9 @@ pub fn router() -> Router<Arc<App>> {
         .route("/api/screens/preview", get(preview))
         .route("/api/screens/show", post(show_photo))
         .route("/api/bar", get(bar).put(set_bar))
+        .route("/api/widgets", get(widgets).put(set_widgets))
+        .route("/api/fonts", get(fonts))
+        .route("/api/widgets/{id}/text", put(write_note))
         .route("/api/bar/pins", put(set_pins))
         .route("/api/bar/icons", put(set_icons))
         .route("/api/bar/icon", get(pin_icon))
@@ -585,6 +588,48 @@ async fn bar(State(app): Shared) -> Json<Value> {
     }))
 }
 
+async fn widgets(State(app): Shared) -> Json<Value> {
+    let widgets = app.desk.settings().borrow().widgets.clone();
+    let monitors = app.desk.screens.state().monitors;
+    let monitors = monitors.iter().map(|m| {
+        json!({
+            "id": m.id, "name": m.name, "primary": m.primary, "place": m.place,
+            // In points, as the widgets are drawn.
+            "w": f64::from(m.area.w) / m.scale.max(0.5), "h": f64::from(m.area.h) / m.scale.max(0.5),
+        })
+    });
+    Json(json!({ "widgets": widgets, "monitors": monitors.collect::<Vec<_>>() }))
+}
+
+async fn fonts() -> Result<Json<Vec<String>>, Oops> {
+    blocking(|| Json(nexus_screens::fonts())).await
+}
+
+async fn set_widgets(State(app): Shared, Json(new): Json<Vec<nexus_config::Widget>>) -> Answer {
+    blocking(move || {
+        app.desk.set_widgets(new)?;
+        Ok(Json(json!({})))
+    })
+    .await?
+}
+
+#[derive(Deserialize)]
+struct Note {
+    text: String,
+}
+
+async fn write_note(
+    State(app): Shared,
+    UrlPath(id): UrlPath<String>,
+    Json(new): Json<Note>,
+) -> Answer {
+    blocking(move || {
+        app.desk.write_note(&id, &new.text)?;
+        Ok(Json(json!({})))
+    })
+    .await?
+}
+
 async fn set_bar(State(app): Shared, Json(new): Json<nexus_config::Bar>) -> Answer {
     blocking(move || {
         app.desk.set_bar(new)?;
@@ -946,6 +991,7 @@ async fn system_now(State(app): Shared) -> Json<Value> {
         "phones": app.phone_list(),
         "installed": app.host.installed,
         "auto": settings.auto_update,
+        "rests": settings.deck_rests,
         "language": settings.language,
         "update": (app.host.update)(Ask::Show),
     }))
@@ -957,6 +1003,8 @@ struct System {
     faders: bool,
     autostart: bool,
     auto: bool,
+    #[serde(default)]
+    rests: bool,
     /// `None`: the language of Windows.
     language: Option<String>,
 }
@@ -977,6 +1025,9 @@ async fn system(State(app): Shared, Json(new): Json<System>) -> Answer {
     app.desk.set_startup(new.lan, new.faders)?;
     if old.auto_update != new.auto {
         app.desk.set_auto_update(new.auto)?;
+    }
+    if old.deck_rests != new.rests {
+        app.desk.set_deck_rests(new.rests)?;
     }
     if old.language != new.language {
         if new

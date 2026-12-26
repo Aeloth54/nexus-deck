@@ -1,0 +1,9 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "ground",
+  "description": "The widgets on the desktop, with their page served by Nexus on this PC.",
+  "windows": ["ground-*"],
+  "local": false,
+  "remote": { "urls": ["http://localhost:*"] },
+  "permissions": ["allow-ground-state", "allow-ground-shape", "allow-ground-lift"]
+}

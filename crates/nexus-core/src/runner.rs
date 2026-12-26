@@ -26,9 +26,12 @@ pub struct Runner {
     pub(crate) screens: Screens,
     /// Switches to a wallpaper group and remembers it.
     pub(crate) use_set: UseSet,
+    /// Keeps the PC awake, or lets it sleep; it says which one.
+    pub(crate) awake: Awake,
     pub(crate) chains: Arc<Mutex<HashMap<String, AbortHandle>>>,
 }
 
+type Awake = Arc<dyn Fn() -> Result<bool, ActionError> + Send + Sync>;
 type UseSet = Arc<dyn Fn(&str) -> Result<(), ActionError> + Send + Sync>;
 
 impl Runner {
@@ -136,6 +139,7 @@ impl Runner {
                 return self.links.spotify_play(&uri, None).await.map_err(link);
             }
             Action::NextWallpaper => self.screens.next_wallpaper(),
+            Action::KeepAwake => return (self.awake)().map(drop),
             Action::Wallpapers(set) => return (self.use_set)(&set),
             Action::PhoneScreen(on) => return self.links.phone_screen(on).await.map_err(link),
             Action::ToggleWifi => return self.radio(Radio::Wifi).await,
@@ -240,6 +244,7 @@ mod tests {
             links: Links::fake(Default::default()),
             screens: Screens::fake(Default::default()),
             use_set: Arc::new(|_| Ok(())),
+            awake: Arc::new(|| Ok(true)),
             chains: Arc::default(),
         };
         let mut state = audio.subscribe();

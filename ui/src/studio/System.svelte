@@ -8,7 +8,7 @@
   interface Update { version: string | null; checked: boolean; installing: boolean; error: string | null; when: number | null; news: { version: string; text: string }[] }
   interface Sys {
     version: string; folder: string; lan: boolean; faders: boolean; autostart: boolean
-    phone: string | null; phones: Phone[]; installed: boolean; auto: boolean; language: string | null; update: Update
+    phone: string | null; phones: Phone[]; installed: boolean; auto: boolean; rests: boolean; language: string | null; update: Update
   }
   interface Phone { id: string; name: string; since: number; here: string | null }
   interface Copy { name: string; time: number; changes: string[] | null }
@@ -40,8 +40,8 @@
 
   const restarting = () => toast(s?.installed ? tr('Nexus is restarting…') : tr('It takes effect at the next start'))
   async function change() {
-    const { lan, faders, autostart, auto, language } = s!
-    const answer = await attempt(api<{ restart: boolean }>('system', 'PUT', { lan, faders, autostart, auto, language }))
+    const { lan, faders, autostart, auto, rests, language } = s!
+    const answer = await attempt(api<{ restart: boolean }>('system', 'PUT', { lan, faders, autostart, auto, rests, language }))
     if (answer?.restart) restarting()
     if (!answer) read()
   }
@@ -137,6 +137,7 @@
   {:else if tab === 'phone'}
     <article>
       <label><span><b>{tr('Use Nexus from the phone')}</b><small>{tr('Only on the home network. Nexus restarts when you change it')}</small></span><input class="sw" type="checkbox" role="switch" bind:checked={s.lan} onchange={change} /></label>
+      <label><span><b>{tr('Go dark with the PC')}</b><small>{tr('When Windows turns the screens off the phone goes dark too. A touch turns everything on again')}</small></span><input class="sw" type="checkbox" role="switch" bind:checked={s.rests} onchange={change} /></label>
     </article>
     {#if s.phone}
       {@render pairing(s.phone)}

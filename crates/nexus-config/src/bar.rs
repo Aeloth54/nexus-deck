@@ -4,9 +4,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// What can be on the bar.
-pub const MODULES: [&str; 16] = [
+pub const MODULES: [&str; 17] = [
     "start", "desks", "apps", "media", "tray", "stats", "ai", "net", "volume", "notices", "clock",
-    "using", "weather", "battery", "light", "shot",
+    "using", "weather", "battery", "light", "shot", "awake",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -132,6 +132,10 @@ impl Bar {
         self.city = self.city.trim().chars().take(80).collect();
         let mut seen = Vec::new();
         for zone in [&mut self.start, &mut self.center, &mut self.end] {
+            // For a while turning the screens on and off was a piece of its own.
+            for id in zone.iter_mut().filter(|id| *id == "screens") {
+                "light".clone_into(id);
+            }
             zone.retain(|m| {
                 let good = MODULES.contains(&m.as_str()) && !seen.contains(m);
                 seen.push(m.clone());
@@ -157,7 +161,9 @@ mod tests {
     #[test]
     fn modules_stay_once() {
         let mut bar = Bar {
-            end: vec!["clock".into(), "apps".into(), "what".into(), "clock".into()],
+            end: ["clock", "apps", "what", "clock", "screens", "light"]
+                .map(Into::into)
+                .into(),
             layouts: [(
                 "a".into(),
                 ["rows", "no", "7:1,17:2", "full", "rows"]
@@ -169,7 +175,7 @@ mod tests {
         };
         bar.tidy();
         assert_eq!(bar.start, ["start", "apps"]);
-        assert_eq!(bar.end, ["clock"]);
+        assert_eq!(bar.end, ["clock", "light"]);
         let ids = |screen| -> Vec<_> {
             let all = bar.layouts_on(screen, 100, 200);
             all.into_iter().map(|l| l.id).collect()

@@ -4,6 +4,7 @@
 use crate::ai;
 use crate::engine::{Outcome, PORT};
 use crate::speed;
+use crate::widgets;
 use nexus_actions::Action;
 use nexus_bar::net::{self, Link, Network, Trouble, Vpn};
 use nexus_bar::notices::{self, Notice};
@@ -14,7 +15,7 @@ use nexus_bar::{
     Form, Strip, Task, clips, desks, find, live, menu, remove, rim, run, snap, snapbar, taskbar,
     using, win,
 };
-use nexus_config::{Bar, Edge, Look, Screens};
+use nexus_config::{Bar, Edge, Look, Screens, Widget};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::io::BufRead;
@@ -28,6 +29,20 @@ use tokio::process::{Child, ChildStdin, Command};
 /// After this many falls in a row the bar stays closed.
 const FALLS: usize = 3;
 const FALLS_IN: Duration = Duration::from_secs(120);
+
+/// What Nexus writes to this program.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+struct Wish {
+    bar: Bar,
+    widgets: Vec<Widget>,
+}
+
+impl Wish {
+    /// Whether there is anything to show.
+    fn any(&self) -> bool {
+        self.bar.on || !self.widgets.is_empty()
+    }
+}
 
 /// The bar on one screen.
 #[derive(Debug, Clone, PartialEq)]
@@ -160,6 +175,8 @@ enum Do {
     Forget {
         id: Option<u32>,
     },
+    /// Turns off all the screens.
+    Dim,
     /// Gives the keyboard back to the window that had it.
     Back,
     Studio,
@@ -385,6 +402,15 @@ fn bar_do(app: AppHandle, shared: tauri::State<'_, Shared>, what: Do) {
                 win::picture(film);
             });
         }
+        Do::Dim => {
+            std::thread::spawn(|| {
+                // The hand still on the mouse would turn them on again.
+                std::thread::sleep(Duration::from_millis(700));
+                if let Err(e) = nexus_actions::run(&Action::MonitorOff) {
+                    tracing::error!("screens: {e}");
+                }
+            });
+        }
         Do::Switched { id } => switch(&app, Step::Pick(id)),
         Do::Back => match shared.now().front() {
             Some(id) => nexus_bar::focus(id),
@@ -408,7 +434,7 @@ fn bar_do(app: AppHandle, shared: tauri::State<'_, Shared>, what: Do) {
     }
 }
 
-fn raw(window: &WebviewWindow) -> Option<isize> {
+pub fn raw(window: &WebviewWindow) -> Option<isize> {
     window.hwnd().ok().map(|h| h.0 as isize)
 }
 
@@ -422,13 +448,17 @@ fn arrange(app: &AppHandle) {
     let monitors = nexus_screens::monitors(&Screens::default());
     let bar = shared.now().bar.clone();
     let floating = bar.gaps && bar.look != Look::Fixed;
-    let desks = monitors.iter().filter(|_| bar.snap).map(|m| snap::Desk {
-        screen: [m.area.x, m.area.y, m.area.w, m.area.h],
-        layouts: bar.layouts_on(&m.id, m.area.w, m.area.h),
-    });
+    let desks = monitors
+        .iter()
+        .filter(|_| bar.on && bar.snap)
+        .map(|m| snap::Desk {
+            screen: [m.area.x, m.area.y, m.area.w, m.area.h],
+            layouts: bar.layouts_on(&m.id, m.area.w, m.area.h),
+        });
     snap::offer(desks.collect(), floating);
     let wanted: Vec<Spot> = monitors
         .iter()
+        .filter(|_| bar.on)
         .filter_map(|m| {
             let edge = match bar.screens.is_empty() {
                 true => m.primary.then_some(Edge::Top),
@@ -488,7 +518,7 @@ fn arrange(app: &AppHandle) {
         if there.is_some() && old.get(&label) == Some(&spot) {
             continue;
         }
-        let Some(window) = there.or_else(|| make(app, &label, shared.port)) else {
+        let Some(window) = there.or_else(|| make(app, &label)) else {
             continue;
         };
         let Some(handle) = raw(&window) else { continue };
@@ -502,8 +532,14 @@ fn arrange(app: &AppHandle) {
     tell(app);
 }
 
-fn make(app: &AppHandle, label: &str, port: u16) -> Option<WebviewWindow> {
-    let url: tauri::Url = format!("http://localhost:{port}/bar.html").parse().ok()?;
+/// A page served by Nexus.
+pub fn address(app: &AppHandle, page: &str) -> Option<tauri::Url> {
+    let port = app.state::<Shared>().port;
+    format!("http://localhost:{port}/{page}").parse().ok()
+}
+
+fn make(app: &AppHandle, label: &str) -> Option<WebviewWindow> {
+    let url = address(app, "bar.html")?;
     let made = WebviewWindowBuilder::new(app, label, WebviewUrl::External(url.clone()))
         .title("Nexus")
         .decorations(false)
@@ -535,24 +571,35 @@ fn make(app: &AppHandle, label: &str, port: u16) -> Option<WebviewWindow> {
     let _ = window.run_on_main_thread(move || {
         Strip::attach(handle, move || later(&again));
     });
-    // If Nexus was restarting just then the page isn't there: it's asked for again.
-    let (page, label) = (window.clone(), label.to_owned());
+    let name = label.to_owned();
+    insist(&window, url, move |app| {
+        app.state::<Shared>().now().ready.contains(&name)
+    });
+    Some(window)
+}
+
+/// If Nexus was restarting just then the page isn't there: it's asked for again until it's ready.
+pub fn insist(
+    window: &WebviewWindow,
+    url: tauri::Url,
+    ready: impl Fn(&AppHandle) -> bool + Send + 'static,
+) {
+    let page = window.clone();
     std::thread::spawn(move || {
         loop {
             std::thread::sleep(Duration::from_secs(4));
             let app = page.app_handle();
-            let gone = app.get_webview_window(&label).is_none();
-            if gone || app.state::<Shared>().now().ready.contains(&label) {
+            let gone = app.get_webview_window(page.label()).is_none();
+            if gone || ready(app) {
                 return;
             }
             let _ = page.navigate(url.clone());
         }
     });
-    Some(window)
 }
 
 /// Screens turn on one after the other: it waits for all of them.
-fn later(app: &AppHandle) {
+pub fn later(app: &AppHandle) {
     static LAST: Mutex<Option<Instant>> = Mutex::new(None);
     const CALM: Duration = Duration::from_millis(800);
     let mut last = LAST.lock().unwrap_or_else(PoisonError::into_inner);
@@ -575,8 +622,26 @@ fn later(app: &AppHandle) {
         for spot in app.state::<Shared>().now().spots.values_mut() {
             spot.screen = [0; 4];
         }
+        widgets::unsettle(&app);
         arrange(&app);
+        widgets::arrange(&app);
     });
+}
+
+/// Without the bar this program holds only the widgets.
+fn nothing() -> Bar {
+    Bar {
+        start: Vec::new(),
+        center: Vec::new(),
+        end: Vec::new(),
+        win_key: false,
+        clips: false,
+        alt_tab: false,
+        alone: false,
+        gaps: false,
+        snap: false,
+        ..Bar::default()
+    }
 }
 
 /// Turns on only what the bar shows.
@@ -1092,13 +1157,17 @@ pub fn run(port: u16) -> Outcome<()> {
             bar_radio,
             bar_ai,
             bar_claude,
-            bar_remover
+            bar_remover,
+            widgets::ground_state,
+            widgets::ground_shape,
+            widgets::ground_lift
         ])
         .manage(Shared {
             port,
             now: Mutex::default(),
             arranging: Mutex::default(),
         })
+        .manage(widgets::Grounds::default())
         .setup(move |app| {
             let handle = app.handle().clone();
             nexus_bar::only_one(port, move || handle.exit(0));
@@ -1113,10 +1182,15 @@ pub fn run(port: u16) -> Outcome<()> {
             std::thread::spawn(move || {
                 for line in std::io::stdin().lock().lines().map_while(Result::ok) {
                     match serde_json::from_str(&line) {
-                        Ok(bar) => {
-                            handle.state::<Shared>().now().bar = Bar::clone(&bar);
-                            arrange(&handle);
-                            services(&handle, &bar);
+                        Ok(Wish { bar, widgets }) => {
+                            let bar = if bar.on { bar } else { nothing() };
+                            let old = handle.state::<Shared>().now().bar.clone();
+                            if old != bar {
+                                handle.state::<Shared>().now().bar = bar.clone();
+                                arrange(&handle);
+                                services(&handle, &bar);
+                            }
+                            widgets::set(&handle, widgets);
                         }
                         Err(e) => tracing::error!("settings of the bar: {e}"),
                     }
@@ -1149,8 +1223,14 @@ pub async fn keep(app: Arc<nexus_server::App>) {
     // Left hidden the last time, if everything went down together.
     put_back().await;
     loop {
-        let bar = settings.borrow_and_update().bar.clone();
-        if !bar.on {
+        let wish = {
+            let now = settings.borrow_and_update();
+            Wish {
+                bar: now.bar.clone(),
+                widgets: now.widgets.clone(),
+            }
+        };
+        if !wish.any() {
             falls.clear();
             if open.is_some() {
                 close();
@@ -1162,14 +1242,14 @@ pub async fn keep(app: Arc<nexus_server::App>) {
                 falls.push(Instant::now());
             }
         }
-        if bar.on
+        if wish.any()
             && let Some((_, input)) = &mut open
-            && sent.as_ref() != Some(&bar)
-            && let Ok(mut line) = serde_json::to_string(&bar)
+            && sent.as_ref() != Some(&wish)
+            && let Ok(mut line) = serde_json::to_string(&wish)
         {
             line.push('\n');
             if input.write_all(line.as_bytes()).await.is_ok() {
-                sent = Some(bar);
+                sent = Some(wish);
             }
         }
         let ended = async {
@@ -1183,7 +1263,11 @@ pub async fn keep(app: Arc<nexus_server::App>) {
             status = ended => {
                 open = None;
                 put_back().await;
-                if settings.borrow().bar.on {
+                let wanted = {
+                    let now = settings.borrow();
+                    now.bar.on || !now.widgets.is_empty()
+                };
+                if wanted {
                     tracing::warn!("the bar closed by itself: {status:?}");
                     falls.retain(|f| f.elapsed() < FALLS_IN);
                     falls.push(Instant::now());

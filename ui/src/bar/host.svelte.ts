@@ -35,7 +35,7 @@ export interface Using { name: string; path: string; microphone: boolean; camera
 export interface Speed { stage: 'never' | 'ping' | 'down' | 'up' | 'done' | 'busy' | 'failed'; ping: number | null; down: number | null; up: number | null; when: number }
 export interface Found { name: string; path: string; folder: boolean }
 export type Power = 'lock' | 'sleep' | 'restart' | 'shutdown' | 'signout'
-type Do = { t: 'toggle' | 'minimize' | 'close'; id: number } | { t: 'launch' | 'reveal' | 'uninstall'; path: string } | { t: 'shot'; film: boolean } | { t: 'back' | 'studio' }
+type Do = { t: 'toggle' | 'minimize' | 'close'; id: number } | { t: 'launch' | 'reveal' | 'uninstall'; path: string } | { t: 'shot'; film: boolean } | { t: 'back' | 'studio' | 'dim' }
   | { t: 'hover'; id: number; on: boolean } | { t: 'show' | 'switched'; id: number } | { t: 'run'; text: string; admin: boolean }
   | { t: 'dismiss' | 'forget'; id: number | null } | { t: 'paste'; id: number }
   | { t: 'desk' | 'closedesk'; at: number } | { t: 'newdesk' } | { t: 'send'; id: number; at: number } | { t: 'power'; what: Power }

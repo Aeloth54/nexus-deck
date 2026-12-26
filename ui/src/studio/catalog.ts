@@ -78,7 +78,7 @@ export const actions: [string, string][] = [
 
 export const systems: [string, string][] = [
   ['lock', tr('Lock the PC')], ['sleep', tr('Sleep')], ['shutdown', tr('Turn off')], ['restart', tr('Restart')], ['sign_out', tr('Sign out of Windows')],
-  ['monitor_off', tr('Turn off the monitors')], ['empty_recycle_bin', tr('Empty the recycle bin')], ['show_desktop', tr('Show the desktop')],
+  ['monitor_off', tr('Turn off the monitors')], ['keep_awake', tr('Keep the PC awake, or not')], ['empty_recycle_bin', tr('Empty the recycle bin')], ['show_desktop', tr('Show the desktop')],
   ['screenshot', tr('Screenshot')], ['task_manager', tr('Task manager')], ['settings', tr('Settings')], ['file_explorer', tr('File Explorer')],
   ['toggle_wifi', tr('Wi-Fi: turn on or off')], ['toggle_bluetooth', tr('Bluetooth: turn on or off')],
   ['toggle_mic_mute', tr('Mute the microphone')], ['toggle_master_mute', tr('Mute everything')],

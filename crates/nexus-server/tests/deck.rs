@@ -341,7 +341,7 @@ async fn a_phone_gets_in_with_its_key_and_can_be_forgotten() {
             .as_str()
             .unwrap()
             .len(),
-        38
+        50
     );
     let code = next(&mut phone, "waiting").await["code"].clone();
     let asked = app.pairing.subscribe().borrow()[0].clone();
@@ -453,7 +453,7 @@ async fn from_the_tap_to_the_action_on_the_pc() {
         ],
         "only hidden pages that something can open are sent"
     );
-    assert_eq!(layout["build"].as_str().unwrap().len(), 38);
+    assert_eq!(layout["build"].as_str().unwrap().len(), 50);
     assert_eq!(layout["pages"][0]["items"][0]["i"], 1);
     assert!(
         !layout.to_string().contains("echo"),
@@ -1005,6 +1005,83 @@ async fn the_bar_keeps_its_pins() {
         .unwrap();
     let policy = page.headers()["content-security-policy"].to_str().unwrap();
     assert!(policy.contains("data:") && policy.contains("frame-ancestors 'none'"));
+}
+
+#[tokio::test]
+async fn the_deck_sleeps_with_the_screens() {
+    let audio = Audio::fake();
+    let (address, _, _, _, app) = start_app("rest", Host::default(), audio).await;
+    let open = async |studio: bool| {
+        let (mut deck, _) = connect_async(format!("ws://{address}/ws")).await.unwrap();
+        say(&mut deck, json!({"t": "hello", "studio": studio})).await;
+        deck
+    };
+    let mut deck = open(false).await;
+    assert_eq!(next(&mut deck, "rest").await["on"], false);
+    app.desk.set_deck_rests(true).unwrap();
+    app.desk.screens.power.pretend(false);
+    assert_eq!(next(&mut deck, "rest").await["on"], true);
+    assert_eq!(next(&mut open(false).await, "rest").await["on"], true);
+    say(&mut deck, json!({"t": "wake"})).await;
+    app.desk.screens.power.pretend(true);
+    assert_eq!(next(&mut deck, "rest").await["on"], false);
+
+    let mut studio = open(true).await;
+    assert_eq!(next(&mut studio, "power").await["awake"], Value::Null);
+    say(&mut studio, json!({"t": "awake", "minutes": 0})).await;
+    assert_eq!(next(&mut studio, "power").await["awake"], 0);
+    say(&mut studio, json!({"t": "awake"})).await;
+    assert_eq!(next(&mut studio, "power").await["awake"], Value::Null);
+    // The last one stays on.
+    for screen in ["a", "b"] {
+        say(
+            &mut studio,
+            json!({"t": "turn", "screen": screen, "on": false}),
+        )
+        .await;
+        let now = next(&mut studio, "power").await;
+        let its = |s: &&Value| s["id"] == screen;
+        assert_eq!(
+            now["screens"].as_array().unwrap().iter().find(its).unwrap()["off"],
+            true
+        );
+    }
+    say(
+        &mut studio,
+        json!({"t": "turn", "screen": "c", "on": false}),
+    )
+    .await;
+    next(&mut studio, "error").await;
+    let off = app.desk.screens.dark.subscribe().borrow().clone();
+    assert!(!off.contains("c"), "{off:?}");
+}
+
+#[tokio::test]
+async fn widgets_keep_what_the_notes_say() {
+    let (address, _) = start("widgets").await;
+    let http = reqwest::Client::new();
+    let url = format!("http://{address}/api/widgets");
+    let put = async |url: String, body: Value| {
+        let answer = http.put(url).json(&body).send().await.unwrap();
+        answer.status().as_u16()
+    };
+    let note = |x: f64| json!([{"id": "n", "kind": "note", "screen": "a", "x": x, "y": 0.1, "w": 0.2, "h": 0.2, "text": ""}]);
+    assert_eq!(put(url.clone(), note(0.1)).await, 200);
+    assert_eq!(
+        put(format!("{url}/n/text"), json!({"text": "milk"})).await,
+        200
+    );
+    assert_ne!(
+        put(format!("{url}/gone/text"), json!({"text": "milk"})).await,
+        200
+    );
+    assert_eq!(put(url.clone(), note(0.5)).await, 200);
+    let now: Value = reqwest::get(&url).await.unwrap().json().await.unwrap();
+    assert_eq!(
+        (&now["widgets"][0]["text"], &now["widgets"][0]["x"]),
+        (&json!("milk"), &json!(0.5))
+    );
+    assert_eq!(now["monitors"].as_array().unwrap().len(), 3);
 }
 
 #[tokio::test]

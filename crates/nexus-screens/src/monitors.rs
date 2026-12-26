@@ -10,6 +10,7 @@ use windows::Win32::Graphics::Gdi::{
     MONITORINFO, MONITORINFOEXW,
 };
 use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_BINARY, RegGetValueW};
+use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::WindowsAndMessaging::{
     EDD_GET_DEVICE_INTERFACE_NAME, MONITORINFOF_PRIMARY,
 };
@@ -45,6 +46,8 @@ pub struct Monitor {
     pub name: String,
     pub primary: bool,
     pub area: Area,
+    /// Pixels for each point, as chosen in Windows.
+    pub scale: f64,
     /// Where it is on the desk: as the user corrected it, or as worked out from Windows.
     pub place: Place,
     pub guessed: Place,
@@ -241,9 +244,19 @@ fn read(handle: HMONITOR) -> Option<Monitor> {
         },
         primary: info.monitorInfo.dwFlags & MONITORINFOF_PRIMARY != 0,
         area,
+        scale: scale(handle),
         place,
         ..Default::default()
     })
+}
+
+fn scale(handle: HMONITOR) -> f64 {
+    let (mut x, mut y) = (0, 0);
+    // SAFETY: Windows writes only the two numbers.
+    match unsafe { GetDpiForMonitor(handle, MDT_EFFECTIVE_DPI, &mut x, &mut y) } {
+        Ok(()) if x > 0 => f64::from(x) / 96.0,
+        _ => 1.0,
+    }
 }
 
 /// The monitor's identity card. `id`: `\\?\DISPLAY#model#connection#{...}`.

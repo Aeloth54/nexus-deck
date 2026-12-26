@@ -1,5 +1,5 @@
 <script module lang="ts">
-  export type Open = { what: 'start'; run?: boolean } | { what: 'media' | 'tray' | 'stats' | 'volume' | 'notices' | 'clock' | 'ai' | 'net' | 'using' | 'desks' | 'weather' | 'battery' | 'light' | 'shot' | 'clips' | 'switch' | 'blank' } | { what: 'windows' | 'menu'; path: string; /** Opened by the mouse passing by. */ peek?: boolean }
+  export type Open = { what: 'start'; run?: boolean } | { what: 'media' | 'tray' | 'stats' | 'volume' | 'notices' | 'clock' | 'ai' | 'net' | 'using' | 'desks' | 'weather' | 'battery' | 'light' | 'shot' | 'awake' | 'clips' | 'switch' | 'blank' } | { what: 'windows' | 'menu'; path: string; /** Opened by the mouse passing by. */ peek?: boolean }
   export interface On { show(e: Event, next: Open): void; menu(e: MouseEvent, next: Open): void; icon(e: MouseEvent, icon: TrayIcon, touch: Touch): void; shut(): void; /** The mouse on an app, or away from it. */ hover(el: Element | null, app?: App): void }
 </script>
 
@@ -10,6 +10,7 @@
   import { clock } from '../clock.svelte'
   import { media, mute, pc, wheel } from '../link.svelte'
   import type { Arranger } from './arrange.svelte'
+  import { remains } from './awake'
   import { act, ai, apps, bar, deskName, icons, link, orderPins, wantIcon, type App, type Touch, type TrayIcon } from './host.svelte'
   import Icon from '../Icon.svelte'
   import { modules, ZONES } from './modules'
@@ -98,8 +99,10 @@
   const sky = $derived(pc.weather[bar.city])
   /** The one that ends first. */
   const low = $derived(pc.batteries.reduce<(typeof pc.batteries)[number] | null>((a, b) => (a && a.level <= b.level ? a : b), null))
+  const awake = $derived(pc.power.awake !== null)
+  const left = $derived(awake && remains(pc.power.awake!, clock.now))
   /** Pieces that now have nothing to show. */
-  const blank = (id: string) => (id === 'start' && !bar.menu) || (id === 'tray' && !bar.tray?.length) || (id === 'media' && !pc.media) || (id === 'using' && !bar.using.length) || (id === 'apps' && !list.length) || (id === 'battery' && !low) || (id === 'light' && !pc.volumes['light:*'])
+  const blank = (id: string) => (id === 'start' && !bar.menu) || (id === 'tray' && !bar.tray?.length) || (id === 'media' && !pc.media) || (id === 'using' && !bar.using.length) || (id === 'apps' && !list.length) || (id === 'battery' && !low)
 </script>
 
 {#snippet piece(id: string)}
@@ -182,10 +185,13 @@
     <button class="volume" title="{low.name}: {low.level}%" aria-label={tr('Batteries')} onclick={(e) => on.show(e, { what: 'battery' })}>
       <span class="thing"><Icon icon={low.icon} /></span><b class={{ full: low.level <= 20 && !low.charging }}>{low.level}%</b>
     </button>
-  {:else if id === 'light' && pc.volumes['light:*']}
-    <button class="key" title={tr('Brightness: {0}%. The wheel changes it.', pc.volumes['light:*'].level)} aria-label={tr('Brightness')} onclick={(e) => on.show(e, { what: 'light' })} onwheel={(e) => wheel(e, 'light:*')}><i class="fa-solid fa-sun"></i></button>
+  {:else if id === 'light'}
+    {const all = $derived(pc.volumes['light:*']?.level)}
+    <button class={['key', 'cup', { lit: pc.power.screens.some((s) => s.off) }]} title={all == null ? tr('Displays') : tr('Displays. Brightness: {0}%, the wheel changes it.', all)} aria-label={tr('Displays')} onclick={(e) => on.show(e, { what: 'light' })} onwheel={(e) => all != null && wheel(e, 'light:*')}><i class="fa-solid fa-display"></i></button>
   {:else if id === 'shot'}
     <button class="key" title={tr('Picture of the screen. Right click: video and folder.')} aria-label={tr('Picture of the screen')} onclick={() => (on.shut(), act({ t: 'shot', film: false }))} oncontextmenu={(e) => on.menu(e, { what: 'shot' })}><i class="fa-solid fa-camera"></i></button>
+  {:else if id === 'awake'}
+    <button class={['key', 'cup', { lit: awake, wide: left }]} title={awake ? tr('The PC stays awake') : tr('Keep the PC awake')} aria-label={tr('Keep the PC awake')} aria-pressed={awake} onclick={(e) => on.show(e, { what: 'awake' })}><i class="fa-solid fa-mug-hot"></i>{#if left}<b>{left}</b>{/if}</button>
   {:else if id === 'clock'}
     <button class="clock" onclick={(e) => on.show(e, { what: 'clock' })}><span>{date}</span><b>{clock.time}</b></button>
   {/if}
@@ -262,6 +268,8 @@
   .upright :is(.on, .calls)::after { width: 3px; height: 18px; }
   .app small { position: absolute; right: 3px; top: 1px; font-size: 10px; color: var(--dim); }
   .bar .key { width: 32px; padding: 0; justify-content: center; }
+  .bar .wide { width: auto; padding: 0 8px; }
+  .bar .lit i { color: var(--gold); }
   .upright .key { width: 44px; min-height: 30px; }
   .bar .first i { color: var(--blue); font-size: 16px; }
   .desks { display: flex; flex: none; gap: 1px; }

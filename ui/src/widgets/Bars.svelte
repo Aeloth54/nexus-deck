@@ -1,0 +1,95 @@
+<!-- What can be heard, from the lowest notes on the left to the highest. -->
+<script lang="ts">
+  import { hear, type Wave } from './ground.svelte'
+  import { fewer, type Look } from './look'
+
+  /** `sample`: in the Studio, where nobody listens. */
+  let { wave, look, sample = false }: { wave: Wave; look: Look; sample?: boolean } = $props()
+  let canvas: HTMLCanvasElement
+  const COUNT = 48
+  const still = Array.from({ length: COUNT }, (_, i) => Math.max(0, 30 + 26 * Math.sin(i / 2.7) + 22 * Math.sin(i * 1.9) + (COUNT - i) / 3))
+  let last: number[] = []
+
+  function draw(heard: number[]) {
+    last = heard
+    const pen = canvas.getContext('2d')!
+    const { width, height } = canvas
+    const bars = fewer(heard, look.bars, look.gain)
+    const each = width / bars.length
+    const thick = Math.max(1, (each * look.thick) / 100)
+    pen.clearRect(0, 0, width, height)
+    const fade = pen.createLinearGradient(0, 0, width, 0)
+    fade.addColorStop(0, look.accent)
+    fade.addColorStop(1, look.second || look.accent)
+    pen.fillStyle = pen.strokeStyle = fade
+    pen.lineCap = pen.lineJoin = 'round'
+    pen.beginPath()
+    if (look.style === 'line') {
+      const line = Math.max(2, height * 0.004 * Math.sqrt(look.thick))
+      const y = (bar: number) => height - line - bar * (height - line * 2)
+      const step = width / Math.max(1, bars.length - 1)
+      pen.moveTo(0, y(bars[0]))
+      // Through the middle of each stretch: no corners.
+      for (let i = 1; i < bars.length; i++) pen.quadraticCurveTo((i - 1) * step, y(bars[i - 1]), (i - 0.5) * step, (y(bars[i - 1]) + y(bars[i])) / 2)
+      pen.lineTo(width, y(bars.at(-1)!))
+      pen.lineWidth = line
+      pen.stroke()
+      pen.lineTo(width, height)
+      pen.lineTo(0, height)
+      pen.globalAlpha = 0.28
+      pen.fill()
+      pen.globalAlpha = 1
+    } else if (look.style === 'ring') {
+      const side = Math.min(width, height) / 2
+      const inner = side * 0.52
+      // The same on both sides, so that it closes without a jump.
+      const round = [...bars, ...[...bars].reverse()]
+      pen.lineWidth = Math.max(1, (((2 * Math.PI * inner) / round.length) * look.thick) / 100)
+      const room = side - inner - pen.lineWidth
+      round.forEach((bar, i) => {
+        const angle = ((i + 0.5) / round.length) * 2 * Math.PI + Math.PI / 2
+        const [x, y] = [Math.cos(angle), Math.sin(angle)]
+        const far = inner + Math.max(0.01, bar) * room
+        pen.moveTo(width / 2 + x * inner, height / 2 + y * inner)
+        pen.lineTo(width / 2 + x * far, height / 2 + y * far)
+      })
+      pen.stroke()
+    } else if (look.style === 'blocks') {
+      const gap = Math.max(1, each - thick)
+      const tall = Math.max(2, Math.min(thick * 0.6, height / 8))
+      const most = Math.max(1, Math.floor((height + gap) / (tall + gap)))
+      bars.forEach((bar, i) => {
+        for (let n = 0; n < Math.max(1, Math.round(bar * most)); n++) pen.rect(i * each + (each - thick) / 2, height - tall - n * (tall + gap), thick, tall)
+      })
+      pen.fill()
+    } else {
+      bars.forEach((bar, i) => {
+        // In silence a thin line stays.
+        const tall = Math.max(Math.min(thick, height), bar * height)
+        const top = look.style === 'rise' ? height - tall : (height - tall) / 2
+        pen.roundRect(i * each + (each - thick) / 2, top, thick, tall, look.style === 'rise' ? [thick / 2, thick / 2, 0, 0] : thick / 2)
+      })
+      pen.fill()
+    }
+  }
+  $effect(() => {
+    const watch = new ResizeObserver(() => {
+      canvas.width = Math.max(1, Math.round(canvas.clientWidth * devicePixelRatio))
+      canvas.height = Math.max(1, Math.round(canvas.clientHeight * devicePixelRatio))
+      draw(last.length ? last : sample ? still : new Array(COUNT).fill(0))
+    })
+    watch.observe(canvas)
+    const deaf = sample ? undefined : hear(wave, draw)
+    return () => (watch.disconnect(), deaf?.())
+  })
+  $effect(() => {
+    void look
+    if (last.length) draw(last)
+  })
+</script>
+
+<canvas bind:this={canvas} aria-hidden="true"></canvas>
+
+<style>
+  canvas { display: block; width: 100%; height: 100%; }
+</style>

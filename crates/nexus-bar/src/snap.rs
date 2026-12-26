@@ -257,6 +257,8 @@ struct Drag {
     window: HWND,
     desks: Vec<Desk>,
     from: POINT,
+    /// Where the window was.
+    first: RECT,
     /// A window already at the top doesn't open the panel until it really moves.
     ready: bool,
     panel: Option<Panel>,
@@ -279,18 +281,11 @@ impl Drag {
             }
             // A program running as administrator doesn't listen to the others.
             SetWindowPos(window, None, 0, 0, 0, 0, still).ok()?;
-            let place = LPARAM((at.y as isize) << 16 | (at.x as isize & 0xffff));
-            let mut hit = 0usize;
-            let how = SMTO_ABORTIFHUNG | SMTO_BLOCK;
-            let hit_at = Some(&raw mut hit);
-            SendMessageTimeoutW(window, WM_NCHITTEST, WPARAM(0), place, how, 60, hit_at);
-            if (HTLEFT..=HTBOTTOMRIGHT).contains(&(hit as u32)) {
-                return None;
-            }
         }
         Some(Self {
             window,
             desks,
+            first: whole(window)?,
             from: at,
             ready: false,
             panel: None,
@@ -301,6 +296,15 @@ impl Drag {
     fn step(&mut self, sheets: &Sheets) {
         // Released: what was chosen stays so until Windows says that it's over.
         if !pressed() {
+            return;
+        }
+        // Some programs draw their own arrows, and `sizing` doesn't know them.
+        if whole(self.window).is_some_and(|now| stretched(self.first, now)) {
+            self.desks.clear();
+            if self.panel.take().is_some() {
+                self.chosen = None;
+                sheets.close();
+            }
             return;
         }
         let at = mouse();
@@ -392,6 +396,13 @@ impl Drag {
             let _ = unsafe { SetWindowPos(window, None, left, whole.top, old.0, old.1, how) };
         }
     }
+}
+
+/// Pulled up by its top edge, or by a corner of it: the bottom doesn't move. Lower down the panel
+/// never opens.
+fn stretched(first: RECT, now: RECT) -> bool {
+    let sides = first.left == now.left || first.right == now.right;
+    first.bottom == now.bottom && first.top != now.top && sides
 }
 
 /// The mouse has the arrows that change the size of a window.
@@ -977,6 +988,23 @@ mod tests {
         let new = loosen(&mine.map(|r| (r, false)), work, 6);
         assert_eq!((new[0].right, new[1].left), (-704, -698));
         assert_eq!(loosen(&[(mine[0], false)], work, 6), mine[..1]);
+    }
+
+    #[test]
+    fn a_window_pulled_by_its_edge_is_not_moved() {
+        let at = |left, top, right, bottom| RECT {
+            left,
+            top,
+            right,
+            bottom,
+        };
+        let first = at(100, 100, 500, 400);
+        assert!(stretched(first, at(100, 20, 500, 400)));
+        assert!(stretched(first, at(80, 20, 500, 400)));
+        assert!(!stretched(first, at(100, 20, 500, 320)));
+        assert!(!stretched(first, first));
+        // A maximized window goes back to its size as soon as it's moved.
+        assert!(!stretched(at(0, 0, 1920, 1040), at(300, 2, 1100, 602)));
     }
 
     #[test]

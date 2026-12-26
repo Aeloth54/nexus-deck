@@ -261,6 +261,24 @@
           "markdownDescription": "Enables the bar_windows command without any pre-configured scope."
         },
         {
+          "description": "Enables the ground_lift command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-ground-lift",
+          "markdownDescription": "Enables the ground_lift command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the ground_shape command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-ground-shape",
+          "markdownDescription": "Enables the ground_shape command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the ground_state command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-ground-state",
+          "markdownDescription": "Enables the ground_state command without any pre-configured scope."
+        },
+        {
           "description": "Denies the bar_ai command without any pre-configured scope.",
           "type": "string",
           "const": "deny-bar-ai",
@@ -397,6 +415,24 @@
           "type": "string",
           "const": "deny-bar-windows",
           "markdownDescription": "Denies the bar_windows command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the ground_lift command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-ground-lift",
+          "markdownDescription": "Denies the ground_lift command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the ground_shape command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-ground-shape",
+          "markdownDescription": "Denies the ground_shape command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the ground_state command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-ground-state",
+          "markdownDescription": "Denies the ground_state command without any pre-configured scope."
         },
         {
           "description": "Default core plugins set.\n#### This default permission set includes:\n\n- `core:path:default`\n- `core:event:default`\n- `core:window:default`\n- `core:webview:default`\n- `core:app:default`\n- `core:image:default`\n- `core:resources:default`\n- `core:menu:default`\n- `core:tray:default`",

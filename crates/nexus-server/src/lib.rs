@@ -208,7 +208,7 @@ struct Ui;
 
 /// Hash of the interface: if it changes, decks already open reload.
 fn ui_build() -> String {
-    let pages = ["index.html", "studio.html", "bar.html"]
+    let pages = ["index.html", "studio.html", "bar.html", "ground.html"]
         .into_iter()
         .filter_map(Ui::get);
     pages
@@ -241,6 +241,8 @@ pub async fn serve(listener: TcpListener, app: Arc<App>) -> std::io::Result<()> 
     tokio::spawn(async move { follow.desk.follow_home().await });
     let follow = app.clone();
     tokio::spawn(async move { follow.desk.follow_likes().await });
+    let follow = app.clone();
+    tokio::spawn(async move { follow.desk.follow_awake().await });
     axum::serve(
         gate::Gate::new(listener),
         router(app).into_make_service_with_connect_info::<gate::Peer>(),
@@ -254,8 +256,8 @@ async fn guard(mut request: Request, next: Next) -> Response {
         let peer = ConnectInfo(peer.0);
         request.extensions_mut().insert(peer);
     }
-    // The bar also talks to the program that holds it, which gives it the icons of the open apps.
-    let bar = request.uri().path() == "/bar.html";
+    // The bar and the widgets also talk to the program that holds them.
+    let bar = matches!(request.uri().path(), "/bar.html" | "/ground.html");
     if !access::same_site(request.headers()) {
         return StatusCode::FORBIDDEN.into_response();
     }

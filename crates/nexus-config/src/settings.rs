@@ -1,8 +1,9 @@
 //! Settings of the new Nexus, in a file of its own: the Python app's `config.json` isn't touched.
 
-use crate::{Bar, Config, ConfigError, Screens};
+use crate::{Bar, Config, ConfigError, Screens, Widget};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use std::collections::BTreeSet;
 use std::path::Path;
 
 /// How many the multiplexer can take.
@@ -10,6 +11,8 @@ pub const FADERS_MAX: usize = 16;
 /// How many the new board (rev D) has.
 const FADERS: usize = 6;
 const MIC: &str = "mic";
+/// The PC stays awake until someone says otherwise.
+pub const ALWAYS: i64 = 0;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Settings {
@@ -32,6 +35,17 @@ pub struct Settings {
     pub screens: Screens,
     #[serde(default)]
     pub bar: Bar,
+    #[serde(default)]
+    pub widgets: Vec<Widget>,
+    /// The PC doesn't sleep and its screens stay on until this moment, in milliseconds since 1970.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub awake: Option<i64>,
+    /// The deck goes dark when Windows turns the screens off.
+    #[serde(default)]
+    pub deck_rests: bool,
+    /// Screens to cover in black instead of turning them off.
+    #[serde(default)]
+    pub black: BTreeSet<String>,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -41,12 +55,19 @@ fn yes() -> bool {
 }
 
 impl Settings {
+    /// Whether the PC must stay awake now.
+    pub fn is_awake(&self, now: i64) -> bool {
+        self.awake
+            .is_some_and(|until| until == ALWAYS || now < until)
+    }
+
     /// Reads the settings, or starts from the Python app's assignments if there are none yet.
     pub fn load(path: &Path, config: &Config) -> Result<Self, ConfigError> {
         match std::fs::read_to_string(path) {
             Ok(text) => {
                 let mut settings: Self = serde_json::from_str(&text)?;
                 settings.faders.truncate(FADERS_MAX);
+                settings.bar.tidy();
                 Ok(settings)
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::import(config)),
@@ -75,6 +96,10 @@ impl Settings {
             language: None,
             screens: Screens::default(),
             bar: Bar::default(),
+            widgets: Vec::new(),
+            awake: None,
+            deck_rests: false,
+            black: BTreeSet::new(),
             extra: Map::new(),
         };
         settings.resize(settings.faders.len().max(FADERS));

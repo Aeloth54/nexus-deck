@@ -7,11 +7,13 @@ mod screens;
 mod settings;
 pub mod snap;
 pub mod store;
+pub mod widgets;
 
 pub use bar::{Bar, Edge, Look, Pin};
 use nexus_text::tr;
 pub use screens::{Panel, Place, Screens, View, WallSet};
-pub use settings::{FADERS_MAX, Settings};
+pub use settings::{ALWAYS, FADERS_MAX, Settings};
+pub use widgets::Widget;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};

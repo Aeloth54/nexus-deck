@@ -33,6 +33,22 @@ In **Studio → Connections → Calendars**, choose those of Home Assistant or p
 
 ![The calendar under the clock of the bar, and an appointment opened](.github/images/calendars.png)
 
+## Widgets on the desktop
+
+In **Studio → Widgets** put a clock, notes to write on, the wave of the sound or of the microphone, CPU, GPU and RAM or your appointments on any screen, above the wallpaper and below the icons. Drag them on the small picture of the screen, where they align with its edges, its middle and each other; the corner changes their size. A click on a note, or on the appointments, brings them up to write or to open one.
+
+Each one has its own look: ready ones to pick with a click, five clocks, five waves, rings, bars or numbers for the PC, any font you have, and the colors, the background and how much it covers, the border, the shadow. With one button all the others follow.
+
+![A desktop with clocks, meters, a note, the appointments and the wave of the sound](.github/images/widgets.png)
+
+![A widget lining up with the note beside it, and the choices for its look](.github/images/studio-widgets.png)
+
+They work without the bar too, and without any widget nothing runs. The waves are only drawn, never recorded, and Nexus listens only while they can be seen: for the microphone Windows shows that it's in use.
+
+## The phone sleeps with the PC
+
+Turn on **Studio → System → Go dark with the PC**: when Windows turns the screens off, the phone goes dark too. Touch it and both wake up, as with the mouse.
+
 ## The brightness of the monitors
 
 Put a slider on the deck, on a real fader or on the bar, for one monitor or for all. It works with external monitors that accept commands from the PC (DDC/CI, often to be turned on in the monitor's own menu), not with the screens of laptops.
@@ -47,9 +63,13 @@ It holds the open and pinned apps, music, the icons next to the clock with their
 
 **Microphone and camera**: an icon appears while an app is using them, and says which one.
 
-**Weather, batteries and brightness**: add them from **Studio → Bar**. The weather has the next hours and days, the brightness has a slider for each monitor.
+**Weather and batteries**: add them from **Studio → Bar**. The weather has the next hours and days.
 
 ![The weather and the brightness of the monitors open from the bar](.github/images/panels.png)
+
+**Keep the PC awake**: the cup stops Windows from sleeping and from turning the screens off, for 30 minutes, 1 hour, 2 hours or until you say so. It shows the time left. It can also be a button of the deck.
+
+**Displays**: every monitor with its brightness and its switch. Turn off a single one and leave the others on. The windows stay where they are. If a monitor doesn't accept the command, Nexus covers it in black; you can also choose that for a monitor that moves its windows elsewhere when it's off. A click on the black turns it on again. Add both from **Studio → Bar**.
 
 **Pictures of the screen**: a click starts the Snipping Tool of Windows, a right click offers a video or the folder of the pictures. Add it from **Studio → Bar**.
 

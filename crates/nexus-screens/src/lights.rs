@@ -18,6 +18,8 @@ use windows::Win32::Graphics::Gdi::HMONITOR;
 pub const ALL: &str = "*";
 /// The code of the brightness in the language of the monitors.
 const BRIGHTNESS: u8 = 0x10;
+/// And that of being on or off.
+pub(crate) const POWER: u8 = 0xD6;
 /// A monitor that has just been asked something wants a moment before the next question.
 const REST: Duration = Duration::from_millis(50);
 const TRIES: usize = 3;
@@ -163,7 +165,9 @@ fn run(inbox: &mpsc::Receiver<Ask>, state: &watch::Sender<Levels>) {
         let levels = together(&screens, |_, screen| read(screen));
         let mut found = Levels::new();
         for (at, ((screen, name), level)) in screens.iter().zip(names).zip(levels).enumerate() {
-            if let Some(level) = level {
+            // One that is turned off doesn't answer: it keeps the level it had.
+            let known = || state.borrow().get(&screen.id).map(|light| light.level);
+            if let Some(level) = level.or_else(known) {
                 found.insert(screen.id.clone(), Light { name, level, at });
             }
         }
@@ -212,7 +216,7 @@ fn check(
 }
 
 /// Every monitor on its own cable, at the same time.
-fn together<T: Send>(
+pub(crate) fn together<T: Send>(
     screens: &[Handle],
     work: impl Fn(usize, &Handle) -> Option<T> + Sync,
 ) -> Vec<Option<T>> {
@@ -240,14 +244,14 @@ fn names(screens: &[Handle]) -> Vec<String> {
 }
 
 /// Current and highest value.
-fn ask(monitor: &PHYSICAL_MONITOR) -> Option<(u32, u32)> {
+fn ask(monitor: &PHYSICAL_MONITOR, code: u8) -> Option<(u32, u32)> {
     for _ in 0..TRIES {
         let (mut now, mut most) = (0, 0);
         // SAFETY: the handle is open, and Windows writes only the two numbers.
         let done = unsafe {
             GetVCPFeatureAndVCPFeatureReply(
                 monitor.hPhysicalMonitor,
-                BRIGHTNESS,
+                code,
                 None,
                 &mut now,
                 Some(&mut most),
@@ -262,14 +266,30 @@ fn ask(monitor: &PHYSICAL_MONITOR) -> Option<(u32, u32)> {
 }
 
 fn read(screen: &Handle) -> Option<u8> {
-    let (now, most) = with(screen, ask)?;
+    let (now, most) = with(screen, |m| ask(m, BRIGHTNESS))?;
     Some(percent(now, most))
+}
+
+/// The value of one of its codes, if it knows it.
+pub(crate) fn value(screen: &Handle, code: u8) -> Option<u32> {
+    with(screen, |m| ask(m, code)).map(|(now, _)| now & 0xff)
+}
+
+/// `false` if the monitor refuses it.
+pub(crate) fn command(screen: &Handle, code: u8, value: u32) -> bool {
+    let done = with(screen, |monitor| {
+        // SAFETY: the handle is open.
+        let done = unsafe { SetVCPFeature(monitor.hPhysicalMonitor, code, value) };
+        std::thread::sleep(REST);
+        (done != 0).then_some(())
+    });
+    done.is_some()
 }
 
 /// Returns the highest value, to give it back the next time.
 fn write(screen: &Handle, level: u8, top: Option<u32>) -> Option<u32> {
     let done = with(screen, |monitor| {
-        let most = top.or_else(|| Some(ask(monitor)?.1))?;
+        let most = top.or_else(|| Some(ask(monitor, BRIGHTNESS)?.1))?;
         let value = (u32::from(level) * most + 50) / 100;
         // SAFETY: the handle is open.
         let done = unsafe { SetVCPFeature(monitor.hPhysicalMonitor, BRIGHTNESS, value) };

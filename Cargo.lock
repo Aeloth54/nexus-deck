@@ -2265,7 +2265,7 @@ checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 
 [[package]]
 name = "nexus-actions"
-version = "0.1.55"
+version = "0.1.58"
 dependencies = [
  "nexus-config",
  "nexus-text",
@@ -2276,7 +2276,7 @@ dependencies = [
 
 [[package]]
 name = "nexus-app"
-version = "0.1.55"
+version = "0.1.58"
 dependencies = [
  "base64 0.23.1",
  "minisign-verify",
@@ -2309,7 +2309,7 @@ dependencies = [
 
 [[package]]
 name = "nexus-apps"
-version = "0.1.55"
+version = "0.1.58"
 dependencies = [
  "tokio",
  "tracing",
@@ -2318,7 +2318,7 @@ dependencies = [
 
 [[package]]
 name = "nexus-audio"
-version = "0.1.55"
+version = "0.1.58"
 dependencies = [
  "tokio",
  "tracing",
@@ -2328,7 +2328,7 @@ dependencies = [
 
 [[package]]
 name = "nexus-bar"
-version = "0.1.55"
+version = "0.1.58"
 dependencies = [
  "base64 0.23.1",
  "image",
@@ -2342,7 +2342,7 @@ dependencies = [
 
 [[package]]
 name = "nexus-config"
-version = "0.1.55"
+version = "0.1.58"
 dependencies = [
  "nexus-text",
  "serde",
@@ -2352,7 +2352,7 @@ dependencies = [
 
 [[package]]
 name = "nexus-core"
-version = "0.1.55"
+version = "0.1.58"
 dependencies = [
  "nexus-actions",
  "nexus-apps",
@@ -2370,7 +2370,7 @@ dependencies = [
 
 [[package]]
 name = "nexus-extras"
-version = "0.1.55"
+version = "0.1.58"
 dependencies = [
  "getrandom 0.4.4",
  "image",
@@ -2385,7 +2385,7 @@ dependencies = [
 
 [[package]]
 name = "nexus-faders"
-version = "0.1.55"
+version = "0.1.58"
 dependencies = [
  "nexus-text",
  "serde",
@@ -2398,7 +2398,7 @@ dependencies = [
 
 [[package]]
 name = "nexus-files"
-version = "0.1.55"
+version = "0.1.58"
 dependencies = [
  "memchr",
  "memmap2",
@@ -2409,7 +2409,7 @@ dependencies = [
 
 [[package]]
 name = "nexus-links"
-version = "0.1.55"
+version = "0.1.58"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -2429,7 +2429,7 @@ dependencies = [
 
 [[package]]
 name = "nexus-screens"
-version = "0.1.55"
+version = "0.1.58"
 dependencies = [
  "getrandom 0.4.4",
  "image",
@@ -2444,7 +2444,7 @@ dependencies = [
 
 [[package]]
 name = "nexus-server"
-version = "0.1.55"
+version = "0.1.58"
 dependencies = [
  "axum",
  "futures-util",
@@ -2478,7 +2478,7 @@ dependencies = [
 
 [[package]]
 name = "nexus-text"
-version = "0.1.55"
+version = "0.1.58"
 dependencies = [
  "serde_json",
  "windows 0.101.0",

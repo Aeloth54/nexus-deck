@@ -61,6 +61,8 @@ pub enum Action {
     SignOut,
     EmptyBin,
     MonitorOff,
+    /// The PC stays awake, or can sleep again.
+    KeepAwake,
     ToggleWifi,
     ToggleBluetooth,
     Chain(Vec<Step>),
@@ -258,6 +260,7 @@ pub fn plan(button: &Button) -> Result<Action, ActionError> {
             "sign_out" => Ok(Action::SignOut),
             "empty_recycle_bin" => Ok(Action::EmptyBin),
             "monitor_off" => Ok(Action::MonitorOff),
+            "keep_awake" => Ok(Action::KeepAwake),
             "toggle_wifi" => Ok(Action::ToggleWifi),
             "toggle_bluetooth" => Ok(Action::ToggleBluetooth),
             "screenshot" => keyboard::combos("win+shift+s").map(Action::Keys),
@@ -332,6 +335,7 @@ pub fn run(action: &Action) -> Result<(), ActionError> {
         | Action::NextWallpaper
         | Action::Wallpapers(_)
         | Action::PhoneScreen(_)
+        | Action::KeepAwake
         | Action::Chain(_)
         | Action::ToggleMicMute
         | Action::NextOutput

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-ground-state"
+description = "Enables the ground_state command without any pre-configured scope."
+commands.allow = ["ground_state"]
+
+[[permission]]
+identifier = "deny-ground-state"
+description = "Denies the ground_state command without any pre-configured scope."
+commands.deny = ["ground_state"]

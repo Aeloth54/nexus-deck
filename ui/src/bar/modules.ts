@@ -11,8 +11,9 @@ export const modules: Record<string, [string, string]> = {
   tray: [tr('App icons'), 'fa-icons'], stats: [tr('Meters'), 'fa-microchip'], ai: [tr('AI limits'), 'fa-robot'],
   desks: [tr('Desktops#virtual'), 'fa-clone'], using: [tr('Microphone and camera'), 'fa-microphone'],
   net: [tr('Network'), 'fa-wifi'], volume: [tr('Volume'), 'fa-volume-high'],
-  weather: [tr('Weather'), 'fa-cloud-sun'], battery: [tr('Batteries'), 'fa-battery-half'], light: [tr('Brightness'), 'fa-sun'],
+  weather: [tr('Weather'), 'fa-cloud-sun'], battery: [tr('Batteries'), 'fa-battery-half'], light: [tr('Displays'), 'fa-display'],
   shot: [tr('Picture of the screen'), 'fa-camera'],
+  awake: [tr('Keep the PC awake'), 'fa-mug-hot'],
   notices: [tr('Notifications'), 'fa-bell'], clock: [tr('Clock'), 'fa-clock'],
 }
 

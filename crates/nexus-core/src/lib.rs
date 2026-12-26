@@ -11,7 +11,9 @@ pub use runner::Runner;
 use nexus_actions::{Action, ActionError};
 use nexus_apps::{Apps, Exe, Playing};
 use nexus_audio::{APP, Audio, MASTER, MIC, Target, Targets};
-use nexus_config::{Button, Config, ConfigError, FADERS_MAX, Settings, store};
+use nexus_config::{
+    ALWAYS, Button, Config, ConfigError, FADERS_MAX, Settings, Widget, store, widgets,
+};
 use nexus_extras::{Extras, Needs, Radio, sensors};
 use nexus_faders::Faders;
 use nexus_links::Links;
@@ -171,6 +173,20 @@ impl Desk {
                 Ok(())
             }
         };
+        let awake = {
+            let (settings, path) = (settings.clone(), settings_path.clone());
+            let changing = changing.clone();
+            move || {
+                let _one = changing.lock().unwrap_or_else(PoisonError::into_inner);
+                let mut new = settings.borrow().clone();
+                let on = !new.is_awake(now_ms());
+                new.awake = on.then_some(ALWAYS);
+                new.save(&path)
+                    .map_err(|e| ActionError::Failed(e.to_string()))?;
+                settings.send_replace(new);
+                Ok(on)
+            }
+        };
         let desk = Self {
             faders,
             runner: Runner {
@@ -180,6 +196,7 @@ impl Desk {
                 links: links.clone(),
                 screens: screens.clone(),
                 use_set: Arc::new(use_set),
+                awake: Arc::new(awake),
                 chains: Arc::default(),
             },
             links,
@@ -404,6 +421,98 @@ impl Desk {
         })?;
         self.screens.configure(screens);
         Ok(())
+    }
+
+    /// The widgets on the desktop, without what the notes say.
+    pub fn set_widgets(&self, new: Vec<Widget>) -> Result<(), ConfigError> {
+        self.change(|s| s.widgets = widgets::tidy(new, &s.widgets))
+    }
+
+    /// What a note says.
+    pub fn write_note(&self, id: &str, text: &str) -> Result<(), ConfigError> {
+        self.try_change(|s| match widgets::write(&mut s.widgets, id, text) {
+            true => Ok(()),
+            false => Err(ConfigError::Stale),
+        })
+    }
+
+    /// For how many minutes the PC stays awake: `Some(0)` always, `None` no longer.
+    pub fn keep_awake(&self, minutes: Option<u32>) -> Result<(), ConfigError> {
+        let until = |m| match m {
+            0 => ALWAYS,
+            _ => now_ms() + i64::from(m) * 60_000,
+        };
+        self.change(|s| s.awake = minutes.map(until))
+    }
+
+    pub fn set_deck_rests(&self, on: bool) -> Result<(), ConfigError> {
+        self.change(|s| s.deck_rests = on)
+    }
+
+    /// Whether that screen is covered in black instead of being turned off.
+    pub fn set_black(&self, screen: &str, on: bool) -> Result<(), ConfigError> {
+        self.change(|s| {
+            if on {
+                s.black.insert(screen.to_owned());
+            } else {
+                s.black.remove(screen);
+            }
+        })?;
+        let dark = &self.screens.dark;
+        if dark.subscribe().borrow().contains(screen) {
+            dark.on(screen);
+        }
+        Ok(())
+    }
+
+    /// Turns one screen on or off. The last one stays on, or nobody could turn the others on again.
+    pub fn turn_screen(&self, screen: &str, on: bool) -> Result<(), String> {
+        let dark = &self.screens.dark;
+        if on {
+            dark.on(screen);
+            return Ok(());
+        }
+        let monitors = self.screens.state().monitors;
+        let off = dark.subscribe().borrow().clone();
+        let left = |id: &String| id != screen && !off.contains(id);
+        if !monitors.iter().any(|m| left(&m.id)) {
+            return Err(tr!("One screen has to stay on").into());
+        }
+        dark.off(screen, self.settings.borrow().black.contains(screen));
+        Ok(())
+    }
+
+    /// Whether the decks should be dark: the screens of the PC are off, and they go with them.
+    pub fn rests(&self) -> bool {
+        self.settings.borrow().deck_rests && !*self.screens.power.lit().borrow()
+    }
+
+    /// Keeps the PC awake for as long as it was asked. Never ends.
+    pub async fn follow_awake(&self) {
+        /// The clock may change, and during sleep timers stop.
+        const LOOK: Duration = Duration::from_secs(20);
+        let mut settings = self.settings();
+        loop {
+            let now = settings.borrow_and_update().clone();
+            let on = now.is_awake(now_ms());
+            self.screens.power.stay_awake(on);
+            if now.awake.is_some() && !on {
+                if let Err(e) = self.change(|s| s.awake = s.awake.filter(|_| s.is_awake(now_ms())))
+                {
+                    tracing::warn!("{e}");
+                    sleep(LOOK).await;
+                }
+                continue;
+            }
+            let left = now.awake.filter(|t| *t != ALWAYS).map(|t| t - now_ms());
+            let wait = left.map_or(LOOK, |ms| {
+                Duration::from_millis(ms.max(0) as u64 + 50).min(LOOK)
+            });
+            tokio::select! {
+                changed = settings.changed() => if changed.is_err() { return },
+                () = sleep(wait), if left.is_some() => {}
+            }
+        }
     }
 
     /// The bar, without its pinned apps and icons: those change from the bar itself.
@@ -651,6 +760,14 @@ impl Desk {
                     false => tr!("Removed from your favorites: {title}", title = title),
                 };
                 return Ok(Pressed::Said(said));
+            }
+            Action::KeepAwake => {
+                return (self.runner.awake)().map(|on| {
+                    Pressed::Said(match on {
+                        true => tr!("The PC stays awake").into(),
+                        false => tr!("The PC can sleep again").into(),
+                    })
+                });
             }
             _ => {}
         }
@@ -1018,6 +1135,10 @@ mod tests {
                 auto_update: false,
                 screens: Default::default(),
                 bar: Default::default(),
+                widgets: Default::default(),
+                awake: None,
+                deck_rests: false,
+                black: Default::default(),
                 extra: Default::default(),
             },
             &["cs2.exe".to_owned(), "tidal.exe".to_owned()].into(),

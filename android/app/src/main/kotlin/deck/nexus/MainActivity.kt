@@ -93,6 +93,9 @@ class MainActivity : Activity() {
     /** Black because the PC is missing: when it returns the screen comes back by itself. */
     private var alone = false
 
+    /** Black because the PC turned its screens off: a tap turns them on too. */
+    private var resting = false
+
     /** It was off and the PC vanished: since when it was turned on again, black, so that it feels taps. */
     private var rescued = 0L
     private var shown = false
@@ -274,6 +277,15 @@ class MainActivity : Activity() {
             } else turnOff()
         }
 
+        /** The PC turned its screens off, or on again. */
+        @JavascriptInterface
+        fun rest(on: Boolean) = runOnUiThread {
+            if (on) {
+                dark(true)
+                resting = true
+            } else if (resting) dark(false)
+        }
+
         @JavascriptInterface
         fun device() = me
 
@@ -433,6 +445,7 @@ class MainActivity : Activity() {
     /** Any tap removes it. */
     private fun dark(on: Boolean) {
         alone = false
+        resting = false
         veil.visibility = if (on) View.VISIBLE else View.GONE
         light(saved.getInt("light", 0))
     }
@@ -652,6 +665,7 @@ class MainActivity : Activity() {
                 from = null
                 waking = veil.visibility == View.VISIBLE
                 if (waking) {
+                    if (resting) web.evaluateJavascript("window.nexusWake?.()", null)
                     dark(false)
                     rescued = 0
                     aloneSince = 0
