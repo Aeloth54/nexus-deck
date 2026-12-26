@@ -3,21 +3,31 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Nexus: your old Android phone runs your PC</title>
-<meta name="description" content="A control deck, a taskbar and a search for Windows. Free, open source, on your home network.">
+<title>Nexus: free Stream Deck alternative on your Android phone</title>
+<meta name="description" content="Turn an old Android phone into a macro pad for your Windows PC: apps, per-app volumes, OBS, Home Assistant and wallpapers. Free, open source, no account.">
 <link rel="canonical" href="https://aeloth54.github.io/nexus-deck/">
+<link rel="alternate" hreflang="en" href="https://aeloth54.github.io/nexus-deck/">
+<link rel="alternate" hreflang="it" href="https://aeloth54.github.io/nexus-deck/it/">
+<link rel="alternate" hreflang="x-default" href="https://aeloth54.github.io/nexus-deck/">
 <meta property="og:type" content="website">
-<meta property="og:title" content="Nexus: your old Android phone runs your PC">
-<meta property="og:description" content="A control deck, a taskbar and a search for Windows. Free, open source, on your home network.">
+<meta property="og:site_name" content="Nexus">
+<meta property="og:locale" content="en_US">
+<meta property="og:title" content="Nexus: free Stream Deck alternative on your Android phone">
+<meta property="og:description" content="Turn an old Android phone into a macro pad for your Windows PC: apps, per-app volumes, OBS, Home Assistant and wallpapers. Free, open source, no account.">
 <meta property="og:url" content="https://aeloth54.github.io/nexus-deck/">
 <meta property="og:image" content="https://aeloth54.github.io/nexus-deck/img/fcc5678a37.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="An Android phone with the buttons, wallpapers and volumes of Nexus">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#0a0c10">
 <link rel="icon" href="img/0179ba06ea.png">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Nexus", "url": "https://aeloth54.github.io/nexus-deck/", "description": "Turn an old Android phone into a macro pad for your Windows PC: apps, per-app volumes, OBS, Home Assistant and wallpapers. Free, open source, no account.", "operatingSystem": "Windows 10, Windows 11, Android 11+", "applicationCategory": "UtilitiesApplication", "inLanguage": ["en", "it"], "image": "https://aeloth54.github.io/nexus-deck/img/fcc5678a37.png", "screenshot": "https://aeloth54.github.io/nexus-deck/img/04211b1765.webp", "downloadUrl": "https://github.com/Aeloth54/nexus-deck/releases/latest", "sameAs": "https://github.com/Aeloth54/nexus-deck", "license": "https://www.gnu.org/licenses/gpl-3.0.html", "isAccessibleForFree": true, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "EUR"}}</script>
+<script>if (navigator.language.startsWith('it') && !document.referrer.startsWith(location.origin)) location.replace('it/' + location.hash)</script>
 <style>
 /* Icons: Font Awesome Free, SIL OFL 1.1, https://fontawesome.com/license/free */
-@font-face { font-family: Icons; src: url(img/bad83076ba.woff2) format('woff2'); font-weight: 900; }
-@font-face { font-family: Brands; src: url(img/e6495ac60c.woff2) format('woff2'); }
+@font-face { font-family: Icons; src: url(img/d2c29bcfb3.woff2) format('woff2'); font-weight: 900; }
+@font-face { font-family: Brands; src: url(img/20579bfd90.woff2) format('woff2'); }
 :root {
   --bg: #0a0c10; --s1: #13161c; --s2: #1b1f27; --s3: #262b35; --tx: #e9ecf1; --dim: #a0a9b8; --blue: #6fb4f8; --gold: #dcb86f;
   --edge: max(20px, calc((100vw - 1180px) / 2));
@@ -164,12 +174,12 @@ footer p { flex-basis: 100%; max-width: 90ch; }
 <header class="bar">
   <a class="home" href="#top"><img src="img/0179ba06ea.png" alt="">Nexus</a>
   <nav>
-    <a href="#phone" data-it="Sul telefono">On the phone</a>
-    <a href="#pc" data-it="Sul PC">On the PC</a>
-    <a href="#install" data-it="Installazione">Install</a>
-    <a href="#privacy" data-it="Privacy">Privacy</a>
+    <a href="#phone">On the phone</a>
+    <a href="#pc">On the PC</a>
+    <a href="#install">Install</a>
+    <a href="#privacy">Privacy</a>
   </nav>
-  <button class="chip" id="lang" lang="it">Italiano</button>
+  <a class="chip" id="lang" lang="it" hreflang="it" href="it/">Italiano</a>
   <a class="chip" href="https://github.com/Aeloth54/nexus-deck" aria-label="GitHub"><i class="b">&#xf09b;</i></a>
   <time><span></span><b></b></time>
 </header>
@@ -181,132 +191,121 @@ footer p { flex-basis: 100%; max-width: 90ch; }
   <div class="paper" data-wall="ice" style="background-image:url(img/37d261bb51.webp)"></div>
   <div class="wave" aria-hidden="true"></div>
   <div>
-    <h1 data-it="Il tuo vecchio telefono comanda il PC">Your old phone runs your PC</h1>
-    <p class="say" data-it="Nexus trasforma un telefono Android in una plancia per Windows: app, volumi, casa e sfondi a portata di dito. E dà al PC una barra e una ricerca nuove.">Nexus turns an Android phone into a control deck for Windows: apps, volumes, home and wallpapers under your fingers. And it gives the PC a new taskbar and a new search.</p>
+    <h1>Your old phone runs your PC</h1>
+    <p class="say">Nexus turns an Android phone into a control deck for Windows: apps, volumes, home and wallpapers under your fingers. And it gives the PC a new taskbar and a new search.</p>
     <div class="more">
-      <a class="get" href="https://github.com/Aeloth54/nexus-deck/releases/download/v0.1.58/Nexus_0.1.58_x64-setup.exe"><i>&#xf019;</i><span data-it="Scarica per Windows">Download for Windows</span></a>
-      <a href="https://github.com/Aeloth54/nexus-deck" data-it="Guarda il codice">See the code</a>
+      <a class="get" href="https://github.com/Aeloth54/nexus-deck/releases/download/v0.1.58/Nexus_0.1.58_x64-setup.exe"><i>&#xf019;</i><span>Download for Windows</span></a>
+      <a href="https://github.com/Aeloth54/nexus-deck">See the code</a>
     </div>
-    <p class="small" data-it="Versione 0.1.58, 8 MB, Windows 10 e 11. Gratis e open source, senza account. L’app per il telefono la installa il PC.">Version 0.1.58, 8 MB, Windows 10 and 11. Free and open source, no account. The PC installs the app on the phone.</p>
+    <p class="small">Version 0.1.58, 8 MB, Windows 10 and 11. Free and open source, no account. The PC installs the app on the phone.</p>
   </div>
   <div>
     <div class="phone"><div class="deck">
       <div class="top"><span>Home</span><b class="now"></b></div>
       <div class="keys">
-        <button class="pic" data-pick="dusk" aria-pressed="true" style="background-image:url(img/c930946048.webp)"><span data-it="Tramonto">Dusk</span></button>
-        <button class="pic" data-pick="forest" aria-pressed="false" style="background-image:url(img/742688d910.webp)"><span data-it="Bosco">Forest</span></button>
-        <button class="pic" data-pick="ice" aria-pressed="false" style="background-image:url(img/37d261bb51.webp)"><span data-it="Ghiaccio">Ice</span></button>
-        <button class="key" id="play" aria-pressed="true"><i>&#xf04c;</i><span data-it="Musica">Music</span></button>
-        <button class="key" id="lamp" aria-pressed="false"><i>&#xf0eb;</i><span data-it="Lampada">Desk lamp</span></button>
-        <button class="key" id="find"><i>&#xf002;</i><span data-it="Cerca">Search</span></button>
-        <button class="key" id="sleep"><i>&#xf186;</i><span data-it="Spegni schermi">Screens off</span></button>
-        <label class="vol" style="--v:45"><i>&#xf001;</i><span data-it="Musica">Music</span><output>45</output><input type="range" value="45" aria-label="Music" data-of="music"></label>
-        <label class="vol" style="--v:70"><i>&#xf11b;</i><span data-it="Gioco">Game</span><output>70</output><input type="range" value="70" aria-label="Game" data-of="game"></label>
+        <button class="pic" data-pick="dusk" aria-pressed="true" style="background-image:url(img/c930946048.webp)"><span>Dusk</span></button>
+        <button class="pic" data-pick="forest" aria-pressed="false" style="background-image:url(img/742688d910.webp)"><span>Forest</span></button>
+        <button class="pic" data-pick="ice" aria-pressed="false" style="background-image:url(img/37d261bb51.webp)"><span>Ice</span></button>
+        <button class="key" id="play" aria-pressed="true"><i>&#xf04c;</i><span>Music</span></button>
+        <button class="key" id="lamp" aria-pressed="false"><i>&#xf0eb;</i><span>Desk lamp</span></button>
+        <button class="key" id="find"><i>&#xf002;</i><span>Search</span></button>
+        <button class="key" id="sleep"><i>&#xf186;</i><span>Screens off</span></button>
+        <label class="vol" style="--v:45"><i>&#xf001;</i><span>Music</span><output>45</output><input type="range" value="45" aria-label="Music" data-of="music"></label>
+        <label class="vol" style="--v:70"><i>&#xf11b;</i><span>Game</span><output>70</output><input type="range" value="70" aria-label="Game" data-of="game"></label>
       </div>
-      <button class="dark" tabindex="-1" data-it="Tocca per riaccendere">Touch to wake</button>
+      <button class="dark" tabindex="-1">Touch to wake</button>
     </div></div>
-    <p class="try" data-it="Provalo: questo telefono comanda questa pagina.">Try it: this phone controls this page.</p>
+    <p class="try">Try it: this phone controls this page.</p>
   </div>
   <button class="dark" id="wake" tabindex="-1" aria-label="Wake"></button>
 </div>
 
 <section id="phone">
-  <h2 data-it="Una pagina per ogni momento">A page for every moment</h2>
-  <p class="lead" data-it="Disponi i tasti dal PC, trascinandoli: il telefono si aggiorna subito. Quando apri un gioco o un’app, può passare da solo alla sua pagina.">Lay out the buttons on the PC by dragging them: the phone follows at once. When you open a game or an app, it can go to its page by itself.</p>
+  <h2>A page for every moment</h2>
+  <p class="lead">Lay out the buttons on the PC by dragging them: the phone follows at once. When you open a game or an app, it can go to its page by itself.</p>
   <div class="tabs" role="tablist">
     <button role="tab" aria-selected="true">Home</button>
-    <button role="tab" aria-selected="false" data-it="Casa">Smart home</button>
+    <button role="tab" aria-selected="false">Smart home</button>
     <button role="tab" aria-selected="false">Streaming</button>
   </div>
-  <div class="page"><div class="phone"><img src="img/04211b1765.webp" data-src-it="img/3d029e2dd3.webp" alt="" loading="lazy"></div><div><h3 data-it="Tutto il PC in una schermata">The whole PC on one screen</h3><p data-it="Musica, meteo, app, timer e un volume per ogni programma: gioco, chat e browser ognuno col suo.">Music, weather, apps, timers and a volume for every program: game, chat and browser each have their own.</p></div></div>
-  <div class="page" hidden><div class="phone"><img src="img/9d6eb2731d.webp" data-src-it="img/5880937c58.webp" alt="" loading="lazy"></div><div><h3>Home Assistant</h3><p data-it="Scegli i pezzi dalle plance che hai già: nomi, icone e colori arrivano da soli.">Pick the pieces of the dashboards you already have: names, icons and colors come along.</p></div></div>
-  <div class="page" hidden><div class="phone"><img src="img/d625256d72.webp" data-src-it="img/cc24edb589.webp" alt="" loading="lazy"></div><div><h3>OBS</h3><p data-it="Cambia scena, avvia la diretta e controlla microfono e batterie senza lasciare il gioco.">Change scene, go live and check microphone and batteries without leaving the game.</p></div></div>
+  <div class="page"><div class="phone"><img src="img/04211b1765.webp" alt="Nexus home page on an Android phone: music, weather, timer, wallpapers, app buttons and a volume for each app" loading="lazy"></div><div><h3>The whole PC on one screen</h3><p>Music, weather, apps, timers and a volume for every program: game, chat and browser each have their own.</p></div></div>
+  <div class="page" hidden><div class="phone"><img src="img/9d6eb2731d.webp" alt="Home Assistant page on the phone: lights, blinds, vacuum, door and heating" loading="lazy"></div><div><h3>Home Assistant</h3><p>Pick the pieces of the dashboards you already have: names, icons and colors come along.</p></div></div>
+  <div class="page" hidden><div class="phone"><img src="img/d625256d72.webp" alt="Streaming page on the phone: OBS scenes, microphone, recording and batteries" loading="lazy"></div><div><h3>OBS</h3><p>Change scene, go live and check microphone and batteries without leaving the game.</p></div></div>
 </section>
 
 <section>
-  <h2 data-it="Una foto su tutti gli schermi">One photo on every screen</h2>
-  <p class="lead" data-it="Nexus conosce la misura vera di ogni monitor: l’immagine continua dritta da uno all’altro, e il mouse anche. Questi mostrano lo sfondo che hai scelto sul telefono.">Nexus knows the real size of each monitor: the picture runs straight from one to the next, and so does the mouse. These show the wallpaper you picked on the phone.</p>
+  <h2>One photo on every screen</h2>
+  <p class="lead">Nexus knows the real size of each monitor: the picture runs straight from one to the next, and so does the mouse. These show the wallpaper you picked on the phone.</p>
   <div class="trio"><div><span class="l"></span><span class="c"></span><span class="r"></span></div></div>
 </section>
 
 <section id="pc">
-  <h2 data-it="Anche il PC cambia">The PC changes too</h2>
-  <p class="lead" data-it="Ogni pezzo è spento finché non lo accendi. Se lo spegni, Windows torna com’era.">Every piece is off until you turn it on. Turn it off and Windows is as before.</p>
+  <h2>The PC changes too</h2>
+  <p class="lead">Every piece is off until you turn it on. Turn it off and Windows is as before.</p>
   <ul class="pc">
-    <li class="open"><button aria-expanded="true" data-it="Una barra al posto di quella di Windows">A bar instead of the Windows taskbar</button><div><p data-it="Su qualsiasi lato di ogni schermo, con volumi, notifiche, calendario, meteo e luminosità dei monitor.">On any edge of each screen, with volumes, notifications, calendar, weather and the brightness of the monitors.</p><img src="img/4d1a423f8a.webp" data-src-it="img/96d107115f.webp" alt="" loading="lazy"></div></li>
-    <li><button aria-expanded="false" data-it="Una ricerca che trova tutto">A search that finds everything</button><div><p data-it="Premi Win e scrivi: app, file su ogni disco, calcoli, conversioni e comandi.">Press Win and write: apps, files on every disk, sums, conversions and commands.</p><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/3494c935cd.webp"><img src="img/9b7dea536c.webp" alt="" loading="lazy"></picture></div></li>
-    <li><button aria-expanded="false" data-it="Un posto per ogni finestra">A place for every window</button><div><p data-it="Trascina una finestra in alto e scegli dove metterla.">Drag a window to the top and choose where it goes.</p><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/d2fe439261.webp"><img src="img/9c0eb19110.webp" alt="" loading="lazy"></picture></div></li>
-    <li><button aria-expanded="false" data-it="Widget sul desktop">Widgets on the desktop</button><div><p data-it="Orologi, note, impegni e l’onda dell’audio, sotto le icone e con l’aspetto che vuoi.">Clocks, notes, appointments and the wave of the sound, below the icons and with the look you want.</p><img src="img/80fcbaac5b.webp" data-src-it="img/3db485d570.webp" alt="" loading="lazy"></div></li>
-    <li><button aria-expanded="false" data-it="Anteprime delle finestre">Previews of the windows</button><div><p data-it="Fermati su un’app per vedere le sue finestre, piccole e in movimento.">Stop on an app to see its windows, small and moving.</p><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/22806aec2e.webp"><img src="img/9eb914bc72.webp" alt="" loading="lazy"></picture></div></li>
-    <li><button aria-expanded="false" data-it="Quello che hai copiato">What you copied</button><div><p data-it="Win+V apre gli ultimi 60 testi e immagini. Restano in memoria, mai su disco.">Win+V opens the last 60 texts and pictures. They stay in memory, never on disk.</p><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/9cfd791d6b.webp"><img src="img/f252331872.webp" alt="" loading="lazy"></picture></div></li>
+    <li class="open"><button aria-expanded="true">A bar instead of the Windows taskbar</button><div><p>On any edge of each screen, with volumes, notifications, calendar, weather and the brightness of the monitors.</p><img src="img/4d1a423f8a.webp" alt="The Nexus bar on Windows with the weather and the brightness of three monitors" loading="lazy"></div></li>
+    <li><button aria-expanded="false">A search that finds everything</button><div><p>Press Win and write: apps, files on every disk, sums, conversions and commands.</p><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/3494c935cd.webp"><img src="img/9b7dea536c.webp" alt="Searching the PC for a sum, a conversion, files and a command" loading="lazy"></picture></div></li>
+    <li><button aria-expanded="false">A place for every window</button><div><p>Drag a window to the top and choose where it goes.</p><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/d2fe439261.webp"><img src="img/9c0eb19110.webp" alt="Dragging windows to the top of the screen to place them side by side" loading="lazy"></picture></div></li>
+    <li><button aria-expanded="false">Widgets on the desktop</button><div><p>Clocks, notes, appointments and the wave of the sound, below the icons and with the look you want.</p><img src="img/80fcbaac5b.webp" alt="Windows desktop with a clock, CPU, GPU and RAM meters, a note, appointments and an audio wave" loading="lazy"></div></li>
+    <li><button aria-expanded="false">Previews of the windows</button><div><p>Stop on an app to see its windows, small and moving.</p><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/22806aec2e.webp"><img src="img/9eb914bc72.webp" alt="Live previews of the windows of an app above the bar" loading="lazy"></picture></div></li>
+    <li><button aria-expanded="false">What you copied</button><div><p>Win+V opens the last 60 texts and pictures. They stay in memory, never on disk.</p><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/9cfd791d6b.webp"><img src="img/f252331872.webp" alt="Clipboard history: finding and pasting copied texts and pictures" loading="lazy"></picture></div></li>
   </ul>
 </section>
 
 <section id="install">
-  <h2 data-it="Dal download al telefono">From the download to the phone</h2>
+  <h2>From the download to the phone</h2>
   <ol class="steps">
-    <li><div><h3 data-it="Scarica e apri l’installer sul PC">Download the installer and open it on the PC</h3><p data-it="Windows può dire che l’autore è sconosciuto, perché Nexus non ha un certificato a pagamento. Il codice è pubblico e puoi controllarlo.">Windows may say the publisher is unknown, because Nexus has no paid certificate. The code is public, so you can check it.</p></div></li>
-    <li><div><h3 data-it="Apri lo Studio">Open the Studio</h3><p data-it="Nexus sta accanto all’orologio: un clic e sei nello Studio.">Nexus lives next to the clock: click it and you are in the Studio.</p></div></li>
-    <li><div><h3 data-it="Inquadra il codice col telefono">Scan the code with the phone</h3><p data-it="È in Sistema, alla voce Telefono. PC e telefono devono stare sulla stessa rete.">It’s in System, under Phone. The PC and the phone must be on the same network.</p></div></li>
-    <li><div><h3 data-it="Installa l’app che ti offre il PC">Install the app the PC offers</h3><p data-it="Niente cavo. Serve Android 11 o più recente; altrimenti Nexus va anche nel browser.">No cable. It needs Android 11 or later; otherwise Nexus works in the browser too.</p></div></li>
-    <li><div><h3 data-it="Approva il numero">Approve the number</h3><p data-it="Il telefono mostra un numero: approva lo stesso nello Studio, e hai finito.">The phone shows a number: approve the same one in the Studio, and you are done.</p></div></li>
+    <li><div><h3>Download the installer and open it on the PC</h3><p>Windows may say the publisher is unknown, because Nexus has no paid certificate. The code is public, so you can check it.</p></div></li>
+    <li><div><h3>Open the Studio</h3><p>Nexus lives next to the clock: click it and you are in the Studio.</p></div></li>
+    <li><div><h3>Scan the code with the phone</h3><p>It’s in System, under Phone. The PC and the phone must be on the same network.</p></div></li>
+    <li><div><h3>Install the app the PC offers</h3><p>No cable. It needs Android 11 or later; otherwise Nexus works in the browser too.</p></div></li>
+    <li><div><h3>Approve the number</h3><p>The phone shows a number: approve the same one in the Studio, and you are done.</p></div></li>
   </ol>
 </section>
 
 <section id="privacy">
-  <h2 data-it="Resta in casa tua">It stays in your home</h2>
+  <h2>It stays in your home</h2>
   <div class="two">
-    <div><h3 data-it="Nessun account, nessun cloud">No account, no cloud</h3><p data-it="Telefono e PC si parlano sulla tua rete. Nexus contatta solo GitHub per gli aggiornamenti e i servizi che colleghi tu.">The phone and the PC talk over your network. Nexus only contacts GitHub for updates and the services you connect.</p></div>
-    <div><h3 data-it="Usalo su una rete di cui ti fidi">Use it on a network you trust</h3><p data-it="Il collegamento col telefono non è cifrato: chi controlla la rete può leggerlo. Non aprirlo mai verso Internet.">The link with the phone is not encrypted: whoever controls the network can read it. Never open it to the Internet.</p></div>
-    <div><h3 data-it="Password al sicuro">Passwords kept safe</h3><p data-it="Le chiavi dei servizi sono cifrate da Windows per il tuo utente.">The keys of your services are encrypted by Windows for your user.</p></div>
-    <div><h3 data-it="Aggiornamenti firmati">Signed updates</h3><p data-it="Si installano da soli, e solo se li ha firmati chi fa Nexus.">They install by themselves, and only if signed by the publisher of Nexus.</p></div>
+    <div><h3>No account, no cloud</h3><p>The phone and the PC talk over your network. Nexus only contacts GitHub for updates and the services you connect.</p></div>
+    <div><h3>Use it on a network you trust</h3><p>The link with the phone is not encrypted: whoever controls the network can read it. Never open it to the Internet.</p></div>
+    <div><h3>Passwords kept safe</h3><p>The keys of your services are encrypted by Windows for your user.</p></div>
+    <div><h3>Signed updates</h3><p>They install by themselves, and only if signed by the publisher of Nexus.</p></div>
   </div>
 </section>
 </main>
 
 <div class="end">
-  <h2 data-it="Hai un vecchio telefono nel cassetto?">Got an old phone in a drawer?</h2>
+  <h2>Got an old phone in a drawer?</h2>
   <div class="more">
-    <a class="get" href="https://github.com/Aeloth54/nexus-deck/releases/download/v0.1.58/Nexus_0.1.58_x64-setup.exe"><i>&#xf019;</i><span data-it="Scarica per Windows">Download for Windows</span></a>
-    <a href="https://github.com/Aeloth54/nexus-deck/releases/latest/download/Nexus.apk" data-it="Solo l’app Android">Only the Android app</a>
+    <a class="get" href="https://github.com/Aeloth54/nexus-deck/releases/download/v0.1.58/Nexus_0.1.58_x64-setup.exe"><i>&#xf019;</i><span>Download for Windows</span></a>
+    <a href="https://github.com/Aeloth54/nexus-deck/releases/latest/download/Nexus.apk">Only the Android app</a>
   </div>
   <footer>
-    <a href="https://github.com/Aeloth54/nexus-deck#readme" data-it="Guida completa">Full guide</a>
-    <a href="https://github.com/Aeloth54/nexus-deck/releases" data-it="Novità delle versioni">What’s new</a>
-    <a href="https://github.com/Aeloth54/nexus-deck/issues" data-it="Segnala un problema">Report a problem</a>
-    <a href="https://github.com/Aeloth54/nexus-deck/blob/main/LICENSE" data-it="Licenza GPL-3.0">GPL-3.0 license</a>
-    <p data-it="Le immagini mostrano l’interfaccia vera con dati inventati. Nexus non è affiliato a Microsoft, Google, Home Assistant, OBS o Spotify.">The pictures show the real interface with made-up data. Nexus is not affiliated with Microsoft, Google, Home Assistant, OBS or Spotify.</p>
+    <a href="https://github.com/Aeloth54/nexus-deck#readme">Full guide</a>
+    <a href="https://github.com/Aeloth54/nexus-deck/releases">What’s new</a>
+    <a href="https://github.com/Aeloth54/nexus-deck/issues">Report a problem</a>
+    <a href="https://github.com/Aeloth54/nexus-deck/blob/main/LICENSE">GPL-3.0 license</a>
+    <p>The pictures show the real interface with made-up data. Nexus is a free alternative to Stream Deck and is not affiliated with Elgato, Microsoft, Google, Home Assistant, OBS or Spotify.</p>
   </footer>
 </div>
 
 <script>
 const $ = (q, n = document) => n.querySelector(q), $$ = (q, n = document) => [...n.querySelectorAll(q)]
 const root = document.documentElement, still = matchMedia('(prefers-reduced-motion: reduce)').matches
-// Two languages in the same page.
-const texts = $$('[data-it]').map((n) => [n, n.textContent, n.dataset.it])
-const speak = (it) => {
-  root.lang = it ? 'it' : 'en'
-  for (const [n, en, other] of texts) n.textContent = it ? other : en
-  for (const [n, en, other] of pictures) n.src = it ? other : en
-  $('#lang').textContent = it ? 'English' : 'Italiano'; $('#lang').lang = it ? 'en' : 'it'; tick()
-}
-const pictures = $$('[data-src-it]').map((n) => [n, n.getAttribute('src'), n.dataset.srcIt])
 const tick = () => {
   const d = new Date(), l = root.lang === 'it' ? 'it' : 'en-GB', t = d.toLocaleTimeString(l, { hour: '2-digit', minute: '2-digit' })
   $('.bar time b').textContent = $('.now').textContent = t
   $('.bar time span').textContent = innerWidth < 480 ? '' : d.toLocaleDateString(l, { weekday: 'short', day: 'numeric', month: 'short' })
 }
-$('#lang').onclick = () => speak(root.lang !== 'it')
-speak(navigator.language.startsWith('it')); setInterval(tick, 5000)
+tick(); setInterval(tick, 5000)
 
 // The button always gives the last version; without an answer it gives the one it was written with.
 fetch('https://api.github.com/repos/Aeloth54/nexus-deck/releases/latest').then((r) => r.json()).then(({ tag_name, assets }) => {
   const file = assets.find((a) => a.name.endsWith('-setup.exe'))
   if (!file?.browser_download_url.startsWith('https://github.com/Aeloth54/nexus-deck/')) return
   for (const a of $$('.get')) a.href = file.browser_download_url
-  const line = texts.find(([n]) => n.matches('.small'))
-  const now = (t) => t.replace(/\d+\.\d+\.\d+/, tag_name.replace('v', '')).replace(/\d+ MB/, `${Math.round(file.size / 1e6)} MB`)
-  line[1] = now(line[1]); line[2] = now(line[2]); speak(root.lang === 'it')
+  const line = $('.small')
+  line.textContent = line.textContent.replace(/\d+\.\d+\.\d+/, tag_name.replace('v', '')).replace(/\d+ MB/, `${Math.round(file.size / 1e6)} MB`)
 }).catch(() => {})
 
 // The phone moves the page.

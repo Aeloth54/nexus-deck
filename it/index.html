@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nexus: alternativa gratis a Stream Deck sul telefono Android</title>
+<meta name="description" content="Trasforma un vecchio telefono Android in una pulsantiera per il PC Windows: app, volumi, OBS, Home Assistant e sfondi. Gratis, open source, senza account.">
+<link rel="canonical" href="https://aeloth54.github.io/nexus-deck/it/">
+<link rel="alternate" hreflang="en" href="https://aeloth54.github.io/nexus-deck/">
+<link rel="alternate" hreflang="it" href="https://aeloth54.github.io/nexus-deck/it/">
+<link rel="alternate" hreflang="x-default" href="https://aeloth54.github.io/nexus-deck/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Nexus">
+<meta property="og:locale" content="it_IT">
+<meta property="og:title" content="Nexus: alternativa gratis a Stream Deck sul telefono Android">
+<meta property="og:description" content="Trasforma un vecchio telefono Android in una pulsantiera per il PC Windows: app, volumi, OBS, Home Assistant e sfondi. Gratis, open source, senza account.">
+<meta property="og:url" content="https://aeloth54.github.io/nexus-deck/it/">
+<meta property="og:image" content="https://aeloth54.github.io/nexus-deck/img/fcc5678a37.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Un telefono Android con i tasti, gli sfondi e i volumi di Nexus">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#0a0c10">
+<link rel="icon" href="../img/0179ba06ea.png">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Nexus", "url": "https://aeloth54.github.io/nexus-deck/it/", "description": "Trasforma un vecchio telefono Android in una pulsantiera per il PC Windows: app, volumi, OBS, Home Assistant e sfondi. Gratis, open source, senza account.", "operatingSystem": "Windows 10, Windows 11, Android 11+", "applicationCategory": "UtilitiesApplication", "inLanguage": ["en", "it"], "image": "https://aeloth54.github.io/nexus-deck/img/fcc5678a37.png", "screenshot": "https://aeloth54.github.io/nexus-deck/img/3d029e2dd3.webp", "downloadUrl": "https://github.com/Aeloth54/nexus-deck/releases/latest", "sameAs": "https://github.com/Aeloth54/nexus-deck", "license": "https://www.gnu.org/licenses/gpl-3.0.html", "isAccessibleForFree": true, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "EUR"}}</script>
+
+<style>
+/* Icons: Font Awesome Free, SIL OFL 1.1, https://fontawesome.com/license/free */
+@font-face { font-family: Icons; src: url(../img/d2c29bcfb3.woff2) format('woff2'); font-weight: 900; }
+@font-face { font-family: Brands; src: url(../img/20579bfd90.woff2) format('woff2'); }
+:root {
+  --bg: #0a0c10; --s1: #13161c; --s2: #1b1f27; --s3: #262b35; --tx: #e9ecf1; --dim: #a0a9b8; --blue: #6fb4f8; --gold: #dcb86f;
+  --edge: max(20px, calc((100vw - 1180px) / 2));
+  --wall: url(../img/c930946048.webp);
+  color-scheme: dark; scroll-behavior: smooth; scroll-padding-top: 84px;
+}
+@media (prefers-reduced-motion: reduce) { :root { scroll-behavior: auto; } * { transition: none !important; } }
+* { box-sizing: border-box; margin: 0; }
+body { background: var(--bg); color: var(--tx); font: 17px/1.55 'Segoe UI Variable Text', 'Segoe UI', Roboto, system-ui, sans-serif; -webkit-text-size-adjust: 100%; }
+h1, h2 { font-family: 'Segoe UI Variable Display', 'Segoe UI', Roboto, system-ui, sans-serif; font-weight: 300; text-wrap: balance; letter-spacing: -.02em; }
+h1 { font-size: clamp(40px, 5.3vw, 68px); line-height: 1.06; }
+h2 { font-size: clamp(31px, 3.6vw, 46px); line-height: 1.12; }
+h3 { font-size: 17px; font-weight: 600; }
+p { text-wrap: pretty; }
+a { color: var(--blue); text-underline-offset: 3px; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+img { display: block; max-width: 100%; }
+i { font: 900 1em/1 Icons; }
+i.b { font: 400 1em/1 Brands; }
+section { padding: 104px var(--edge) 0; }
+.lead { color: var(--dim); max-width: 60ch; margin-top: 14px; }
+
+/* The bar of Nexus is the menu of the page. */
+.bar { position: fixed; z-index: 9; top: 10px; left: 12px; right: 12px; height: 46px; padding: 0 16px 0 12px; display: flex; align-items: center; gap: 4px; background: #13161cf2; border: 1px solid #ffffff14; border-radius: 12px; font-size: 14.5px; }
+.bar .home { display: flex; align-items: center; gap: 9px; font-weight: 600; margin-right: 12px; color: inherit; text-decoration: none; }
+.bar .home img { width: 26px; height: 26px; border-radius: 6px; }
+.bar nav { display: flex; gap: 2px; margin-right: auto; }
+.bar nav a, .bar .chip { color: var(--dim); text-decoration: none; padding: 6px 11px; border-radius: 8px; }
+.bar nav a:hover, .bar .chip:hover { background: var(--s3); color: var(--tx); }
+.bar .chip { display: flex; align-items: center; gap: 7px; }
+.bar time { color: var(--dim); padding-left: 10px; white-space: nowrap; }
+.bar time b { color: var(--tx); font-weight: 600; font-variant-numeric: tabular-nums; margin-left: 5px; }
+
+/* The desktop. */
+.desk { position: relative; min-height: min(860px, 100vh); padding: 120px var(--edge) 170px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.22fr); gap: 52px; align-items: center; overflow: hidden; isolation: isolate; }
+.paper { position: absolute; inset: 0; z-index: -2; background: center / cover no-repeat; opacity: 0; transition: opacity .6s; }
+.paper.on { opacity: 1; }
+.desk::before { content: ''; position: absolute; inset: 0; z-index: -1; background: linear-gradient(90deg, #0a0c10b3, #0a0c1040 60%, transparent), linear-gradient(transparent 72%, var(--bg)); }
+.desk h1 { text-shadow: 0 1px 24px #0a0c1066; }
+.desk .say { margin: 20px 0 30px; max-width: 44ch; font-size: 18px; }
+.get { display: inline-flex; align-items: center; gap: 12px; background: var(--gold); color: #17130a; font-weight: 650; text-decoration: none; padding: 14px 22px; border-radius: 10px; }
+.get:hover { background: #e8c988; }
+.get i { font-size: 1.1em; }
+.more { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 22px; }
+.more a:not(.get) { color: var(--tx); }
+.small { font-size: 14.5px; color: #c6ccd6; margin-top: 18px; max-width: 52ch; text-wrap: balance; }
+.wave { position: absolute; z-index: -1; left: var(--edge); right: var(--edge); bottom: 34px; height: 116px; display: flex; align-items: flex-end; gap: 5px; }
+.wave b { flex: 1; min-width: 0; border-radius: 3px; height: 100%; transform-origin: bottom; transform: scaleY(.03); background: var(--c); }
+
+/* The phone: the same tiles, colors and gaps of the deck. */
+.phone { container-type: inline-size; width: 100%; background: #050608; border-radius: 30px; padding: 11px; box-shadow: 0 0 0 1px #ffffff26, 0 30px 70px #0009; }
+.deck { position: relative; aspect-ratio: 2.12; background: var(--bg); border-radius: 20px; overflow: hidden; padding: 1.5cqw 1.8cqw 1.8cqw; display: flex; flex-direction: column; gap: 1.1cqw; font-size: max(9px, 2cqw); }
+.top { display: flex; justify-content: space-between; align-items: center; height: 5cqw; font-size: 1.15em; }
+.top span { color: var(--gold); font-weight: 600; border-bottom: 2px solid; }
+.top b { font-variant-numeric: tabular-nums; }
+.keys { flex: 1; min-height: 0; display: grid; grid-template: repeat(3, minmax(0, 1fr)) / repeat(12, minmax(0, 1fr)); gap: 1.1cqw; }
+.keys > * { background: var(--s1); border-radius: 1.7cqw; min-width: 0; overflow: hidden; position: relative; }
+.keys button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .5em; color: var(--dim); }
+.keys button:active { transform: scale(.96); }
+.keys button i { color: var(--blue); font-size: 4.2cqw; }
+.keys button:focus-visible { outline-offset: -2px; }
+.keys .pic { grid-column: span 4; background: center / cover; }
+.keys .pic span { position: absolute; right: .7em; bottom: .6em; background: #0a0c10cc; color: var(--tx); padding: .15em .6em; border-radius: .5em; }
+.keys .pic[aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--gold); }
+.keys .key { grid-column: span 3; }
+.keys .key[aria-pressed=true]::after { content: ''; position: absolute; top: .8em; right: .8em; width: .55em; height: .55em; border-radius: 50%; background: var(--gold); }
+.vol { grid-column: span 6; display: flex; align-items: center; gap: .7em; padding: 0 1.2em; font-weight: 600; font-size: 1.12em; }
+.vol i { color: var(--blue); font-size: 1.5em; }
+.vol output { margin-left: auto; font-size: 1.5em; font-variant-numeric: tabular-nums; }
+.vol::after { content: ''; position: absolute; left: 0; bottom: 0; height: 1cqw; width: calc(var(--v) * 1%); background: var(--blue); box-shadow: 0 0 0 0 var(--s3); }
+.vol input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: ew-resize; touch-action: pan-y; margin: 0; }
+.vol:has(:focus-visible) { outline: 2px solid var(--gold); outline-offset: -2px; }
+.try { margin-top: 16px; font-size: 14.5px; color: #dfe3ea; text-align: center; text-shadow: 0 1px 8px #0a0c10; }
+.dark { position: absolute; inset: 0; z-index: 5; background: #000; color: #6d7583; display: grid; place-items: center; width: 100%; opacity: 0; pointer-events: none; transition: opacity .35s; }
+.asleep .dark { opacity: 1; pointer-events: auto; }
+.lamp .desk::after { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: radial-gradient(circle at 74% 38%, #ffcf8a80, #ffb45a2e 38%, transparent 66%); }
+
+/* The pages of the deck. */
+.tabs { display: flex; gap: 6px 30px; margin: 34px 0 20px; overflow-x: auto; scrollbar-width: none; }
+.tabs button { padding: 6px 0 8px; font-weight: 600; color: var(--dim); white-space: nowrap; border-bottom: 2px solid transparent; }
+.tabs button:hover { color: var(--tx); }
+.tabs [aria-selected=true] { color: var(--gold); border-color: var(--gold); }
+.page { display: grid; grid-template-columns: minmax(0, 2.5fr) minmax(0, 1fr); gap: 44px; align-items: center; }
+.page[hidden] { display: none; }
+.page .phone { border-radius: 34px; }
+.page .phone img { border-radius: 23px; width: 100%; aspect-ratio: 2.24; object-fit: cover; }
+.page p { color: var(--dim); margin-top: 8px; }
+
+/* One photo on three screens: the one chosen on the phone. */
+.trio { container-type: inline-size; margin: 40px 0 0; }
+.trio > div { display: flex; align-items: center; justify-content: space-between; }
+.trio span { display: block; border-radius: 6px; border: .55cqw solid #050608; outline: 1px solid #ffffff26; background: var(--wall) 0 50% / 100cqw auto; }
+.trio .l { width: 27cqw; height: 16cqw; }
+.trio .c { width: 43cqw; height: 19cqw; background-position-x: -28.5cqw; }
+.trio .r { width: 27cqw; height: 16cqw; background-position-x: -73cqw; }
+
+/* What it does on the PC: the list on one side, its picture on the other. */
+.pc { position: relative; list-style: none; padding: 0; margin-top: 38px; min-height: 510px; }
+.pc li { width: 34%; border-radius: 10px; }
+.pc button { display: block; width: 100%; text-align: left; padding: 13px 16px; font-weight: 600; border-radius: 10px; color: var(--dim); }
+.pc button:hover { color: var(--tx); }
+.pc .open { background: var(--s1); }
+.pc .open button { color: var(--tx); }
+.pc li > div { display: none; }
+.pc .open > div { display: block; }
+.pc li p { color: var(--dim); font-size: 15.5px; padding: 0 16px 16px; margin-top: -4px; }
+.pc img { position: absolute; top: 0; left: 38%; width: 62%; max-height: 510px; object-fit: contain; object-position: 0 0; border-radius: 10px; }
+
+.steps { list-style: none; padding: 0; margin-top: 36px; counter-reset: s; display: grid; gap: 0; max-width: 820px; }
+.steps li { counter-increment: s; display: grid; grid-template-columns: 54px 1fr; padding: 0 0 28px; position: relative; }
+.steps li::before { content: counter(s); font: 300 34px/1 'Segoe UI Variable Display', 'Segoe UI', Roboto, sans-serif; color: var(--gold); }
+.steps p { color: var(--dim); }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 30px 60px; margin-top: 36px; }
+.two p { color: var(--dim); margin-top: 4px; }
+.end { margin-top: 120px; padding: 90px var(--edge) 40px; background: linear-gradient(var(--bg), #0a0c1059 45%, #0a0c10d9), var(--wall) center / cover; }
+.end .more { margin-top: 28px; }
+footer { margin-top: 90px; font-size: 14px; color: #c6ccd6; display: flex; flex-wrap: wrap; gap: 8px 26px; }
+footer a { color: inherit; }
+footer p { flex-basis: 100%; max-width: 90ch; }
+
+@media (max-width: 860px) {
+  section { padding-top: 76px; }
+  .bar nav { display: none; }
+  .bar .home { margin-right: auto; }
+  .desk { grid-template-columns: minmax(0, 1fr); gap: 34px; padding-top: 92px; padding-bottom: 140px; }
+  .desk .get { width: 100%; justify-content: center; }
+  .desk::before { background: linear-gradient(#0a0c10b8, #0a0c10a6 45%, #0a0c1040 70%, var(--bg)); }
+  .phone { border-radius: 22px; padding: 7px; }
+  .deck { border-radius: 16px; aspect-ratio: 1.75; }
+  .keys button i { font-size: 5.4cqw; }
+  .keys button { gap: .3em; }
+  .wave { gap: 3px; bottom: 26px; height: 74px; }
+  .page { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  .page .phone, .page .phone img { border-radius: 20px; } .page .phone img { border-radius: 14px; }
+  .pc { min-height: 0; } .pc li { width: 100%; }
+  .pc img { position: static; width: 100%; max-height: none; border-radius: 0 0 10px 10px; }
+  .two { grid-template-columns: 1fr; }
+  .end { margin-top: 76px; }
+}
+</style>
+</head>
+<body>
+<header class="bar">
+  <a class="home" href="#top"><img src="../img/0179ba06ea.png" alt="">Nexus</a>
+  <nav>
+    <a href="#phone">Sul telefono</a>
+    <a href="#pc">Sul PC</a>
+    <a href="#install">Installazione</a>
+    <a href="#privacy">Privacy</a>
+  </nav>
+  <a class="chip" id="lang" lang="en" hreflang="en" href="../">English</a>
+  <a class="chip" href="https://github.com/Aeloth54/nexus-deck" aria-label="GitHub"><i class="b">&#xf09b;</i></a>
+  <time><span></span><b></b></time>
+</header>
+
+<main id="top">
+<div class="desk">
+  <div class="paper on" data-wall="dusk" style="background-image:url(../img/c930946048.webp)"></div>
+  <div class="paper" data-wall="forest" style="background-image:url(../img/742688d910.webp)"></div>
+  <div class="paper" data-wall="ice" style="background-image:url(../img/37d261bb51.webp)"></div>
+  <div class="wave" aria-hidden="true"></div>
+  <div>
+    <h1>Il tuo vecchio telefono comanda il PC</h1>
+    <p class="say">Nexus trasforma un telefono Android in una plancia per Windows: app, volumi, casa e sfondi a portata di dito. E dà al PC una barra e una ricerca nuove.</p>
+    <div class="more">
+      <a class="get" href="https://github.com/Aeloth54/nexus-deck/releases/download/v0.1.58/Nexus_0.1.58_x64-setup.exe"><i>&#xf019;</i><span>Scarica per Windows</span></a>
+      <a href="https://github.com/Aeloth54/nexus-deck">Guarda il codice</a>
+    </div>
+    <p class="small">Versione 0.1.58, 8 MB, Windows 10 e 11. Gratis e open source, senza account. L’app per il telefono la installa il PC.</p>
+  </div>
+  <div>
+    <div class="phone"><div class="deck">
+      <div class="top"><span>Home</span><b class="now"></b></div>
+      <div class="keys">
+        <button class="pic" data-pick="dusk" aria-pressed="true" style="background-image:url(../img/c930946048.webp)"><span>Tramonto</span></button>
+        <button class="pic" data-pick="forest" aria-pressed="false" style="background-image:url(../img/742688d910.webp)"><span>Bosco</span></button>
+        <button class="pic" data-pick="ice" aria-pressed="false" style="background-image:url(../img/37d261bb51.webp)"><span>Ghiaccio</span></button>
+        <button class="key" id="play" aria-pressed="true"><i>&#xf04c;</i><span>Musica</span></button>
+        <button class="key" id="lamp" aria-pressed="false"><i>&#xf0eb;</i><span>Lampada</span></button>
+        <button class="key" id="find"><i>&#xf002;</i><span>Cerca</span></button>
+        <button class="key" id="sleep"><i>&#xf186;</i><span>Spegni schermi</span></button>
+        <label class="vol" style="--v:45"><i>&#xf001;</i><span>Musica</span><output>45</output><input type="range" value="45" aria-label="Musica" data-of="music"></label>
+        <label class="vol" style="--v:70"><i>&#xf11b;</i><span>Gioco</span><output>70</output><input type="range" value="70" aria-label="Gioco" data-of="game"></label>
+      </div>
+      <button class="dark" tabindex="-1">Tocca per riaccendere</button>
+    </div></div>
+    <p class="try">Provalo: questo telefono comanda questa pagina.</p>
+  </div>
+  <button class="dark" id="wake" tabindex="-1" aria-label="Riaccendi"></button>
+</div>
+
+<section id="phone">
+  <h2>Una pagina per ogni momento</h2>
+  <p class="lead">Disponi i tasti dal PC, trascinandoli: il telefono si aggiorna subito. Quando apri un gioco o un’app, può passare da solo alla sua pagina.</p>
+  <div class="tabs" role="tablist">
+    <button role="tab" aria-selected="true">Home</button>
+    <button role="tab" aria-selected="false">Casa</button>
+    <button role="tab" aria-selected="false">Streaming</button>
+  </div>
+  <div class="page"><div class="phone"><img src="../img/3d029e2dd3.webp" alt="Pagina Home di Nexus su un telefono Android: musica, meteo, timer, sfondi, tasti delle app e un volume per ogni app" loading="lazy"></div><div><h3>Tutto il PC in una schermata</h3><p>Musica, meteo, app, timer e un volume per ogni programma: gioco, chat e browser ognuno col suo.</p></div></div>
+  <div class="page" hidden><div class="phone"><img src="../img/5880937c58.webp" alt="Pagina di Home Assistant sul telefono: luci, tapparelle, robot, porta e clima" loading="lazy"></div><div><h3>Home Assistant</h3><p>Scegli i pezzi dalle plance che hai già: nomi, icone e colori arrivano da soli.</p></div></div>
+  <div class="page" hidden><div class="phone"><img src="../img/cc24edb589.webp" alt="Pagina Streaming sul telefono: scene di OBS, microfono, registrazione e batterie" loading="lazy"></div><div><h3>OBS</h3><p>Cambia scena, avvia la diretta e controlla microfono e batterie senza lasciare il gioco.</p></div></div>
+</section>
+
+<section>
+  <h2>Una foto su tutti gli schermi</h2>
+  <p class="lead">Nexus conosce la misura vera di ogni monitor: l’immagine continua dritta da uno all’altro, e il mouse anche. Questi mostrano lo sfondo che hai scelto sul telefono.</p>
+  <div class="trio"><div><span class="l"></span><span class="c"></span><span class="r"></span></div></div>
+</section>
+
+<section id="pc">
+  <h2>Anche il PC cambia</h2>
+  <p class="lead">Ogni pezzo è spento finché non lo accendi. Se lo spegni, Windows torna com’era.</p>
+  <ul class="pc">
+    <li class="open"><button aria-expanded="true">Una barra al posto di quella di Windows</button><div><p>Su qualsiasi lato di ogni schermo, con volumi, notifiche, calendario, meteo e luminosità dei monitor.</p><img src="../img/96d107115f.webp" alt="La barra di Nexus su Windows con il meteo e la luminosità di tre monitor" loading="lazy"></div></li>
+    <li><button aria-expanded="false">Una ricerca che trova tutto</button><div><p>Premi Win e scrivi: app, file su ogni disco, calcoli, conversioni e comandi.</p><picture><source media="(prefers-reduced-motion: reduce)" srcset="../img/3494c935cd.webp"><img src="../img/9b7dea536c.webp" alt="Ricerca sul PC di un calcolo, una conversione, dei file e un comando" loading="lazy"></picture></div></li>
+    <li><button aria-expanded="false">Un posto per ogni finestra</button><div><p>Trascina una finestra in alto e scegli dove metterla.</p><picture><source media="(prefers-reduced-motion: reduce)" srcset="../img/d2fe439261.webp"><img src="../img/9c0eb19110.webp" alt="Finestre trascinate in alto per affiancarle sullo schermo" loading="lazy"></picture></div></li>
+    <li><button aria-expanded="false">Widget sul desktop</button><div><p>Orologi, note, impegni e l’onda dell’audio, sotto le icone e con l’aspetto che vuoi.</p><img src="../img/3db485d570.webp" alt="Desktop di Windows con orologio, uso di CPU, GPU e RAM, una nota, impegni e onda dell’audio" loading="lazy"></div></li>
+    <li><button aria-expanded="false">Anteprime delle finestre</button><div><p>Fermati su un’app per vedere le sue finestre, piccole e in movimento.</p><picture><source media="(prefers-reduced-motion: reduce)" srcset="../img/22806aec2e.webp"><img src="../img/9eb914bc72.webp" alt="Anteprime vive delle finestre di un’app dalla barra" loading="lazy"></picture></div></li>
+    <li><button aria-expanded="false">Quello che hai copiato</button><div><p>Win+V apre gli ultimi 60 testi e immagini. Restano in memoria, mai su disco.</p><picture><source media="(prefers-reduced-motion: reduce)" srcset="../img/9cfd791d6b.webp"><img src="../img/f252331872.webp" alt="Storico degli appunti: testi e immagini copiati da ritrovare e incollare" loading="lazy"></picture></div></li>
+  </ul>
+</section>
+
+<section id="install">
+  <h2>Dal download al telefono</h2>
+  <ol class="steps">
+    <li><div><h3>Scarica e apri l’installer sul PC</h3><p>Windows può dire che l’autore è sconosciuto, perché Nexus non ha un certificato a pagamento. Il codice è pubblico e puoi controllarlo.</p></div></li>
+    <li><div><h3>Apri lo Studio</h3><p>Nexus sta accanto all’orologio: un clic e sei nello Studio.</p></div></li>
+    <li><div><h3>Inquadra il codice col telefono</h3><p>È in Sistema, alla voce Telefono. PC e telefono devono stare sulla stessa rete.</p></div></li>
+    <li><div><h3>Installa l’app che ti offre il PC</h3><p>Niente cavo. Serve Android 11 o più recente; altrimenti Nexus va anche nel browser.</p></div></li>
+    <li><div><h3>Approva il numero</h3><p>Il telefono mostra un numero: approva lo stesso nello Studio, e hai finito.</p></div></li>
+  </ol>
+</section>
+
+<section id="privacy">
+  <h2>Resta in casa tua</h2>
+  <div class="two">
+    <div><h3>Nessun account, nessun cloud</h3><p>Telefono e PC si parlano sulla tua rete. Nexus contatta solo GitHub per gli aggiornamenti e i servizi che colleghi tu.</p></div>
+    <div><h3>Usalo su una rete di cui ti fidi</h3><p>Il collegamento col telefono non è cifrato: chi controlla la rete può leggerlo. Non aprirlo mai verso Internet.</p></div>
+    <div><h3>Password al sicuro</h3><p>Le chiavi dei servizi sono cifrate da Windows per il tuo utente.</p></div>
+    <div><h3>Aggiornamenti firmati</h3><p>Si installano da soli, e solo se li ha firmati chi fa Nexus.</p></div>
+  </div>
+</section>
+</main>
+
+<div class="end">
+  <h2>Hai un vecchio telefono nel cassetto?</h2>
+  <div class="more">
+    <a class="get" href="https://github.com/Aeloth54/nexus-deck/releases/download/v0.1.58/Nexus_0.1.58_x64-setup.exe"><i>&#xf019;</i><span>Scarica per Windows</span></a>
+    <a href="https://github.com/Aeloth54/nexus-deck/releases/latest/download/Nexus.apk">Solo l’app Android</a>
+  </div>
+  <footer>
+    <a href="https://github.com/Aeloth54/nexus-deck#readme">Guida completa</a>
+    <a href="https://github.com/Aeloth54/nexus-deck/releases">Novità delle versioni</a>
+    <a href="https://github.com/Aeloth54/nexus-deck/issues">Segnala un problema</a>
+    <a href="https://github.com/Aeloth54/nexus-deck/blob/main/LICENSE">Licenza GPL-3.0</a>
+    <p>Le immagini mostrano l’interfaccia vera con dati inventati. Nexus è un’alternativa gratuita a Stream Deck e non è affiliato a Elgato, Microsoft, Google, Home Assistant, OBS o Spotify.</p>
+  </footer>
+</div>
+
+<script>
+const $ = (q, n = document) => n.querySelector(q), $$ = (q, n = document) => [...n.querySelectorAll(q)]
+const root = document.documentElement, still = matchMedia('(prefers-reduced-motion: reduce)').matches
+const tick = () => {
+  const d = new Date(), l = root.lang === 'it' ? 'it' : 'en-GB', t = d.toLocaleTimeString(l, { hour: '2-digit', minute: '2-digit' })
+  $('.bar time b').textContent = $('.now').textContent = t
+  $('.bar time span').textContent = innerWidth < 480 ? '' : d.toLocaleDateString(l, { weekday: 'short', day: 'numeric', month: 'short' })
+}
+tick(); setInterval(tick, 5000)
+
+// The button always gives the last version; without an answer it gives the one it was written with.
+fetch('https://api.github.com/repos/Aeloth54/nexus-deck/releases/latest').then((r) => r.json()).then(({ tag_name, assets }) => {
+  const file = assets.find((a) => a.name.endsWith('-setup.exe'))
+  if (!file?.browser_download_url.startsWith('https://github.com/Aeloth54/nexus-deck/')) return
+  for (const a of $$('.get')) a.href = file.browser_download_url
+  const line = $('.small')
+  line.textContent = line.textContent.replace(/\d+\.\d+\.\d+/, tag_name.replace('v', '')).replace(/\d+ MB/, `${Math.round(file.size / 1e6)} MB`)
+}).catch(() => {})
+
+// The phone moves the page.
+for (const b of $$('[data-pick]')) b.onclick = () => {
+  for (const o of $$('[data-pick]')) o.setAttribute('aria-pressed', o === b)
+  for (const p of $$('.paper')) p.classList.toggle('on', p.dataset.wall === b.dataset.pick)
+  root.style.setProperty('--wall', b.style.backgroundImage)
+}
+let playing = true, volume = 45
+const wave = $('.wave'), count = innerWidth < 860 ? 44 : 96
+const bars = Array.from({ length: count }, (_, i) => { const b = document.createElement('b'); b.style.setProperty('--c', `color-mix(in oklab, #6fb4f8, #dcb86f ${i / count * 100}%)`); wave.append(b); return b })
+const draw = (ms) => bars.forEach((b, i) => {
+  const s = ms / 1000, h = playing ? Math.abs(Math.sin(i * .37 + s * 1.7) * .5 + Math.sin(i * .91 - s * 2.6) * .3 + Math.sin(i * .13 + s) * .3) : 0
+  b.style.transform = `scaleY(${Math.max(.03, h * volume / 100)})`
+})
+let seen = true
+new IntersectionObserver(([e]) => (seen = e.isIntersecting)).observe(wave)
+const loop = (ms) => { if (seen && !document.hidden) draw(ms); requestAnimationFrame(loop) }
+draw(900)
+if (!still) requestAnimationFrame(loop)
+for (const v of $$('.vol input')) v.oninput = () => {
+  v.parentNode.style.setProperty('--v', v.value); $('output', v.parentNode).textContent = v.value
+  if (v.dataset.of === 'music') { volume = +v.value; if (still) draw(900) }
+}
+$('#play').onclick = (e) => { playing = !playing; e.currentTarget.setAttribute('aria-pressed', playing); $('i', e.currentTarget).textContent = playing ? '\uf04c' : '\uf04b'; if (still) draw(900) }
+$('#lamp').onclick = (e) => e.currentTarget.setAttribute('aria-pressed', document.body.classList.toggle('lamp'))
+$('#find').onclick = () => { show($$('.pc li')[1]); $('#pc').scrollIntoView() }
+$('#sleep').onclick = () => { document.body.classList.add('asleep'); $('.deck .dark').focus() }
+for (const d of $$('.dark')) d.onclick = () => document.body.classList.remove('asleep')
+addEventListener('keydown', (e) => e.key === 'Escape' && document.body.classList.remove('asleep'))
+
+const tabs = $$('.tabs button'), pages = $$('.page')
+tabs.forEach((t, i) => (t.onclick = () => tabs.forEach((o, k) => { o.setAttribute('aria-selected', k === i); pages[k].hidden = k !== i })))
+const show = (li) => $$('.pc li').forEach((o) => { o.classList.toggle('open', o === li); $('button', o).setAttribute('aria-expanded', o === li) })
+for (const li of $$('.pc li')) $('button', li).onclick = () => show(li)
+</script>
+</body>
+</html>
