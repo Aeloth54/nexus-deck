@@ -12,11 +12,14 @@ use windows::Win32::System::Com::{
     CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
 };
 
-pub const BANDS: usize = 48;
+/// Enough for a widget as wide as a big screen.
+pub const BANDS: usize = 384;
 pub type Heard = [u8; BANDS];
 
-/// How many samples are looked at together: a power of two.
-const LOOK: usize = 2048;
+/// How many samples are looked at together.
+const LOOK: usize = 4096;
+/// With silence after them, the notes in between can be read too: a power of two.
+const ROOM: usize = LOOK * 2;
 const PACE: Duration = Duration::from_millis(33);
 /// How often to check whether the device in use is still that one.
 const AGAIN: Duration = Duration::from_secs(2);
@@ -192,23 +195,33 @@ fn follow(bars: &mut [f32; BANDS], now: &[f32; BANDS]) {
 fn spectrum(samples: &[f32], rate: u32) -> [f32; BANDS] {
     const LOW: f32 = 45.0;
     const HIGH: f32 = 14_000.0;
-    let n = samples.len();
-    let turn = std::f32::consts::TAU / n as f32;
+    let n = ROOM;
+    let turn = std::f32::consts::TAU / samples.len() as f32;
     // The ends fade out, or their cut would be heard as other notes.
     let faded = samples.iter().enumerate();
     let mut re: Vec<f32> = faded
         .map(|(i, s)| s * (0.5 - 0.5 * (turn * i as f32).cos()))
         .collect();
+    re.resize(n, 0.0);
     let mut im = vec![0f32; n];
     transform(&mut re, &mut im);
     let step = rate as f32 / n as f32;
     let edge = |band: usize| LOW * (HIGH / LOW).powf(band as f32 / BANDS as f32) / step;
+    let loud = |i: usize| re[i].hypot(im[i]);
     std::array::from_fn(|band| {
-        let from = (edge(band) as usize).clamp(1, n / 2 - 1);
-        let to = (edge(band + 1) as usize).clamp(from + 1, n / 2);
-        let most = (from..to).map(|i| re[i].hypot(im[i])).fold(0f32, f32::max);
+        let (low, high) = (edge(band), edge(band + 1));
+        let most = if high - low < 1.0 {
+            // Low notes: more bands than values, so this one is between two of them.
+            let at = f32::midpoint(low, high).clamp(1.0, (n / 2 - 2) as f32);
+            let i = at as usize;
+            loud(i) + (loud(i + 1) - loud(i)) * at.fract()
+        } else {
+            let from = (low as usize).clamp(1, n / 2 - 1);
+            let to = (high as usize).clamp(from + 1, n / 2);
+            (from..to).map(loud).fold(0f32, f32::max)
+        };
         // A pure note at full volume is 0 dB. High notes are always weaker: they get some help.
-        let level = 20.0 * (most * 4.0 / n as f32).max(1e-9).log10();
+        let level = 20.0 * (most * 4.0 / samples.len() as f32).max(1e-9).log10();
         let help = band as f32 / BANDS as f32 * 18.0;
         if level < QUIET {
             return 0.0;
@@ -233,12 +246,13 @@ fn transform(re: &mut [f32], im: &mut [f32]) {
             im.swap(i, j);
         }
     }
+    let angle = -std::f32::consts::TAU / n as f32;
+    let turns: Vec<(f32, f32)> = (0..n / 2).map(|i| (angle * i as f32).sin_cos()).collect();
     let mut size = 2;
     while size <= n {
-        let angle = -std::f32::consts::TAU / size as f32;
         for start in (0..n).step_by(size) {
             for k in 0..size / 2 {
-                let (sin, cos) = (angle * k as f32).sin_cos();
+                let (sin, cos) = turns[k * (n / size)];
                 let (a, b) = (start + k, start + k + size / 2);
                 let (x, y) = (re[b] * cos - im[b] * sin, re[b] * sin + im[b] * cos);
                 (re[b], im[b]) = (re[a] - x, im[a] - y);
@@ -265,7 +279,18 @@ mod tests {
         };
         let low = top(spectrum(&note(110.0, 0.1), 48_000));
         let high = top(spectrum(&note(5000.0, 0.1), 48_000));
-        assert!(low < Some(12) && high > Some(35), "{low:?} {high:?}");
+        let at = |hz: f32| (hz / 45.0).ln() / (14_000f32 / 45.0).ln() * BANDS as f32;
+        for (found, hz) in [(low, 110.0), (high, 5000.0)] {
+            let off = found.map(|f| (f as f32 - at(hz)).abs());
+            assert!(off < Some(4.0), "{hz}: {found:?}");
+        }
+        // No steps among the low notes, where there are more bands than values.
+        let bars = spectrum(&note(110.0, 0.1), 48_000);
+        let low = &bars[..BANDS / 4];
+        assert!(
+            low.windows(3)
+                .all(|w| w[0] == 0.0 || w[0] != w[1] || w[1] != w[2])
+        );
         assert_eq!(spectrum(&vec![0.0; LOOK], 48_000), [0.0; BANDS]);
         let loud = |v| {
             spectrum(&note(440.0, v), 48_000)

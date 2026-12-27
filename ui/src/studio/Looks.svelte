@@ -13,7 +13,7 @@
   const wave = $derived(widget.kind === 'sound' || widget.kind === 'voice')
   const names: Record<string, string> = {
     big: tr('Simple'), side: tr('In a row'), stack: tr('Stacked'), day: tr('Day first'), analog: tr('With hands'),
-    bars: tr('Bars'), rise: tr('From the bottom'), blocks: tr('Blocks'), line: tr('Line'), ring: tr('Ring'), rings: tr('Rings'), numbers: tr('Numbers'),
+    bars: tr('Bars'), rise: tr('From the edge'), blocks: tr('Blocks'), line: tr('Line'), ring: tr('Ring'), rings: tr('Rings'), numbers: tr('Numbers'),
     clean: tr('Clean'), night: tr('Night'), paper: tr('Light'), glass: tr('Glass'), neon: tr('Neon'), sunset: tr('Sunset'), terminal: tr('Terminal'), sticky: tr('Sticky note'),
   }
   let fonts = $state<string[]>([])
@@ -58,9 +58,17 @@
 
 {#if wave}
   <h2>{tr('Wave')}</h2>
-  {@render slide('bars', look.style === 'line' ? tr('Detail') : tr('How many bars'), 6, 48, 1)}
+  {@render slide('bars', look.style === 'line' ? tr('Detail') : tr('How close together'), 6, 48, 1)}
   {@render slide('thick', tr('Thickness'), 10, 100, 5, '%')}
   {@render slide('gain', tr('Height'), 25, 300, 5, '%')}
+  <!-- The bars grow both ways: there's nothing to turn over. -->
+  {#if look.style !== 'bars'}
+    <div class="line"><span>{tr('Starts from')}</span><div class="row" role="group" aria-label={tr('Starts from')}>
+      {#each [[false, tr('Bottom')], [true, tr('Top')]] as const as [flip, name] (flip)}
+        <button aria-pressed={look.flip === flip} onclick={() => onset({ flip }, true)}>{name}</button>
+      {/each}
+    </div></div>
+  {/if}
 {:else}
   <h2>{tr('Text')}</h2>
   <label class="slide"><span>{tr('Font')}</span>

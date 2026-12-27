@@ -39,7 +39,7 @@ In **Studio → Connections → Calendars**, choose those of Home Assistant or p
 
 In **Studio → Widgets** put a clock, notes to write on, the wave of the sound or of the microphone, CPU, GPU and RAM or your appointments on any screen, above the wallpaper and below the icons. Drag them on the small picture of the screen, where they align with its edges, its middle and each other; the corner changes their size. A click on a note, or on the appointments, brings them up to write or to open one.
 
-Each one has its own look: ready ones to pick with a click, five clocks, five waves, rings, bars or numbers for the PC, any font you have, and the colors, the background and how much it covers, the border, the shadow. With one button all the others follow.
+Each one has its own look: ready ones to pick with a click, five clocks, five waves, rings, bars or numbers for the PC, any font you have, and the colors, the background and how much it covers, the border, the shadow. With one button all the others follow. A wider wave gets more bars, up to the whole screen, and it can also hang from the top edge.
 
 ![A desktop with clocks, meters, a note, the appointments and the wave of the sound](.github/images/widgets.png)
 
@@ -59,7 +59,7 @@ Put a slider on the deck, on a real fader or on the bar, for one monitor or for 
 
 Turn it on in **Studio → Bar**: it's off until you want it. It goes on any edge of each screen, attached, floating or in pieces, and it can hide the Windows taskbar. Turn it off and everything is as before. If Nexus ever stops, the Windows taskbar comes back by itself.
 
-![Volumes, temperatures and calendar open from the bar](.github/images/bar.png)
+![Music, volumes and temperatures open from the bar](.github/images/bar.png)
 
 It holds the open and pinned apps, music, the icons next to the clock with their menus, notifications, network with Wi-Fi, VPN and a speed test, and, if you use them, the limits of Claude and Antigravity.
 

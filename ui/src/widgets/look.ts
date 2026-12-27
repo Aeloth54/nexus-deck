@@ -1,5 +1,5 @@
 // How the widgets look: what can be chosen, and what each kind starts from.
-import type { Kind, Widget } from './widgets'
+import { SIZES, type Kind, type Size, type Widget } from './widgets.ts'
 
 export interface Look {
   style: string
@@ -23,9 +23,12 @@ export interface Look {
   seconds: boolean
   twelve: boolean
   date: boolean
+  /** At the size it starts from: a wider wave has more of them. */
   bars: number
   thick: number
   gain: number
+  /** From the top down. */
+  flip: boolean
 }
 /** Only what was chosen: the PC writes `null` for the rest. */
 export type Chosen = { [K in keyof Look]?: Look[K] | null }
@@ -33,7 +36,7 @@ export type Chosen = { [K in keyof Look]?: Look[K] | null }
 const COMMON: Look = {
   style: '', font: 'Segoe UI Variable Display', weight: 400, size: 100, spacing: 0, align: 'center',
   color: '#ffffff', accent: '#dcb86f', second: '', back: '#0f1218', fill: 0, round: 20, border: 0, shadow: 'soft', opacity: 100,
-  seconds: false, twelve: false, date: true, bars: 48, thick: 55, gain: 100,
+  seconds: false, twelve: false, date: true, bars: 48, thick: 55, gain: 100, flip: false,
 }
 const OWN: Record<Kind, Partial<Look>> = {
   clock: { style: 'big', weight: 300, spacing: -2 },
@@ -79,11 +82,21 @@ export const READY: Record<string, Paint> = {
   sticky: ready({ font: 'Segoe Print', color: '#3a2f0b', accent: '#8a5a00', back: '#ffe27a', fill: 100, round: 3, shadow: 'none' }),
 }
 
-/** What was heard, in fewer bars, from 0 to 1. */
-export function fewer(all: number[], count: number, gain: number): number[] {
-  const many = Math.min(count, all.length)
-  return Array.from({ length: many }, (_, i) => {
-    const part = all.slice(Math.floor((i * all.length) / many), Math.floor(((i + 1) * all.length) / many))
-    return Math.min(1, Math.max(0, (Math.max(...part) / 100) * (gain / 100)))
+/** How many bars fit: they keep their size, whatever the size of the widget. */
+export function fitting(kind: 'sound' | 'voice', look: Pick<Look, 'style' | 'bars'>, size: Size): number {
+  const { start } = SIZES[kind]
+  const part = look.style === 'ring' ? Math.min(size.w, size.h) / Math.min(start.w, start.h) : size.w / start.w
+  return Math.max(6, Math.round(look.bars * part))
+}
+
+/** What was heard, in as many bars as asked, from 0 to 1. */
+export function spread(all: number[], count: number, gain: number): number[] {
+  return Array.from({ length: count }, (_, i) => {
+    let level: number
+    if (count > all.length) {
+      const at = (i * (all.length - 1)) / (count - 1), low = Math.floor(at)
+      level = all[low] + ((all[low + 1] ?? all[low]) - all[low]) * (at - low)
+    } else level = Math.max(...all.slice(Math.floor((i * all.length) / count), Math.floor(((i + 1) * all.length) / count)))
+    return Math.min(1, Math.max(0, (level / 100) * (gain / 100)))
   })
 }

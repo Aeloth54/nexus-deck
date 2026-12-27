@@ -1,22 +1,26 @@
 <!-- What can be heard, from the lowest notes on the left to the highest. -->
 <script lang="ts">
   import { hear, type Wave } from './ground.svelte'
-  import { fewer, type Look } from './look'
+  import { fitting, spread, type Look } from './look'
 
   /** `sample`: in the Studio, where nobody listens. */
   let { wave, look, sample = false }: { wave: Wave; look: Look; sample?: boolean } = $props()
   let canvas: HTMLCanvasElement
-  const COUNT = 48
-  const still = Array.from({ length: COUNT }, (_, i) => Math.max(0, 30 + 26 * Math.sin(i / 2.7) + 22 * Math.sin(i * 1.9) + (COUNT - i) / 3))
+  const COUNT = 384
+  const still = Array.from({ length: COUNT }, (_, i) => {
+    const at = i / 8
+    return Math.max(0, 28 + 22 * Math.sin(at / 2.7) + 14 * Math.sin(at * 1.9) + 9 * Math.sin(i * 1.3) + 7 * Math.sin(i * 0.47) + (48 - at) / 3)
+  })
   let last: number[] = []
 
   function draw(heard: number[]) {
     last = heard
     const pen = canvas.getContext('2d')!
     const { width, height } = canvas
-    const bars = fewer(heard, look.bars, look.gain)
+    const bars = spread(heard, fitting(wave, look, { w: canvas.clientWidth, h: canvas.clientHeight }), look.gain)
     const each = width / bars.length
     const thick = Math.max(1, (each * look.thick) / 100)
+    pen.setTransform(1, 0, 0, look.flip ? -1 : 1, 0, look.flip ? height : 0)
     pen.clearRect(0, 0, width, height)
     const fade = pen.createLinearGradient(0, 0, width, 0)
     fade.addColorStop(0, look.accent)

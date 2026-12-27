@@ -57,10 +57,13 @@ pub struct Look {
     pub seconds: Option<bool>,
     pub twelve: Option<bool>,
     pub date: Option<bool>,
-    /// For the waves: how many bars, how thick and how tall.
+    /// For the waves: how close the bars are (as many as this at the size they start from), how thick
+    /// and how tall.
     pub bars: Option<i32>,
     pub thick: Option<i32>,
     pub gain: Option<i32>,
+    /// From the top down.
+    pub flip: Option<bool>,
 }
 
 impl Look {
