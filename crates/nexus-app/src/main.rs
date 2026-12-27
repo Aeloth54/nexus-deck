@@ -12,6 +12,7 @@ mod mcp;
 mod speed;
 mod tray;
 mod updates;
+mod voice;
 mod widgets;
 
 use engine::{Engine, Options, Outcome, PORT};

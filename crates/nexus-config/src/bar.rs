@@ -4,9 +4,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// What can be on the bar.
-pub const MODULES: [&str; 17] = [
+pub const MODULES: [&str; 18] = [
     "start", "desks", "apps", "media", "tray", "stats", "ai", "net", "volume", "notices", "clock",
-    "using", "weather", "battery", "light", "shot", "awake",
+    "using", "weather", "battery", "light", "shot", "awake", "dictate",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -47,6 +47,8 @@ pub struct Bar {
     pub icons: Vec<String>,
     /// Where the weather is.
     pub city: String,
+    /// The language dictated from the bar, such as `it-IT`. Empty: the one of Nexus.
+    pub tongue: String,
     /// The screen with the Start menu: empty is the main one, `*` all of them.
     pub start_on: String,
     /// The Start menu is only a search, in the middle of the screen.
@@ -97,6 +99,7 @@ impl Default for Bar {
             pins: Vec::new(),
             icons: Vec::new(),
             city: String::new(),
+            tongue: String::new(),
             start_on: String::new(),
             start_center: false,
             win_key: true,
@@ -133,6 +136,7 @@ impl Bar {
     /// Each module and layout only once, and only those that exist.
     pub fn tidy(&mut self) {
         self.city = self.city.trim().chars().take(80).collect();
+        self.tongue = self.tongue.trim().chars().take(35).collect();
         let mut seen = Vec::new();
         for zone in [&mut self.start, &mut self.center, &mut self.end] {
             // For a while turning the screens on and off was a piece of its own.
@@ -164,9 +168,11 @@ mod tests {
     #[test]
     fn modules_stay_once() {
         let mut bar = Bar {
-            end: ["clock", "apps", "what", "clock", "screens", "light"]
-                .map(Into::into)
-                .into(),
+            end: [
+                "clock", "apps", "what", "dictate", "clock", "screens", "light",
+            ]
+            .map(Into::into)
+            .into(),
             layouts: [(
                 "a".into(),
                 ["rows", "no", "7:1,17:2", "full", "rows"]
@@ -178,7 +184,7 @@ mod tests {
         };
         bar.tidy();
         assert_eq!(bar.start, ["start", "apps"]);
-        assert_eq!(bar.end, ["clock", "light"]);
+        assert_eq!(bar.end, ["clock", "dictate", "light"]);
         let ids = |screen| -> Vec<_> {
             let all = bar.layouts_on(screen, 100, 200);
             all.into_iter().map(|l| l.id).collect()

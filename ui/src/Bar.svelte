@@ -20,6 +20,7 @@
   import TrayMenu from './bar/TrayMenu.svelte'
   import Zones, { type On, type Open } from './bar/Zones.svelte'
   import { api, attempt } from './studio/store.svelte'
+  import { nameOf, tongues } from './tongue'
 
   connect(true)
 
@@ -288,7 +289,39 @@
     open = null
     ask(e, icon, touch)
   }
-  const on: On = { show, menu, icon, shut, hover }
+  /** Why it can't listen. The bar isn't in front, so it goes away by itself. */
+  let trouble = $state<string | null>(null)
+  let speaking: Element | undefined
+  function dictate(e: Event, start: boolean) {
+    shut()
+    speaking = e.currentTarget as Element
+    if (start && pc.volumes.mic?.muted) return complain(tr('The PC’s microphone is muted'))
+    act({ t: 'dictate', on: start })
+  }
+  function complain(why: string) {
+    if (open || !speaking) return
+    trouble = why
+    from = speaking
+    speaking = undefined
+    open = { what: 'dictate' }
+  }
+  $effect(() => {
+    const { why, stage } = bar.voice
+    if (why) untrack(() => complain(why))
+    // The next one may be dictated from another bar.
+    if (stage === 'off') speaking = undefined
+  })
+  $effect(() => {
+    if (open?.what !== 'dictate') return void (trouble = null)
+    if (!trouble) return
+    const timer = setTimeout(shut, 6000)
+    return () => clearTimeout(timer)
+  })
+  async function speak(tongue: string) {
+    const now = await attempt(api<{ bar: object }>('bar'))
+    if (now) attempt(api('bar', 'PUT', { ...now.bar, tongue }))
+  }
+  const on: On = { show, menu, icon, shut, dictate, hover }
   function escape() {
     if (over) return (asked = own = null)
     shut()
@@ -430,6 +463,16 @@
         <button class={['line', { on: minutes === 0 && pc.power.awake === 0 }]} onclick={() => pick(() => keepAwake(minutes))}><i class="fa-solid {minutes ? 'fa-hourglass-half' : 'fa-infinity'}"></i>{name}</button>
       {/each}
       {#if pc.power.awake !== null}<button class="line" onclick={() => pick(() => keepAwake(null))}><i class="fa-solid fa-moon"></i>{tr('It can sleep again')}</button>{/if}
+    {:else if open.what === 'dictate'}
+      {#if trouble}<p role="alert">{trouble}</p>
+      {:else}
+        <header><h2>{tr('Language you speak')}</h2></header>
+        <select value={bar.tongue} aria-label={tr('Language you speak')} onchange={(e) => (speak(e.currentTarget.value), shut(), act({ t: 'back' }))}>
+          <option value="">{tr('The one of Nexus')}</option>
+          {#each tongues as tag (tag)}<option value={tag}>{nameOf(tag, locale)}</option>{/each}
+        </select>
+        <p>{tr('It needs its keyboard in Windows.')}</p>
+      {/if}
     {:else if open.what === 'using'}
       <header><h2>{tr('In use now')}</h2></header>
       {#each bar.using as u (u.path)}
@@ -523,6 +566,10 @@
   :is(.awake, .light) header { padding: 0 8px; }
   .awake p, .note { display: block; padding: 0 8px 8px; font-size: 12px; line-height: 1.4; color: var(--dim); }
   .note { padding-top: 6px; }
+  .dictate.panel { width: 280px; padding: 14px 16px; }
+  .dictate select { width: 100%; height: 36px; margin: 6px 0 8px; padding: 0 10px; border-radius: 8px; background: var(--s2); border: 1px solid var(--s3); color: var(--tx); font: inherit; }
+  .dictate p { font-size: 12px; line-height: 1.4; color: var(--dim); }
+  .dictate [role='alert'] { font-size: 13px; color: var(--tx); }
   .using.panel { padding: 14px 8px 8px; }
   .using header { padding: 0 8px 6px; }
   .using p { padding: 0 8px 8px; color: var(--dim); }

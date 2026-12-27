@@ -13,6 +13,7 @@ pub mod net;
 pub mod notices;
 mod one;
 pub mod pick;
+pub mod press;
 mod reg;
 pub mod remove;
 pub mod rim;
@@ -31,7 +32,7 @@ pub mod win;
 pub use one::{is_open, only_one, quit};
 pub use strip::{Form, Strip, scale};
 pub use tasks::{
-    Task, close, desktop, focus, full_screen, has_keyboard, icon, icon_file, launch, leave, list,
-    minimize, recent, reveal, show_above, toggle, used, watch,
+    Task, close, desktop, focus, full_screen, give_back, has_keyboard, icon, icon_file, launch,
+    leave, list, minimize, recent, reveal, show_above, toggle, used, watch,
 };
 pub use tray::mouse_at;

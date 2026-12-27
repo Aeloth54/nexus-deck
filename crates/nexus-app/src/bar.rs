@@ -4,6 +4,7 @@
 use crate::ai;
 use crate::engine::{Outcome, PORT};
 use crate::speed;
+use crate::voice::{self, Voice};
 use crate::widgets;
 use nexus_actions::Action;
 use nexus_bar::net::{self, Link, Network, Trouble, Vpn};
@@ -12,8 +13,8 @@ use nexus_bar::tray::{self, Icon, Touch};
 use nexus_bar::using::Using;
 use nexus_bar::win::Wanted;
 use nexus_bar::{
-    Form, Strip, Task, clips, desks, find, live, menu, pick, remove, rim, run, snap, snapbar,
-    taskbar, using, win,
+    Form, Strip, Task, clips, desks, find, live, menu, pick, press, remove, rim, run, snap,
+    snapbar, taskbar, using, win,
 };
 use nexus_config::{Bar, Edge, Look, Screens, Widget};
 use serde::{Deserialize, Serialize};
@@ -55,7 +56,7 @@ struct Spot {
 }
 
 #[derive(Default)]
-struct Now {
+pub struct Now {
     bar: Bar,
     tasks: Vec<Task>,
     /// Window of the bar → where it is.
@@ -73,9 +74,11 @@ struct Now {
     desks: desks::Desks,
     /// Whether windows can go to another desktop.
     sends: bool,
+    /// What is dictated from the bar.
+    pub voice: Voice,
 }
 
-struct Shared {
+pub struct Shared {
     port: u16,
     now: Mutex<Now>,
     /// One arrangement at a time.
@@ -95,6 +98,8 @@ struct View<'a> {
     icons: &'a [String],
     /// Where the weather is.
     city: &'a str,
+    /// The language to dictate in.
+    tongue: &'a str,
     tasks: Vec<&'a Task>,
     /// Whether the Start menu is on this bar.
     menu: bool,
@@ -179,6 +184,14 @@ enum Do {
     Forget {
         id: Option<u32>,
     },
+    /// Writes what is said, in the window that has the keyboard, or stops.
+    Dictate {
+        on: bool,
+    },
+    /// The mouse is on a piece that must not take the keyboard, there; nothing when it goes away.
+    Mine {
+        place: Option<[f64; 4]>,
+    },
     /// Turns off all the screens.
     Dim,
     /// Gives the keyboard back to the window that had it.
@@ -197,7 +210,7 @@ enum Power {
 }
 
 impl Shared {
-    fn now(&self) -> MutexGuard<'_, Now> {
+    pub fn now(&self) -> MutexGuard<'_, Now> {
         self.now.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
@@ -224,6 +237,7 @@ impl Now {
             pins: &self.bar.pins,
             icons: &self.bar.icons,
             city: &self.bar.city,
+            tongue: self.tongue(),
             tasks: self.tasks.iter().filter(mine).collect(),
             menu: self.menu(label),
             hide: self.bar.hide,
@@ -245,7 +259,7 @@ impl Now {
     }
 
     /// What the page shows, in pieces that change on their own.
-    fn pieces(&self, label: &str) -> Option<[String; 6]> {
+    fn pieces(&self, label: &str) -> Option<[String; 7]> {
         // Icons exist once: they stay on one bar.
         let tray = (self.first() == Some(label)).then_some(&self.tray);
         Some([
@@ -255,12 +269,18 @@ impl Now {
             serde_json::json!({ "speed": speed::now() }).to_string(),
             serde_json::json!({ "using": self.using }).to_string(),
             serde_json::json!({ "desks": self.desks, "sends": self.sends }).to_string(),
+            serde_json::json!({ "voice": self.voice }).to_string(),
         ])
     }
 
     /// The window in use.
-    fn front(&self) -> Option<i64> {
+    pub fn front(&self) -> Option<i64> {
         self.tasks.iter().find(|t| t.active).map(|t| t.id)
+    }
+
+    /// The language to dictate in: empty is the one of Nexus.
+    pub fn tongue(&self) -> &str {
+        &self.bar.tongue
     }
 
     /// The bar on the screen with the mouse.
@@ -274,7 +294,7 @@ impl Now {
 }
 
 /// Tells the pages what changed.
-fn tell(app: &AppHandle) {
+pub fn tell(app: &AppHandle) {
     let shared = app.state::<Shared>();
     let mut fresh = Vec::new();
     {
@@ -353,7 +373,7 @@ fn bar_shape(window: WebviewWindow, shapes: Vec<[f64; 4]>) {
 }
 
 #[tauri::command]
-fn bar_do(app: AppHandle, shared: tauri::State<'_, Shared>, what: Do) {
+fn bar_do(app: AppHandle, window: WebviewWindow, shared: tauri::State<'_, Shared>, what: Do) {
     match what {
         // Another window may take its time to answer.
         Do::Toggle { id } => drop(std::thread::spawn(move || nexus_bar::toggle(id))),
@@ -405,6 +425,17 @@ fn bar_do(app: AppHandle, shared: tauri::State<'_, Shared>, what: Do) {
                 std::thread::sleep(Duration::from_millis(150));
                 win::picture(film);
             });
+        }
+        Do::Dictate { on: true } => voice::start(&app),
+        Do::Dictate { on: false } => voice::stop(&app),
+        Do::Mine { place } => {
+            let Some(handle) = raw(&window) else { return };
+            match place {
+                Some(place) => press::take(handle, place, move || {
+                    let _ = window.eval("window.nexusPress?.()");
+                }),
+                None => press::leave(handle),
+            }
         }
         Do::Dim => {
             std::thread::spawn(|| {

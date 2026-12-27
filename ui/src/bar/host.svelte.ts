@@ -15,7 +15,7 @@ interface View {
   edge: Edge; look: Look
   /** The Start menu is only a search, in the middle of the screen. */
   search: boolean
-  start: string[]; center: string[]; end: string[]; pins: Pin[]; icons: string[]; city: string; tasks: Task[]
+  start: string[]; center: string[]; end: string[]; pins: Pin[]; icons: string[]; city: string; tongue: string; tasks: Task[]
   /** Whether the Start menu is on this bar. */
   menu: boolean
   /** It goes away until the mouse reaches its edge. */
@@ -30,12 +30,14 @@ interface View {
   desks: { names: string[]; now: number }
   /** Whether windows can go to another desktop. */
   sends: boolean
+  /** What is dictated from here. `why`: why it stopped, in words. */
+  voice: { stage: 'off' | 'opening' | 'on'; why: string | null }
 }
 export interface Using { name: string; path: string; microphone: boolean; camera: boolean }
 export interface Speed { stage: 'never' | 'ping' | 'down' | 'up' | 'done' | 'busy' | 'failed'; ping: number | null; down: number | null; up: number | null; when: number }
 export interface Found { name: string; path: string; folder: boolean }
 export type Power = 'lock' | 'sleep' | 'restart' | 'shutdown' | 'signout'
-type Do = { t: 'toggle' | 'minimize' | 'close'; id: number } | { t: 'launch' | 'reveal' | 'uninstall'; path: string } | { t: 'shot'; film: boolean } | { t: 'back' | 'studio' | 'dim' }
+type Do = { t: 'toggle' | 'minimize' | 'close'; id: number } | { t: 'launch' | 'reveal' | 'uninstall'; path: string } | { t: 'shot'; film: boolean } | { t: 'back' | 'studio' | 'dim' } | { t: 'dictate'; on: boolean } | { t: 'mine'; place: [number, number, number, number] | null }
   | { t: 'hover'; id: number; on: boolean } | { t: 'show' | 'switched'; id: number } | { t: 'run'; text: string; admin: boolean }
   | { t: 'dismiss' | 'forget'; id: number | null } | { t: 'paste'; id: number } | { t: 'replace'; text: string }
   | { t: 'desk' | 'closedesk'; at: number } | { t: 'newdesk' } | { t: 'send'; id: number; at: number } | { t: 'power'; what: Power }
@@ -45,7 +47,7 @@ const onBar = location.pathname.startsWith('/bar')
 const tauri = onBar && (window as { __TAURI_INTERNALS__?: { invoke<T>(name: string, values?: object): Promise<T> } }).__TAURI_INTERNALS__
 const ask = <T>(name: string, values?: object) => (tauri ? tauri.invoke<T>(name, values) : Promise.resolve(null))
 
-export const bar = $state<View>({ edge: 'top', look: 'fixed', search: false, start: [], center: [], end: [], pins: [], icons: [], city: '', tasks: [], menu: false, hide: false, tray: null, notices: [], speed: { stage: 'never', ping: null, down: null, up: null, when: 0 }, using: [], desks: { names: [''], now: 0 }, sends: false })
+export const bar = $state<View>({ edge: 'top', look: 'fixed', search: false, start: [], center: [], end: [], pins: [], icons: [], city: '', tongue: '', tasks: [], menu: false, hide: false, tray: null, notices: [], speed: { stage: 'never', ping: null, down: null, up: null, when: 0 }, using: [], desks: { names: [''], now: 0 }, sends: false, voice: { stage: 'off', why: null } })
 Object.assign(window, { nexusBar: (piece: Partial<View>) => Object.assign(bar, piece) })
 ask<Partial<View>[]>('bar_state').then((pieces) => pieces?.forEach((piece) => Object.assign(bar, piece)))
 

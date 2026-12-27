@@ -1,6 +1,6 @@
 <script module lang="ts">
-  export type Open = { what: 'start'; run?: boolean; about?: string; picture?: string } | { what: 'media' | 'tray' | 'stats' | 'volume' | 'notices' | 'clock' | 'ai' | 'net' | 'using' | 'desks' | 'weather' | 'battery' | 'light' | 'shot' | 'awake' | 'clips' | 'switch' | 'blank' } | { what: 'windows' | 'menu'; path: string; /** Opened by the mouse passing by. */ peek?: boolean }
-  export interface On { show(e: Event, next: Open): void; menu(e: MouseEvent, next: Open): void; icon(e: MouseEvent, icon: TrayIcon, touch: Touch): void; shut(): void; /** The mouse on an app, or away from it. */ hover(el: Element | null, app?: App): void }
+  export type Open = { what: 'start'; run?: boolean; about?: string; picture?: string } | { what: 'media' | 'tray' | 'stats' | 'volume' | 'notices' | 'clock' | 'ai' | 'net' | 'using' | 'desks' | 'weather' | 'battery' | 'light' | 'shot' | 'awake' | 'dictate' | 'clips' | 'switch' | 'blank' } | { what: 'windows' | 'menu'; path: string; /** Opened by the mouse passing by. */ peek?: boolean }
+  export interface On { show(e: Event, next: Open): void; menu(e: MouseEvent, next: Open): void; icon(e: MouseEvent, icon: TrayIcon, touch: Touch): void; shut(): void; /** Starts to dictate, or stops. */ dictate(e: Event, on: boolean): void; /** The mouse on an app, or away from it. */ hover(el: Element | null, app?: App): void }
 </script>
 
 <!-- What can be seen of the bar: on the edge of the screen, and in the Studio where it's arranged. -->
@@ -16,7 +16,7 @@
   import { modules, ZONES } from './modules'
   import TrayButton from './TrayButton.svelte'
 
-  const nothing: On = { show() {}, menu() {}, icon() {}, shut() {}, hover() {} }
+  const nothing: On = { show() {}, menu() {}, icon() {}, shut() {}, dictate() {}, hover() {} }
   let { on = nothing, box = $bindable(), startKey = $bindable(), opened, edit, sample = false, away = false, children }: {
     on?: On; box?: HTMLElement; startKey?: HTMLElement; opened?: string
     /** Its pieces can be dragged. */
@@ -101,6 +101,20 @@
   const low = $derived(pc.batteries.reduce<(typeof pc.batteries)[number] | null>((a, b) => (a && a.level <= b.level ? a : b), null))
   const awake = $derived(pc.power.awake !== null)
   const left = $derived(awake && remains(pc.power.awake!, clock.now))
+  /** What is written goes to the window with the cursor: while the mouse is there Nexus takes the click
+   * before the bar, which would take the keyboard from that window. */
+  const quiet = (el: HTMLButtonElement) => {
+    if (sample || edit) return
+    const enter = () => {
+      const r = el.getBoundingClientRect()
+      Object.assign(window, { nexusPress: () => el.click() })
+      act({ t: 'mine', place: [r.x, r.y, r.width, r.height] })
+    }
+    const leave = () => act({ t: 'mine', place: null })
+    el.addEventListener('pointerenter', enter)
+    el.addEventListener('pointerleave', leave)
+    return () => (el.removeEventListener('pointerenter', enter), el.removeEventListener('pointerleave', leave), leave())
+  }
   /** Pieces that now have nothing to show. */
   const blank = (id: string) => (id === 'start' && !bar.menu) || (id === 'tray' && !bar.tray?.length) || (id === 'media' && !pc.media) || (id === 'using' && !bar.using.length) || (id === 'apps' && !list.length) || (id === 'battery' && !low)
 </script>
@@ -192,6 +206,9 @@
     <button class="key" title={tr('Picture of the screen. Right click: video and folder.')} aria-label={tr('Picture of the screen')} onclick={() => (on.shut(), act({ t: 'shot', film: false }))} oncontextmenu={(e) => on.menu(e, { what: 'shot' })}><i class="fa-solid fa-camera"></i></button>
   {:else if id === 'awake'}
     <button class={['key', 'cup', { lit: awake, wide: left }]} title={awake ? tr('The PC stays awake') : tr('Keep the PC awake')} aria-label={tr('Keep the PC awake')} aria-pressed={awake} onclick={(e) => on.show(e, { what: 'awake' })}><i class="fa-solid fa-mug-hot"></i>{#if left}<b>{left}</b>{/if}</button>
+  {:else if id === 'dictate'}
+    {const now = $derived(bar.voice.stage)}
+    <button class={['key', 'voice', { opening: now === 'opening', hears: now === 'on' }]} {@attach quiet} title={now === 'off' ? tr('Dictate: the PC writes what you say where the cursor is') : tr('Listening: click to stop')} aria-label={tr('Dictate')} aria-pressed={now !== 'off'} onclick={(e) => on.dictate(e, now === 'off')} oncontextmenu={(e) => on.menu(e, { what: 'dictate' })}><i class="fa-solid fa-microphone-lines"></i></button>
   {:else if id === 'clock'}
     <button class="clock" onclick={(e) => on.show(e, { what: 'clock' })}><span>{date}</span><b>{clock.time}</b></button>
   {/if}
@@ -276,6 +293,11 @@
   .bar .desks .key { width: 26px; color: var(--dim); font-variant-numeric: tabular-nums; }
   .bar .desks .now { background: var(--s3); color: var(--tx); font-weight: 600; }
   .bar .using i { color: var(--gold); }
+  .bar .voice:is(.opening, .hears) i { color: var(--gold); }
+  .bar .voice.opening { opacity: 0.6; }
+  .bar .voice.hears { background: var(--s3); animation: speak 1.6s ease-in-out infinite; }
+  @keyframes speak { 50% { box-shadow: inset 0 0 0 2px var(--gold); } }
+  @media (prefers-reduced-motion: reduce) { .bar .voice.hears { animation: none; box-shadow: inset 0 0 0 2px var(--gold); } }
   .icons { display: flex; flex: none; align-items: center; }
   .upright :is(.icons, .desks) { flex-direction: column; }
   .bar.upright .desks .key { width: 44px; min-height: 26px; }

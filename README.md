@@ -68,7 +68,9 @@ The key stays on the PC, encrypted by Windows. Nexus keeps no history of the que
 
 Put “Dictate” on a page, in Studio → Pages → Widgets: hold it and speak, and the PC writes what you say where the cursor is, in any app. It uses the voice typing of Windows, the one of Win+H, without showing its window; Win+H stays as it is. The language is the one you choose on the key: it needs its keyboard in Windows, and Nexus changes the keyboard only while you dictate. It listens only while your finger is on the key, and it writes words only: never Enter or other keys.
 
-If you prefer the microphone of the phone, choose it on the key: it needs version 0.13 of the phone app.
+**With the mouse**: add “Dictate” to the bar from **Studio → Bar**. A click on the microphone and the PC listens, another click and it stops. It also stops by itself after a long silence or when you move to another window. A right click changes the language.
+
+If you prefer the microphone of the phone, choose it on the key of the deck: it needs version 0.13 of the phone app.
 
 | Hold the key and speak | The PC writes |
 |---|---|

@@ -24,6 +24,21 @@ pub struct Using {
     pub camera: bool,
 }
 
+/// Who holds the microphone now. It belongs to the thread that made it.
+pub struct Microphone(Capture);
+
+impl Microphone {
+    #[allow(clippy::new_without_default)]
+    pub fn new() -> Self {
+        Self(Capture::new())
+    }
+
+    /// `file`: an executable, lowercase.
+    pub fn held_by(&self, file: &str) -> bool {
+        self.0.listening().iter().any(|path| file_of(path) == file)
+    }
+}
+
 static TURN: Turn = Turn::new();
 
 /// Calls `changed` with the apps using them, now and every time they change.

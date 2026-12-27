@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { tr } from '../tr'
+  import { tr, locale } from '../tr'
+  import { nameOf, tongues } from '../tongue'
   import { Arranger } from '../bar/arrange.svelte'
   import { bar as shown, icons, wantIcon, type Edge, type Pin } from '../bar/host.svelte'
   import { home, modules, moved, ZONES, type Layout } from '../bar/modules'
@@ -114,6 +115,17 @@
         <label>
           <span><b>{tr('City of the weather')}</b><small>{tr('The city name is sent to open-meteo.com.')}</small></span>
           <input class="city" value={bar.city} maxlength="80" placeholder={tr('Your city')} onchange={(e) => ((bar!.city = e.currentTarget.value.trim()), save())} />
+        </label>
+      </article>
+    {/if}
+    {#if ZONES.some((z) => bar[z].includes('dictate'))}
+      <article class="rows">
+        <label>
+          <span><b>{tr('Dictate')}</b><small>{tr('A click and the PC writes what you say where the cursor is, another click and it stops. It uses the voice typing of Windows, without showing its window.')} {tr('It needs its keyboard in Windows.')}</small></span>
+          <select bind:value={bar.tongue} onchange={save} aria-label={tr('Language you speak')}>
+            <option value="">{tr('The one of Nexus')}</option>
+            {#each tongues as tag (tag)}<option value={tag}>{nameOf(tag, locale)}</option>{/each}
+          </select>
         </label>
       </article>
     {/if}

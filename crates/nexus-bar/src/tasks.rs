@@ -695,6 +695,27 @@ pub fn leave() {
     let _ = unsafe { SetForegroundWindow(next.unwrap_or_else(|| GetShellWindow())) };
 }
 
+/// If the keyboard is on the bar, that window gets it again. Whether another program has it.
+/// It may wait a moment.
+pub fn give_back(id: Option<i64>) -> bool {
+    // SAFETY: no arguments.
+    let ours = || pid_of(unsafe { GetForegroundWindow() }) == std::process::id();
+    if !ours() {
+        return true;
+    }
+    let Some(id) = id else { return false };
+    focus(id);
+    for _ in 0..40 {
+        if !ours() {
+            // The window still has to put the cursor back.
+            std::thread::sleep(Duration::from_millis(60));
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(15));
+    }
+    false
+}
+
 /// If the keyboard isn't on a window that can be seen, it goes to the one in front.
 pub(crate) fn rest() {
     // SAFETY: no pointers.
