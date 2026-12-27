@@ -11,6 +11,7 @@
 - **Home Assistant**: pick the pieces of the dashboards you already have. Names, icons and colors come along.
 - **Wallpapers**: one photo lined up across screens of different sizes, changed with a tap.
 - **A bar for the PC** (optional): apps, search, volumes, notifications and places for the windows, instead of the Windows taskbar.
+- **The AI you already use** (optional): ask Claude, ChatGPT, Gemini or a model of your PC from the search, about what's on the screen, or with your voice from the phone.
 - **And also**: Spotify, OBS, 3D printers with Klipper, your calendars, the brightness of the monitors, weather, timers, temperatures, batteries.
 
 | Home Assistant | Streaming |
@@ -47,13 +48,21 @@ Choose who answers in **Studio → Connections → AI**, then write a question i
 - **ChatGPT** with Codex, and **Gemini** with the command of Antigravity, if they are on your PC.
 - **Ollama**, when it’s running: with a model of your PC, what you write stays there.
 
+| In the search | About a piece of the screen |
+|---|---|
+| ![A question about tomorrow's weather answered inside the search](.github/images/ask-search.png) | ![An error cut from the screen, explained by the AI](.github/images/ask-screen.png) |
+
 The key stays on the PC, encrypted by Windows. Nexus keeps no history of the questions. With “AI apps can look” turned on, whoever answers also gets the weather that Nexus shows.
 
 **Win+Q, for the selected text.** Select some text in any app and press Win+Q: the AI summarizes it, translates it, corrects it, or answers what you ask about it. “Replace” writes the result over the selection. The text is read as if you copied it, and what you had copied before stays there. Turn it on in **Studio → Bar**; it’s off until you do.
 
 **Win+Shift+Q, for a piece of the screen.** Cut it with the tool of Windows and ask what it means: an error to understand, a text to read or to translate. The same switch of Win+Q turns it on. It works with Claude and ChatGPT, and with the models of Ollama that can see.
 
-**A key on the deck, to ask with your voice.** Put “Ask the AI” on a page, in Studio → Pages → Widgets: a tap, you say the question to the phone, and the answer arrives there. The phone turns your voice into text with its own speech service, usually Google’s, and asks for the microphone the first time. The PC only gets the words. In a browser, without the app, you write the question.
+**A key on the deck, to ask with your voice.** Put “Ask the AI” on a page, in Studio → Pages → Widgets: a tap, you say the question to the phone, and the answer arrives there. The phone turns your voice into text with its own speech service, usually Google’s, and asks for the microphone the first time. The PC only gets the words. It listens in the phone’s language, or in the one you choose in the options of the widget. In a browser, without the app, you write the question.
+
+| You say it | It answers |
+|---|---|
+| ![The phone listening to a spoken question](.github/images/ask-listening.png) | ![The answer of the AI on the phone](.github/images/ask-deck.png) |
 
 ## Your calendars
 
