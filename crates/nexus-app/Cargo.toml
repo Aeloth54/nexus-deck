@@ -26,6 +26,9 @@ nexus-server = { version = "0.1.0", path = "../nexus-server" }
 rfd = { version = "0.18.0", default-features = false }
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
 tauri-plugin-single-instance = "2"
+# The same ones as Tauri.
+webview2-com = "0.39"
+webview2-core = { package = "windows-core", version = "0.62" }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true, features = ["raw_value"] }
 sha2 = "0.11.3"

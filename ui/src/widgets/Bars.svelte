@@ -62,10 +62,10 @@
       const gap = Math.max(1, each - thick)
       const tall = Math.max(2, Math.min(thick * 0.6, height / 8))
       const most = Math.max(1, Math.floor((height + gap) / (tall + gap)))
-      bars.forEach((bar, i) => {
-        for (let n = 0; n < Math.max(1, Math.round(bar * most)); n++) pen.rect(i * each + (each - thick) / 2, height - tall - n * (tall + gap), thick, tall)
-      })
-      pen.fill()
+      // Whole columns, then the gaps across all of them: thousands of little blocks would be slow.
+      const tops = bars.map((bar) => Math.max(1, Math.round(bar * most)))
+      tops.forEach((top, i) => pen.fillRect(i * each + (each - thick) / 2, height - top * (tall + gap) + gap, thick, top * (tall + gap) - gap))
+      for (let n = 1; n < Math.max(...tops); n++) pen.clearRect(0, height - n * (tall + gap), width, gap)
     } else {
       bars.forEach((bar, i) => {
         // In silence a thin line stays.

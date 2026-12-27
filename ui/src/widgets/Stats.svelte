@@ -38,7 +38,7 @@
 <style>
   .bars { height: 100%; display: grid; grid-template-columns: auto 1fr auto; align-items: center; align-content: space-evenly; gap: 0.4em 0.8em; }
   u { height: 0.55em; border-radius: 1em; overflow: hidden; background: color-mix(in srgb, currentcolor 18%, transparent); }
-  u i { display: block; height: 100%; border-radius: inherit; background: var(--fade); transform-origin: left; transition: transform 0.4s; }
+  u i { display: block; height: 100%; border-radius: inherit; background: var(--fade); transform-origin: left; }
   em { min-width: 2.6em; font-style: normal; text-align: right; font-variant-numeric: tabular-nums; }
   .all { display: flex; gap: 0.22em; }
   .one { display: grid; justify-items: center; }
@@ -53,6 +53,6 @@
   small { font-size: 0.55em; margin-left: 0.08em; opacity: 0.75; }
   svg { position: absolute; inset: 0; transform: rotate(-90deg); overflow: visible; }
   circle { fill: none; stroke: color-mix(in srgb, currentcolor 18%, transparent); stroke-width: 7; }
-  .part { stroke: revert-layer; stroke-linecap: round; transition: stroke-dashoffset 0.4s; }
+  .part { stroke: revert-layer; stroke-linecap: round; }
   @container widget (aspect-ratio < 1) { .all { flex-direction: column; } }
 </style>

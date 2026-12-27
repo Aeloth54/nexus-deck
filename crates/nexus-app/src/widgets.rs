@@ -8,6 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use webview2_core::HSTRING;
 
 /// How often to look whether the waves can be seen: listening for nobody is a waste.
 const LOOK: Duration = Duration::from_millis(700);
@@ -297,10 +298,29 @@ fn follow(app: &AppHandle, name: &'static str, source: Source, pages: &[String])
         .filter_map(|l| app.get_webview_window(l))
         .collect();
     wave::listen(source, move |bars| {
+        // A letter for each bar, after the first one of the name.
+        let text: String = name
+            .chars()
+            .take(1)
+            .chain(bars.iter().map(|b| char::from(b + b' ')))
+            .collect();
         for window in &windows {
-            let _ = window.eval(format!("window.nexusWave?.('{name}',{bars:?})"));
+            let text = text.clone();
+            let _ = window.with_webview(move |view| post(&view, text));
         }
     })
+}
+
+/// Something for the page, 30 times a second: a script would be compiled every time.
+fn post(view: &tauri::webview::PlatformWebview, text: String) {
+    // SAFETY: COM calls on the thread of the page, with a text that lives until they are over.
+    let sent = unsafe {
+        let page = view.controller().CoreWebView2();
+        page.and_then(|p| p.PostWebMessageAsString(&HSTRING::from(text)))
+    };
+    if let Err(e) = sent {
+        tracing::debug!("the page doesn't hear: {e}");
+    }
 }
 
 #[tauri::command]

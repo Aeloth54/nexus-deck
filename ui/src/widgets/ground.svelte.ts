@@ -23,6 +23,13 @@ export function hear(wave: Wave, draw: Draw) {
 
 export function start() {
   const show = (widgets: Widget[]) => (ground.widgets = widgets)
-  Object.assign(window, { nexusGround: show, nexusWave: (wave: Wave, bars: number[]) => drawing[wave].forEach((draw) => draw(bars)) })
+  const wave = (name: Wave, bars: number[]) => drawing[name].forEach((draw) => draw(bars))
+  Object.assign(window, { nexusGround: show, nexusWave: wave })
+  // `s` or `v`, then a letter for each bar: a space is 0.
+  const view = (window as { chrome?: { webview?: EventTarget } }).chrome?.webview
+  view?.addEventListener('message', (e) => {
+    const text: unknown = (e as MessageEvent).data
+    if (typeof text === 'string') wave(text[0] === 'v' ? 'voice' : 'sound', Array.from({ length: text.length - 1 }, (_, i) => text.charCodeAt(i + 1) - 32))
+  })
   ask<Widget[]>('ground_state').then((now) => now && show(now))
 }

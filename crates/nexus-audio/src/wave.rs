@@ -105,6 +105,7 @@ fn hear(
         client.Start()?;
         (devices, id, client, capture, channels, rate)
     };
+    let lens = Lens::new();
     let mut last = vec![0f32; LOOK];
     let mut bars = [0f32; BANDS];
     let mut asked = Instant::now();
@@ -119,10 +120,14 @@ fn hear(
         if let Err(e) = take(&capture, channels, &mut last, &mut heard) {
             break Err(e);
         }
-        if !heard {
+        // The bars come down by themselves.
+        let level = if heard {
+            spectrum(&lens, &last, rate)
+        } else {
             last.fill(0.0);
-        }
-        follow(&mut bars, &spectrum(&last, rate));
+            [0.0; BANDS]
+        };
+        follow(&mut bars, &level);
         let now = bars.map(|b| b as u8);
         let silent = now == [0; BANDS];
         if !silent || told {
@@ -191,20 +196,35 @@ fn follow(bars: &mut [f32; BANDS], now: &[f32; BANDS]) {
     }
 }
 
+/// What is the same every time.
+struct Lens {
+    /// The ends fade out, or their cut would be heard as other notes.
+    fade: Vec<f32>,
+    /// Sines and cosines.
+    turns: Vec<(f32, f32)>,
+}
+
+impl Lens {
+    fn new() -> Self {
+        let step = |all: usize| std::f32::consts::TAU / all as f32;
+        let fade = (0..LOOK).map(|i| 0.5 - 0.5 * (step(LOOK) * i as f32).cos());
+        let turns = (0..ROOM / 2).map(|i| (-step(ROOM) * i as f32).sin_cos());
+        Self {
+            fade: fade.collect(),
+            turns: turns.collect(),
+        }
+    }
+}
+
 /// How loud each band is, from 0 to 100.
-fn spectrum(samples: &[f32], rate: u32) -> [f32; BANDS] {
+fn spectrum(lens: &Lens, samples: &[f32], rate: u32) -> [f32; BANDS] {
     const LOW: f32 = 45.0;
     const HIGH: f32 = 14_000.0;
     let n = ROOM;
-    let turn = std::f32::consts::TAU / samples.len() as f32;
-    // The ends fade out, or their cut would be heard as other notes.
-    let faded = samples.iter().enumerate();
-    let mut re: Vec<f32> = faded
-        .map(|(i, s)| s * (0.5 - 0.5 * (turn * i as f32).cos()))
-        .collect();
+    let mut re: Vec<f32> = samples.iter().zip(&lens.fade).map(|(s, f)| s * f).collect();
     re.resize(n, 0.0);
     let mut im = vec![0f32; n];
-    transform(&mut re, &mut im);
+    transform(&mut re, &mut im, &lens.turns);
     let step = rate as f32 / n as f32;
     let edge = |band: usize| LOW * (HIGH / LOW).powf(band as f32 / BANDS as f32) / step;
     let loud = |i: usize| re[i].hypot(im[i]);
@@ -230,8 +250,8 @@ fn spectrum(samples: &[f32], rate: u32) -> [f32; BANDS] {
     })
 }
 
-/// The fast Fourier transform, in place. As many values as a power of two.
-fn transform(re: &mut [f32], im: &mut [f32]) {
+/// The fast Fourier transform, in place. As many values as a power of two, and half as many turns.
+fn transform(re: &mut [f32], im: &mut [f32], turns: &[(f32, f32)]) {
     let n = re.len();
     let mut j = 0;
     for i in 1..n {
@@ -246,8 +266,6 @@ fn transform(re: &mut [f32], im: &mut [f32]) {
             im.swap(i, j);
         }
     }
-    let angle = -std::f32::consts::TAU / n as f32;
-    let turns: Vec<(f32, f32)> = (0..n / 2).map(|i| (angle * i as f32).sin_cos()).collect();
     let mut size = 2;
     while size <= n {
         for start in (0..n).step_by(size) {
@@ -269,6 +287,7 @@ mod tests {
 
     #[test]
     fn a_note_is_in_its_place() {
+        let lens = Lens::new();
         let note = |hz: f32, loud: f32| -> Vec<f32> {
             let step = std::f32::consts::TAU * hz / 48_000.0;
             (0..LOOK).map(|i| (step * i as f32).sin() * loud).collect()
@@ -277,23 +296,23 @@ mod tests {
             let all = bars.iter().enumerate();
             all.max_by(|a, b| a.1.total_cmp(b.1)).map(|(i, _)| i)
         };
-        let low = top(spectrum(&note(110.0, 0.1), 48_000));
-        let high = top(spectrum(&note(5000.0, 0.1), 48_000));
+        let low = top(spectrum(&lens, &note(110.0, 0.1), 48_000));
+        let high = top(spectrum(&lens, &note(5000.0, 0.1), 48_000));
         let at = |hz: f32| (hz / 45.0).ln() / (14_000f32 / 45.0).ln() * BANDS as f32;
         for (found, hz) in [(low, 110.0), (high, 5000.0)] {
             let off = found.map(|f| (f as f32 - at(hz)).abs());
             assert!(off < Some(4.0), "{hz}: {found:?}");
         }
         // No steps among the low notes, where there are more bands than values.
-        let bars = spectrum(&note(110.0, 0.1), 48_000);
+        let bars = spectrum(&lens, &note(110.0, 0.1), 48_000);
         let low = &bars[..BANDS / 4];
         assert!(
             low.windows(3)
                 .all(|w| w[0] == 0.0 || w[0] != w[1] || w[1] != w[2])
         );
-        assert_eq!(spectrum(&vec![0.0; LOOK], 48_000), [0.0; BANDS]);
+        assert_eq!(spectrum(&lens, &vec![0.0; LOOK], 48_000), [0.0; BANDS]);
         let loud = |v| {
-            spectrum(&note(440.0, v), 48_000)
+            spectrum(&lens, &note(440.0, v), 48_000)
                 .into_iter()
                 .fold(0.0, f32::max)
         };
