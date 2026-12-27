@@ -1,7 +1,8 @@
-//! The text selected in the window in front, whatever the app. It's copied as the user would, and
-//! then the clipboard goes back as it was.
+//! The text selected in the window in front, whatever the app: it's copied as the user would, and
+//! then the clipboard goes back as it was. And a piece of the screen, cut with the tool of Windows.
 
-use crate::clips::{Open, format, said, secret};
+use crate::clips::{Open, format, picture, said, secret};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::DataExchange::{
@@ -9,7 +10,7 @@ use windows::Win32::System::DataExchange::{
 };
 use windows::Win32::System::Ole::CF_UNICODETEXT;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, VK_CONTROL, VK_INSERT, VK_LWIN, VK_RWIN, VK_V,
+    GetAsyncKeyState, VIRTUAL_KEY, VK_CONTROL, VK_INSERT, VK_LWIN, VK_RWIN, VK_SHIFT, VK_V,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DestroyWindow, GetForegroundWindow, HWND_MESSAGE, WINDOW_EX_STYLE,
@@ -24,12 +25,7 @@ const PATIENCE: Duration = Duration::from_millis(600);
 
 /// `None` without a selection, or if the app can't be asked. It takes a moment.
 pub fn selected() -> Option<String> {
-    // With Win still held the keys below would mean something else.
-    let held = || {
-        // SAFETY: numbers only.
-        [VK_LWIN, VK_RWIN].map(|k| unsafe { GetAsyncKeyState(i32::from(k.0)) } < 0)
-    };
-    if !wait(Duration::from_secs(2), || held() == [false; 2]) {
+    if !let_go() {
         return None;
     }
     let owner = Owner::new()?;
@@ -39,8 +35,6 @@ pub fn selected() -> Option<String> {
         // password would stay there.
         (!secret(&open)).then(|| whole(&open))
     };
-    // SAFETY: no arguments.
-    let count = || unsafe { GetClipboardSequenceNumber() };
     let old = count();
     // Not Ctrl+C: in a terminal without a selection it would stop what is running.
     crate::win::press(&[VK_CONTROL, VK_INSERT]);
@@ -59,6 +53,79 @@ pub fn selected() -> Option<String> {
         put(&owner, before, true);
     }
     text
+}
+
+/// The user cuts a piece of the screen. As an address the page can show; `None` if they gave up. The
+/// picture stays on the clipboard, as always with that tool.
+pub fn pictured() -> Option<String> {
+    static BUSY: AtomicBool = AtomicBool::new(false);
+    if BUSY.swap(true, Ordering::Relaxed) {
+        return None;
+    }
+    let cut = cut();
+    BUSY.store(false, Ordering::Relaxed);
+    let picture = image::load_from_memory_with_format(&cut?, image::ImageFormat::Png).ok()?;
+    let (w, h, points) = (picture.width(), picture.height(), picture.into_rgba8());
+    // As much as the AIs look at. A photo can still be too heavy to send.
+    [1568, 1000, 600]
+        .into_iter()
+        .filter_map(|side| crate::tasks::png(w, h, points.to_vec(), side))
+        .find(|png| png.len() < 4 << 20)
+}
+
+fn cut() -> Option<Vec<u8>> {
+    if !let_go() {
+        return None;
+    }
+    // SAFETY: no arguments.
+    let front = || crate::tasks::pid_of(unsafe { GetForegroundWindow() });
+    let (old, before) = (count(), front());
+    crate::win::picture(false);
+    // The tool covers the screen, and is the one in front until it's done.
+    let mut tool = 0;
+    let open = || {
+        tool = front();
+        count() != old || ![0, before].contains(&tool)
+    };
+    wait(Duration::from_secs(5), open);
+    let mut gone: Option<Instant> = None;
+    let done = wait(Duration::from_secs(120), || {
+        if front() == tool {
+            gone = None;
+        } else {
+            gone.get_or_insert_with(Instant::now);
+        }
+        // The picture arrives a little after the tool has gone.
+        count() != old || gone.is_some_and(|g| g.elapsed() > Duration::from_secs(3))
+    });
+    if !done || count() == old {
+        return None;
+    }
+    let mut png = None;
+    wait(Duration::from_millis(500), || {
+        png = Open::new(None).and_then(picture);
+        png.is_some()
+    });
+    // Closing, the tool gives the keyboard back to the window that had it: taken before, it would
+    // be lost again.
+    wait(Duration::from_secs(1), || ![0, tool].contains(&front()));
+    std::thread::sleep(Duration::from_millis(120));
+    png
+}
+
+/// With Win still held the keys pressed from here would mean something else.
+fn let_go() -> bool {
+    // SAFETY: numbers only.
+    let held = |k: VIRTUAL_KEY| unsafe { GetAsyncKeyState(i32::from(k.0)) } < 0;
+    wait(Duration::from_secs(2), || {
+        ![VK_LWIN, VK_RWIN, VK_SHIFT].into_iter().any(held)
+    })
+}
+
+/// It changes at each copy.
+fn count() -> u32 {
+    // SAFETY: no arguments.
+    unsafe { GetClipboardSequenceNumber() }
 }
 
 /// Writes over the selection, that is still there in that window. The text stays on the clipboard.

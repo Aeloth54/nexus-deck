@@ -95,7 +95,7 @@
         {@render choice('alone', tr('Hide the Windows taskbar'), tr('It comes back when you turn the bar off, or if Nexus stops.'))}
         {@render choice('win_key', tr('Use the Win key for the bar'), tr('Win, Win+S and Win+R open its menu, Win+1…9 its apps.'))}
         {@render choice('clips', tr('Win+V opens what you copied'), tr('The last 60 texts and pictures, only in memory until the PC restarts. What password managers copy is left out.'))}
-        {@render choice('ask', tr('Win+Q for the selected text'), tr('In any app: an AI summarizes it, translates it, corrects it or answers about it. Who answers is chosen in Connections, AI.'))}
+        {@render choice('ask', tr('Win+Q asks an AI about what you select'), tr('It summarizes, translates or corrects the text selected in any app. With Win+Shift+Q you cut a piece of the screen and ask what it means. Who answers is chosen in Connections, AI.'))}
         {@render choice('alt_tab', tr('Alt+Tab in the style of Nexus'), tr('Every open window, small and moving. During full screen games it stays the one of Windows.'))}
         {@render choice('hide', tr('Hide the bar by itself'), tr('It comes back when the mouse touches its edge, and the windows can use its room.'))}
       {/if}

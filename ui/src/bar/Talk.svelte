@@ -39,7 +39,7 @@
 
 <div class="talk" bind:this={list} onscroll={() => (low = list!.scrollHeight - list!.scrollTop - list!.clientHeight < 30)}>
   {#each talk.turns as turn, i (i)}
-    {#if turn.mine}<p class="mine">{turn.show ?? turn.text}</p>
+    {#if turn.mine}<p class="mine">{#if !i && talk.picture}<img src={talk.picture} alt="" />{/if}{turn.show ?? turn.text}</p>
     {:else}
       <div class="said">
         {#each blocks(turn.text) as b, n (n)}
@@ -70,6 +70,7 @@
 <style>
   .talk { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; padding: 14px 20px 6px; border-top: 1px solid var(--s3); display: flex; flex-direction: column; gap: 12px; user-select: text; line-height: 1.5; }
   .mine { align-self: flex-end; max-width: 85%; padding: 7px 12px; border-radius: 12px; background: var(--s3); overflow-wrap: anywhere; white-space: pre-line; }
+  .mine img { display: block; max-width: 100%; max-height: 90px; margin: 3px 0 7px; border-radius: 6px; }
   .said { display: grid; gap: 9px; overflow-wrap: anywhere; }
   .said p { white-space: pre-line; }
   .title, b { font-weight: 600; }

@@ -1,5 +1,5 @@
 //! The Win key pressed alone, and Ctrl+Esc and Win+S, that do the same; Win+R, for a command; Win+V,
-//! for what was copied; Win+Q, for the selected text; Win+1 to Win+9, for the apps on the bar; Alt+Tab. Other keys stay with Windows.
+//! for what was copied; Win+Q, for the selected text, and Win+Shift+Q, for a piece of the screen; Win+1 to Win+9, for the apps on the bar; Alt+Tab. Other keys stay with Windows.
 
 use std::sync::Mutex;
 use std::sync::PoisonError;
@@ -23,6 +23,8 @@ pub enum Wanted {
     Clips,
     /// Win+Q.
     Ask,
+    /// Win+Shift+Q.
+    Look,
     /// Win+1 is 0.
     App(usize),
     /// Alt+Tab, and again while Alt is held.
@@ -132,7 +134,11 @@ unsafe extern "system" fn hear(code: i32, wide: WPARAM, long: LPARAM) -> LRESULT
             }) {
                 return LRESULT(1);
             }
-            let with_win = with_win(key.vkCode);
+            let look = is(VK_Q) && only(LOOK) && [WIN, SHIFT].into_iter().all(some);
+            let with_win = match look {
+                true => Some(Wanted::Look),
+                false => with_win(key.vkCode),
+            };
             if with_win.is_some() || is(VK_ESCAPE) {
                 static HELD: AtomicBool = AtomicBool::new(false);
                 if !down {
@@ -140,7 +146,7 @@ unsafe extern "system" fn hear(code: i32, wide: WPARAM, long: LPARAM) -> LRESULT
                 } else if HELD.load(Ordering::Relaxed) {
                     // Held down it repeats.
                     return LRESULT(1);
-                } else if only(if with_win.is_some() { WIN } else { CTRL })
+                } else if (look || only(if with_win.is_some() { WIN } else { CTRL }))
                     && pressed
                         .as_ref()
                         .is_some_and(|p| p(with_win.unwrap_or(Wanted::Menu)))
@@ -221,14 +227,21 @@ fn with_win(key: u32) -> Option<Wanted> {
 
 const CTRL: &[VIRTUAL_KEY] = &[VK_CONTROL];
 const WIN: &[VIRTUAL_KEY] = &[VK_LWIN, VK_RWIN];
+const SHIFT: &[VIRTUAL_KEY] = &[VK_SHIFT];
+const LOOK: &[VIRTUAL_KEY] = &[VK_LWIN, VK_RWIN, VK_SHIFT];
+
+fn some(keys: &[VIRTUAL_KEY]) -> bool {
+    // SAFETY: numbers only.
+    let held = |key: &VIRTUAL_KEY| unsafe { GetAsyncKeyState(i32::from(key.0)) } < 0;
+    keys.iter().any(held)
+}
 
 /// One of these is held and none of the others: Ctrl+Shift+Esc is the Task Manager, Win+Shift+S
 /// takes a picture of the screen.
 fn only(keys: &[VIRTUAL_KEY]) -> bool {
-    // SAFETY: numbers only.
-    let held = |key: &VIRTUAL_KEY| unsafe { GetAsyncKeyState(i32::from(key.0)) } < 0;
-    let all = [VK_CONTROL, VK_SHIFT, VK_MENU, VK_LWIN, VK_RWIN];
-    keys.iter().any(held) && !all.iter().any(|k| !keys.contains(k) && held(k))
+    let mut all = [VK_CONTROL, VK_SHIFT, VK_MENU, VK_LWIN, VK_RWIN].to_vec();
+    all.retain(|k| !keys.contains(k));
+    some(keys) && !some(&all)
 }
 
 /// Presses these keys together, for Windows or for the window in front.

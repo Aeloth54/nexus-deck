@@ -180,6 +180,13 @@
       from = box
       open = { what: 'start', about }
     },
+    /** Win+Shift+Q: a piece of the screen. */
+    nexusLook: (picture: string) => {
+      asked = null
+      clearTimeout(passing)
+      from = box
+      open = { what: 'start', picture }
+    },
     nexusClips: () => {
       if (open?.what === 'clips') {
         shut()
@@ -214,7 +221,7 @@
     if (open && 'path' in open && !chosen) open = null
   })
   /** In the middle of the screen. */
-  const middling = $derived((open?.what === 'start' && (bar.search || open.about !== undefined)) || open?.what === 'clips' || open?.what === 'switch')
+  const middling = $derived((open?.what === 'start' && (bar.search || open.about !== undefined || !!open.picture)) || open?.what === 'clips' || open?.what === 'switch')
   /** Next to what was touched, without going out of the window. */
   function settle() {
     if (!panel || !from) return tellRoom()
@@ -381,7 +388,7 @@
       <Meter icon="fa-solid fa-memory" name="RAM" value={pc.stats.ram} />
       {#if pc.stats.gpu_temp !== null}<Meter icon="fa-solid fa-temperature-half" name={tr('GPU temperature')} value={pc.stats.gpu_temp} unit="°" part={null} />{/if}
       <button class="line" onclick={() => pick(() => act({ t: 'launch', path: 'taskmgr.exe' }))}><i class="fa-solid fa-chart-line"></i>{tr('Task Manager')}</button>
-    {:else if open.what === 'start'}{#key open.about}<Start onclose={shut} center={middling} run={open.run} about={open.about} onmenu={(e, items) => (own = { items, x: e.clientX, y: e.clientY })} />{/key}
+    {:else if open.what === 'start'}{#key open.about ?? open.picture}<Start onclose={shut} center={middling} run={open.run} about={open.about} cut={open.picture} onmenu={(e, items) => (own = { items, x: e.clientX, y: e.clientY })} />{/key}
     {:else if open.what === 'tray'}
       {#each bar.tray ?? [] as icon (icon.id)}
         <div class="window">

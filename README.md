@@ -51,6 +51,8 @@ The key stays on the PC, encrypted by Windows. Nexus keeps no history of the que
 
 **Win+Q, for the selected text.** Select some text in any app and press Win+Q: the AI summarizes it, translates it, corrects it, or answers what you ask about it. “Replace” writes the result over the selection. The text is read as if you copied it, and what you had copied before stays there. Turn it on in **Studio → Bar**; it’s off until you do.
 
+**Win+Shift+Q, for a piece of the screen.** Cut it with the tool of Windows and ask what it means: an error to understand, a text to read or to translate. The same switch of Win+Q turns it on. It works with Claude and ChatGPT, and with the models of Ollama that can see.
+
 ## Your calendars
 
 In **Studio → Connections → Calendars**, choose those of Home Assistant or paste the iCal link of Google, Outlook, Apple or any other calendar: the steps are written there. The appointments appear in the Calendar widget of the deck and under the clock of the bar: open one to read where it is and its notes. Nexus only reads them.

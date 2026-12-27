@@ -45,6 +45,8 @@ struct Asked {
     /// make use of them.
     #[serde(default)]
     about: bool,
+    /// A PNG, as an address of the page.
+    picture: Option<String>,
 }
 
 /// A line for each piece: `{"text"}` or `{"doing"}`, then `{"done"}` or `{"error"}`. If the page goes away, whoever
@@ -53,6 +55,8 @@ async fn ask(State(app): State<Arc<App>>, Json(asked): Json<Asked>) -> Response 
     let (out, mut heard) = mpsc::channel::<Piece>(16);
     let (last, ended) = tokio::sync::oneshot::channel();
     let chosen = app.desk.settings().borrow().ask.clone();
+    let picture = asked.picture.as_deref();
+    let picture = picture.map(|p| p.trim_start_matches("data:image/png;base64,").to_owned());
     tokio::spawn(async move {
         let model = match asked.who {
             Mind::Claude => chosen.claude,
@@ -62,6 +66,7 @@ async fn ask(State(app): State<Arc<App>>, Json(asked): Json<Asked>) -> Response 
         // They see what the user lets the AI apps see.
         let mut eyes = Eyes {
             web: !asked.about,
+            picture,
             ..Eyes::default()
         };
         if !asked.about && app.desk.settings().borrow().ai.on {

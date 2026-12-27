@@ -8,7 +8,7 @@ export interface Minds { chosen: { favorite: Id | null; claude: string | null; o
 /** `show`: what is seen of a question that has a whole text inside. */
 export interface Turn { mine: boolean; text: string; show?: string }
 /** `about`: it's about a selected text. `over`: the answer can take its place. */
-export interface Talk { mind: Id; name: string; turns: Turn[]; busy: boolean; doing: 'web' | 'pc' | null; why: string; when: number; about?: boolean; over?: boolean }
+export interface Talk { mind: Id; name: string; turns: Turn[]; busy: boolean; doing: 'web' | 'pc' | null; why: string; when: number; about?: boolean; over?: boolean; picture?: string }
 
 /** The last one, for who comes back to it soon. */
 const kept = $state<{ talk: Talk | null }>({ talk: null })
@@ -28,6 +28,9 @@ export function nameOf(mind: Mind, all: Minds) {
 /** The favorite first, then the others that can answer. None without a favorite. */
 export const asked = (all: Minds | null) => (all?.chosen.favorite ? [...all.list].sort((a, b) => +(b.id === all.chosen.favorite) - +(a.id === all.chosen.favorite)).filter((m) => m.ready) : [])
 
+/** Those that can look at a picture. */
+export const seers = (all: Minds | null) => asked(all).filter((m) => m.id !== 'antigravity')
+
 export function start(mind: Id, name: string): Talk {
   kept.talk = { mind, name, turns: [], busy: false, doing: null, why: '', when: Date.now() }
   return kept.talk
@@ -43,7 +46,7 @@ export async function ask(talk: Talk, question: string, signal: AbortSignal, sho
   try {
     const answer = await fetch('/api/ask', {
       method: 'POST', signal, headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ who: talk.mind, about: !!talk.about, turns: talk.turns.map(({ mine, text }) => ({ mine, text })) }),
+      body: JSON.stringify({ who: talk.mind, about: !!talk.about, picture: talk.picture, turns: talk.turns.map(({ mine, text }) => ({ mine, text })) }),
     })
     if (!answer.ok || !answer.body) throw new Error(tr('Nexus is not responding'))
     const reader = answer.body.pipeThrough(new TextDecoderStream()).getReader()
@@ -78,7 +81,8 @@ export async function ask(talk: Talk, question: string, signal: AbortSignal, sho
 export function elsewhere(talk: Talk): { url: string; copy: string } | null {
   const sites = { claude: 'https://claude.ai/new?q=', codex: 'https://chatgpt.com/?q=', antigravity: 'https://gemini.google.com/app', ollama: '' }
   const site = sites[talk.mind]
-  if (!site) return null
+  // A picture can't go with it.
+  if (!site || talk.picture) return null
   const all = talk.turns.length > 2 ? talk.turns.map((t) => `${t.mine ? tr('Me') : talk.name}: ${t.text}`).join('\n\n') : talk.turns[0].text
   const query = encodeURIComponent(all)
   return { copy: all, url: !site.endsWith('=') ? site : query.length < 6000 ? site + query : site.slice(0, site.indexOf('?')) }

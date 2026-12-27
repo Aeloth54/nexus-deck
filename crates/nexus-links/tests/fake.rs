@@ -890,6 +890,21 @@ async fn questions_to_an_ai() {
         (&sent["model"], &sent["messages"][0]["role"]),
         (&json!("b:7b"), &json!("system"))
     );
+    // With a picture, only the last question has it.
+    let look = Eyes {
+        picture: Some("iVBORw0=".into()),
+        ..Eyes::default()
+    };
+    for (mind, at) in [
+        (Mind::Claude, "/messages/2/content/0/source/data"),
+        (Mind::Ollama, "/messages/3/images/0"),
+    ] {
+        let (out, _heard) = tokio::sync::mpsc::channel(99);
+        links.ask(mind, None, &turns, &look, &out).await.unwrap();
+        let sent = calls.lock().unwrap().pop().unwrap().1;
+        assert_eq!(sent.pointer(at), Some(&json!("iVBORw0=")));
+        assert_eq!(sent.to_string().matches("iVBOR").count(), 1);
+    }
     // A model that was removed: the first there is.
     ask(Mind::Ollama, Some("z"), &turns).await.unwrap();
     assert_eq!(calls.lock().unwrap().pop().unwrap().1["model"], "a:latest");

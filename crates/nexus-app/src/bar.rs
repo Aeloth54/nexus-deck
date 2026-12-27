@@ -921,7 +921,7 @@ fn summon(app: &AppHandle, wanted: Wanted) -> bool {
                 now.bar.win_key && now.bar.has("start") && now.menu(l)
             }
             Wanted::Clips => now.bar.clips,
-            Wanted::Ask => now.bar.ask,
+            Wanted::Ask | Wanted::Look => now.bar.ask,
             Wanted::App(_) => now.bar.win_key && now.bar.has("apps"),
             Wanted::Switch { .. } | Wanted::Switched | Wanted::Stay => false,
         };
@@ -951,16 +951,29 @@ fn summon(app: &AppHandle, wanted: Wanted) -> bool {
             // Before the bar comes to the front. On the bar itself there is nothing to read.
             let about = (wanted == Wanted::Ask && !nexus_bar::has_keyboard(handle))
                 .then(|| pick::selected().unwrap_or_default());
+            let picture = match wanted {
+                Wanted::Look => match pick::pictured() {
+                    Some(picture) => picture,
+                    // They gave up: everything stays as it is.
+                    None => return,
+                },
+                _ => String::new(),
+            };
             Strip::uncover(handle);
             nexus_bar::focus(handle as i64);
             // Some windows of Windows don't let go of the keyboard at the first try.
-            if !nexus_bar::has_keyboard(handle) {
+            for _ in 0..3 {
+                if nexus_bar::has_keyboard(handle) {
+                    break;
+                }
                 menu::come_back(handle);
+                std::thread::sleep(Duration::from_millis(30));
             }
             let _ = window.set_focus();
             let _ = window.eval(match wanted {
                 Wanted::Clips => "window.nexusClips?.()".to_owned(),
                 Wanted::Ask => format!("window.nexusAsk?.({})", serde_json::json!(about)),
+                Wanted::Look => format!("window.nexusLook?.({})", serde_json::json!(picture)),
                 _ => format!("window.nexusStart?.({})", wanted == Wanted::Command),
             });
         }

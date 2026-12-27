@@ -257,14 +257,20 @@ fn read(window: HWND) -> Option<(What, Vec<Raw>)> {
         let rich = rich.filter(|(_, b)| b.len() <= LONG).collect();
         return Some((What::Text(text), rich));
     }
-    let (png, dib) = (open.get(format(w!("PNG"))), || {
-        open.get(u32::from(CF_DIB.0))
-    });
-    let dib = if png.is_none() { dib() } else { None };
+    let png = picture(open)?;
+    (png.len() <= ROOM / 2).then_some((What::Picture(png), Vec::new()))
+}
+
+/// The picture on the clipboard, as a PNG file.
+pub(crate) fn picture(open: Open) -> Option<Vec<u8>> {
+    let png = open.get(format(w!("PNG")));
+    let dib = match png {
+        Some(_) => None,
+        None => open.get(u32::from(CF_DIB.0)),
+    };
     // Making the picture takes a while: others may want the clipboard.
     drop(open);
-    let png = png.or_else(|| packed(&drawn(&dib?)?))?;
-    (png.len() <= ROOM / 2).then_some((What::Picture(png), Vec::new()))
+    png.or_else(|| packed(&drawn(&dib?)?))
 }
 
 pub(crate) fn said(bytes: &[u8]) -> String {

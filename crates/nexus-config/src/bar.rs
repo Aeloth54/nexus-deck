@@ -55,7 +55,7 @@ pub struct Bar {
     pub win_key: bool,
     /// Win+V opens what was copied, which from then on is remembered until the bar closes.
     pub clips: bool,
-    /// Win+Q asks an AI about the selected text.
+    /// Win+Q asks an AI about the selected text, and Win+Shift+Q about a piece of the screen.
     pub ask: bool,
     /// Alt+Tab shows the windows as the bar does.
     pub alt_tab: bool,

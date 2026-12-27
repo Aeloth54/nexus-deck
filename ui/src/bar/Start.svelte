@@ -9,17 +9,17 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte'
   import { tr, locale } from '../tr'
-  import { asking, doing, piece, type Task as Job } from './about'
+  import { asking, doing, viewing, piece, seeing, type Look, type Task as Job } from './about'
   import { calc } from './calc'
   import { act, bar, find, icons, inside, known, programs, remover, togglePin, wantIcon, windows, type Found, type Known, type Power, type Task } from './host.svelte'
-  import { ask, asked, lately, nameOf as mindName, readMinds, start, type Minds, type Talk as Said } from './minds.svelte'
+  import { ask, asked, lately, nameOf as mindName, readMinds, seers, start, type Minds, type Talk as Said } from './minds.svelte'
   import { command, commands, use, used } from './recent'
   import { isQuestion } from './rich'
   import { pages } from './settings'
   import Talk from './Talk.svelte'
 
-  /** `center`: only the search, until something is written. `run`: opened to write a command. `about`: the selected text, to do something with it; empty it's the usual search. */
-  let { onclose, onmenu, center = false, run = false, about }: { onclose: () => void; onmenu(e: MouseEvent, items: Item[]): void; center?: boolean; run?: boolean; about?: string } = $props()
+  /** `center`: only the search, until something is written. `run`: opened to write a command. `about`: the selected text, to do something with it; empty it's the usual search. `cut`: a piece of the screen instead. */
+  let { onclose, onmenu, center = false, run = false, about, cut }: { onclose: () => void; onmenu(e: MouseEvent, items: Item[]): void; center?: boolean; run?: boolean; about?: string; cut?: string } = $props()
   let all = $state.raw<Program[] | null>(before)
   const reading = programs().then((list) => (all = before = list))
   let open = $state.raw<Task[]>([])
@@ -45,9 +45,16 @@
   }
   /** What can be done with the selected text. */
   const jobs: [Job, string, string][] = [['sum', 'fa-align-left', tr('Summarize')], ['translate', 'fa-language', tr('Translate')], ['correct', 'fa-spell-check', tr('Correct#text')]]
-  function work(to: Said, words: string, show: string, over: boolean) {
-    Object.assign(to, { about: true, over })
-    question(to, words, `${show}\n${piece(about!, 110)}`)
+  const looks: [Look, string, string][] = [['explain', 'fa-circle-question', tr('What does it mean?')], ['read', 'fa-align-left', tr('Read the text')], ['into', 'fa-language', tr('Translate the text')]]
+  const able = $derived(cut ? seers(minds) : asked(minds))
+  /** Who works on it. */
+  const by = $derived.by(() => {
+    const one = able[mind % able.length]
+    return one && { id: one.id, name: mindName(one, minds!) }
+  })
+  function work(words: string, show: string, over = false) {
+    const to = Object.assign(start(by!.id, by!.name), { about: true, over, picture: cut })
+    question(to, words, cut ? show : `${show}\n${piece(about!, 110)}`)
   }
   function back() {
     stop.abort()
@@ -82,7 +89,7 @@
   let looking: Promise<unknown> = Promise.resolve()
   const pause = (ms: number) => new Promise((done) => setTimeout(done, ms))
   $effect(() => {
-    const q = talk || about ? '' : query
+    const q = talk || about || cut ? '' : query
     let old = false
     if (!q) return void ((files = []), (documents = []), (runs = null), (looking = Promise.resolve()))
     const command = known(q).catch(() => null).then((what) => {
@@ -111,15 +118,13 @@
   let sure = $state<Power | null>(null)
   const site = /^(?:localhost|\d{1,3}(?:\.\d{1,3}){3}|(?:[\w-]+\.)+(?:com|org|net|it|eu|io|dev|app|ai|me|tv|gg|co|uk|de|fr|es|ch|info|edu|gov|local))(?::\d+)?(?:\/\S*)?$/i
   const groups = $derived.by((): [string, Row[]][] => {
-    if (about) {
-      const list = asked(minds)
-      const by = list[mind % list.length]
+    if (about || cut) {
       if (!by) return []
-      const name = mindName(by, minds!)
       const rows = query
-        ? [{ path: 'ask', name: tr('Ask {0}', name), kind: 'ask' as const, ask: () => work(start(by.id, name), asking(query, about), query, false) }]
-        : jobs.map(([job, glyph, title]): Row => ({ path: glyph, name: title, kind: 'power', ask: () => work(start(by.id, name), doing(job, about, locale), title, job !== 'sum') }))
-      return [[list.length > 1 ? tr('With {0}. Tab for another AI', name) : tr('With {0}', name), rows]]
+        ? [{ path: 'ask', name: tr('Ask {0}', by.name), kind: 'ask' as const, ask: () => work(cut ? seeing(query) : asking(query, about!), query) }]
+        : cut ? looks.map(([look, glyph, title]): Row => ({ path: glyph, name: title, kind: 'power', ask: () => work(viewing(look, locale), title) }))
+        : jobs.map(([job, glyph, title]): Row => ({ path: glyph, name: title, kind: 'power', ask: () => work(doing(job, about!, locale), title, job !== 'sum') }))
+      return [[able.length > 1 ? tr('With {0}. Tab for another AI', by.name) : tr('With {0}', by.name), rows]]
     }
     if (!query && run) return [[tr('Last commands'), last.map((c): Row => ({ path: c, name: c, kind: 'run' }))]].filter(([, rows]) => rows.length) as [string, Row[]][]
     const late = lately()
@@ -211,7 +216,7 @@
       if (words && !talk.busy) question(talk, words, query ? undefined : talk.turns.at(-1)!.show)
       return
     }
-    if (about && e.key === 'Tab') return (e.preventDefault(), void mind++)
+    if ((about || cut) && e.key === 'Tab') return (e.preventDefault(), void mind++)
     const row = found.findIndex((p) => p.path === 'ask' && p.kind === 'ask')
     if (e.key === 'Enter') enter(e)
     else if (e.key === 'Tab' && !e.shiftKey && row >= 0) {
@@ -270,13 +275,16 @@
   }
 </script>
 
-{const hint = $derived(talk ? tr('Ask something else') : about ? tr('Or ask something about this text') : run ? tr('Write a command, a folder or an address') : tr('Search or calculate anything'))}
+{const hint = $derived(talk ? tr('Ask something else') : about ? tr('Or ask something about this text') : cut ? tr('Or ask something about this picture') : run ? tr('Write a command, a folder or an address') : tr('Search or calculate anything'))}
 <!-- svelte-ignore a11y_autofocus -->
 <input class={['filter', { center }]} bind:value={text} oninput={() => (chosen = 0)} onkeydown={keys} autofocus spellcheck="false" placeholder={hint} aria-label={hint} {@attach (e) => (e as HTMLInputElement).focus()} />
 <!-- The keyboard always stays in the search box. -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 {#if talk}<Talk {talk} {onclose} onback={back} onstop={() => stop.abort()} />{:else}
-{#if about || (about === '' && !query)}
+{#if cut}
+  {#if minds && !able.length}<p class="about">{asked(minds).length ? tr('This AI can’t look at pictures from here.') : tr('No AI is chosen: Studio, Connections, AI.')}</p>{/if}
+  <img class="cut" src={cut} alt={tr('The piece of the screen')} />
+{:else if about || (about === '' && !query)}
   <p class="about">{#if !about}{tr('No text is selected. Select some in any app, then press Win+Q.')}{:else if minds && !asked(minds).length}{tr('No AI is chosen: Studio, Connections, AI.')}{:else}{piece(about, 220)}{/if}</p>
 {/if}
 <div class={['list', { center, empty: center && !found.length }]} onmousedown={(e) => e.preventDefault()}>
@@ -316,6 +324,7 @@
   .filter.center { height: 56px; margin: 0; padding: 0 20px; border: none; border-radius: 12px; background: none; font-size: 20px; }
   .list.center { border-top: 1px solid var(--s3); padding-top: 8px; }
   .about { flex: none; margin: 0 20px 12px; padding: 2px 0 2px 12px; border-left: 2px solid var(--s3); line-height: 1.45; overflow-wrap: anywhere; }
+  .cut { flex: none; align-self: flex-start; max-width: calc(100% - 40px); max-height: 150px; margin: 0 20px 14px; border-radius: 8px; outline: 1px solid var(--s3); }
   .list.empty { display: none; }
   h3 { padding: 8px 8px 4px; font-size: 11px; font-weight: 600; color: var(--dim); }
   .row { display: flex; min-height: 38px; border-radius: 7px; }
