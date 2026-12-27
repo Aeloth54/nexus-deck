@@ -26,8 +26,8 @@
 
 <style>
 /* Icons: Font Awesome Free, SIL OFL 1.1, https://fontawesome.com/license/free */
-@font-face { font-family: Icons; src: url(../img/1f9311cb11.woff2) format('woff2'); font-weight: 900; }
-@font-face { font-family: Brands; src: url(../img/bd019b6c82.woff2) format('woff2'); }
+@font-face { font-family: Icons; src: url(../img/4ff52fb529.woff2) format('woff2'); font-weight: 900; }
+@font-face { font-family: Brands; src: url(../img/4dd01f1ce9.woff2) format('woff2'); }
 :root {
   --bg: #0a0c10; --s1: #13161c; --s2: #1b1f27; --s3: #262b35; --tx: #e9ecf1; --dim: #a0a9b8; --blue: #6fb4f8; --gold: #dcb86f;
   --edge: max(20px, calc((100vw - 1180px) / 2));
@@ -137,6 +137,15 @@ section { padding: 104px var(--edge) 0; }
 .pc li p { color: var(--dim); font-size: 15.5px; padding: 0 16px 16px; margin-top: -4px; }
 .pc img { position: absolute; top: 0; left: 38%; width: 62%; max-height: 510px; object-fit: contain; object-position: 0 0; border-radius: 10px; }
 
+/* The questions to an AI: said, then answered. */
+.voice { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin: 38px 0 20px; }
+.voice .phone { border-radius: 28px; }
+.voice .phone img { border-radius: 18px; width: 100%; }
+.note { color: var(--dim); margin-top: 4px; max-width: 70ch; }
+.asks { gap: 44px 24px; margin-top: 56px; }
+.asks img { width: 100%; border-radius: 10px; margin-bottom: 18px; }
+.asks p { max-width: 62ch; }
+
 .steps { list-style: none; padding: 0; margin-top: 36px; counter-reset: s; display: grid; gap: 0; max-width: 820px; }
 .steps li { counter-increment: s; display: grid; grid-template-columns: 54px 1fr; padding: 0 0 28px; position: relative; }
 .steps li::before { content: counter(s); font: 300 34px/1 'Segoe UI Variable Display', 'Segoe UI', Roboto, sans-serif; color: var(--gold); }
@@ -165,7 +174,7 @@ footer p { flex-basis: 100%; max-width: 90ch; }
   .page .phone, .page .phone img { border-radius: 20px; } .page .phone img { border-radius: 14px; }
   .pc { min-height: 0; } .pc li { width: 100%; }
   .pc img { position: static; width: 100%; max-height: none; border-radius: 0 0 10px 10px; }
-  .two { grid-template-columns: 1fr; }
+  .two, .voice { grid-template-columns: minmax(0, 1fr); }
   .end { margin-top: 76px; }
 }
 </style>
@@ -176,6 +185,7 @@ footer p { flex-basis: 100%; max-width: 90ch; }
   <nav>
     <a href="#phone">Sul telefono</a>
     <a href="#pc">Sul PC</a>
+    <a href="#ai">IA</a>
     <a href="#install">Installazione</a>
     <a href="#privacy">Privacy</a>
   </nav>
@@ -194,10 +204,10 @@ footer p { flex-basis: 100%; max-width: 90ch; }
     <h1>Il tuo vecchio telefono comanda il PC</h1>
     <p class="say">Nexus trasforma un telefono Android in una plancia per Windows: app, volumi, casa e sfondi a portata di dito. E dà al PC una barra e una ricerca nuove.</p>
     <div class="more">
-      <a class="get" href="https://github.com/Aeloth54/nexus-deck/releases/download/v0.1.61/Nexus_0.1.61_x64-setup.exe"><i>&#xf019;</i><span>Scarica per Windows</span></a>
+      <a class="get" href="https://github.com/Aeloth54/nexus-deck/releases/download/v0.1.70/Nexus_0.1.70_x64-setup.exe"><i>&#xf019;</i><span>Scarica per Windows</span></a>
       <a href="https://github.com/Aeloth54/nexus-deck">Guarda il codice</a>
     </div>
-    <p class="small">Versione 0.1.61, 8 MB, Windows 10 e 11. Gratis e open source, senza account. L’app per il telefono la installa il PC.</p>
+    <p class="small">Versione 0.1.70, 8 MB, Windows 10 e 11. Gratis e open source, senza account. L’app per il telefono la installa il PC.</p>
   </div>
   <div>
     <div class="phone"><div class="deck">
@@ -252,6 +262,23 @@ footer p { flex-basis: 100%; max-width: 90ch; }
   </ul>
 </section>
 
+<section id="ai">
+  <h2>Chiedi all’IA che usi già</h2>
+  <p class="lead">Dal telefono a voce, dalla ricerca o su quello che hai davanti: la risposta arriva lì, senza aprire altro. È spenta finché non scegli chi risponde.</p>
+  <div class="voice">
+    <div class="phone"><img src="../img/40b5e15116.webp" alt="Il telefono che ascolta una domanda a voce" loading="lazy"></div>
+    <div class="phone"><img src="../img/3216449161.webp" alt="La risposta dell’IA sul telefono" loading="lazy"></div>
+  </div>
+  <h3>A voce, dal telefono</h3>
+  <p class="note">Tocca un tasto e fai la domanda. La voce diventa testo con il servizio del telefono; al PC arrivano solo le parole.</p>
+  <div class="two asks">
+    <div><img src="../img/667480073d.webp" alt="Una domanda sul meteo di domani con la risposta dentro la ricerca" loading="lazy"><h3>Nella ricerca</h3><p>Premi Win, scrivi la domanda e premi Invio. Se glielo permetti, conosce anche il meteo che Nexus mostra.</p></div>
+    <div><img src="../img/3b05f90537.webp" alt="Un errore ritagliato dallo schermo e spiegato dall’IA" loading="lazy"><h3>Su quello che vedi</h3><p>Win+Maiusc+Q per un pezzo di schermo, Win+Q per il testo selezionato: da spiegare, tradurre, riassumere o correggere.</p></div>
+    <div><h3>Scegli tu chi risponde</h3><p>Claude con la tua chiave API, ChatGPT con Codex, Gemini con Antigravity, oppure un modello sul tuo PC con Ollama. Le domande vanno a chi hai scelto, senza passare da noi.</p></div>
+    <div><h3>Anche al contrario</h3><p>Claude Code, Codex e Antigravity possono guardare il PC e preparare una pagina del deck. Le modifiche aspettano sempre il tuo sì.</p></div>
+  </div>
+</section>
+
 <section id="install">
   <h2>Dal download al telefono</h2>
   <ol class="steps">
@@ -277,7 +304,7 @@ footer p { flex-basis: 100%; max-width: 90ch; }
 <div class="end">
   <h2>Hai un vecchio telefono nel cassetto?</h2>
   <div class="more">
-    <a class="get" href="https://github.com/Aeloth54/nexus-deck/releases/download/v0.1.61/Nexus_0.1.61_x64-setup.exe"><i>&#xf019;</i><span>Scarica per Windows</span></a>
+    <a class="get" href="https://github.com/Aeloth54/nexus-deck/releases/download/v0.1.70/Nexus_0.1.70_x64-setup.exe"><i>&#xf019;</i><span>Scarica per Windows</span></a>
     <a href="https://github.com/Aeloth54/nexus-deck/releases/latest/download/Nexus.apk">Solo l’app Android</a>
   </div>
   <footer>
