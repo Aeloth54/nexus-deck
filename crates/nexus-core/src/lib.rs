@@ -372,6 +372,11 @@ impl Desk {
         self.change(|s| s.auto_update = on)
     }
 
+    /// What the AI apps can do.
+    pub fn set_ai(&self, new: nexus_config::Ai) -> Result<(), ConfigError> {
+        self.change(|s| s.ai = new)
+    }
+
     /// Is a wallpaper group in use?
     pub fn wallpaper_set(&self) -> bool {
         self.settings.borrow().screens.active_set().is_some()
@@ -1139,6 +1144,7 @@ mod tests {
                 awake: None,
                 deck_rests: false,
                 black: Default::default(),
+                ai: nexus_config::Ai::default(),
                 extra: Default::default(),
             },
             &["cs2.exe".to_owned(), "tidal.exe".to_owned()].into(),

@@ -38,6 +38,7 @@ pub fn run(hidden: bool) -> Outcome<()> {
                 update: Box::new(move |ask| asked.ask(ask)),
                 autostart: Box::new(autostart::set),
                 restart: Box::new(move || restart(&handle)),
+                ai: Box::new(crate::mcp::claude),
                 installed: true,
                 ..Host::default()
             };

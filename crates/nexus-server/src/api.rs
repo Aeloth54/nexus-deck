@@ -23,6 +23,7 @@ use std::sync::PoisonError;
 
 pub fn router() -> Router<Arc<App>> {
     Router::new()
+        .merge(crate::mcp::router())
         .route("/api/config", get(config).put(save))
         .route(
             "/api/backups",
@@ -87,7 +88,7 @@ async fn only_here(
 }
 
 /// Error already written for the user.
-struct Oops(StatusCode, String);
+pub(crate) struct Oops(StatusCode, pub String);
 
 impl IntoResponse for Oops {
     fn into_response(self) -> Response {
@@ -111,7 +112,7 @@ impl From<LinkError> for Oops {
     }
 }
 
-fn oops(text: impl ToString) -> Oops {
+pub(crate) fn oops(text: impl ToString) -> Oops {
     Oops(StatusCode::BAD_REQUEST, text.to_string())
 }
 
@@ -119,7 +120,9 @@ type Answer = Result<Json<Value>, Oops>;
 type Shared = State<Arc<App>>;
 
 /// Work that waits for the disk or the user.
-async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T, Oops> {
+pub(crate) async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, Oops> {
     tokio::task::spawn_blocking(work).await.map_err(oops)
 }
 
@@ -426,6 +429,15 @@ async fn icons(State(app): Shared) -> Result<Json<Vec<String>>, Oops> {
 }
 
 async fn programs(State(app): Shared) -> Answer {
+    let all = all_programs(&app).await?;
+    let paths = all.iter().filter_map(|p| p["path"].as_str());
+    *app.programs.lock().unwrap_or_else(PoisonError::into_inner) =
+        paths.map(str::to_owned).collect();
+    Ok(Json(json!(all)))
+}
+
+/// The installed apps and games, by name.
+pub(crate) async fn all_programs(app: &App) -> Result<Vec<Value>, Oops> {
     let library = app.desk.apps.subscribe().borrow().library.clone();
     let games = library.iter().map(|(exe, g)| {
         json!({ "name": g.title, "exe": exe, "path": format!("steam://rungameid/{}", g.id), "game": true })
@@ -451,10 +463,7 @@ async fn programs(State(app): Shared) -> Answer {
     // The games stay first.
     let order = |p: &Value| p["name"].as_str().unwrap_or_default().to_lowercase();
     all.sort_by_key(|p| (p["game"] != true, order(p)));
-    let paths = all.iter().filter_map(|p| p["path"].as_str());
-    *app.programs.lock().unwrap_or_else(PoisonError::into_inner) =
-        paths.map(str::to_owned).collect();
-    Ok(Json(json!(all)))
+    Ok(all)
 }
 
 /// The icon of one of the programs above.
@@ -790,6 +799,7 @@ async fn links(State(app): Shared) -> Json<Value> {
         "obs": { "link": link_view(&state.obs), "host": links.public(Secret::ObsHost), "password": filled(Secret::ObsPassword) },
         "phone": { "link": link_view(&links.phone()), "host": links.public(Secret::PhoneHost), "password": filled(Secret::PhonePassword), "here": app.here(), "app": links.has_phone_app() },
         "calendars": calendars_view(&app),
+        "ai": app.desk.settings().borrow().ai,
     }))
 }
 

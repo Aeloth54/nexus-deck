@@ -450,6 +450,45 @@ fn put(window: isize, zone: Zone) {
     fit(window, zone.big);
 }
 
+/// Puts a window on a part of a screen (x, y, width and height, from 0 to 1): the one with the
+/// point `on`, or the one it's on. It blocks for a moment.
+pub fn place(window: isize, part: [f64; 4], on: Option<(i32, i32)>, gaps: bool) {
+    let mut info = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: `info` declares its size; Windows also accepts windows already closed.
+    let read = unsafe {
+        let _ = ShowWindowAsync(HWND(window as *mut _), SW_SHOWNOACTIVATE);
+        let monitor = match on {
+            Some((x, y)) => MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST),
+            None => MonitorFromWindow(HWND(window as *mut _), MONITOR_DEFAULTTONEAREST),
+        };
+        GetMonitorInfoW(monitor, &mut info)
+    };
+    if !read.as_bool() {
+        return;
+    }
+    std::thread::sleep(Duration::from_millis(60));
+    let work = info.rcWork;
+    let gap = if gaps { GAP } else { 0 };
+    let gap = (f64::from(gap) * crate::scale(work.left, work.top)).round() as i32;
+    let ((w, h), [x, y, pw, ph]) = (size(work), part);
+    let at = |start: i32, all: i32, how: f64| start + (f64::from(all) * how).round() as i32;
+    let big = RECT {
+        left: at(work.left, w, x),
+        top: at(work.top, h, y),
+        right: at(work.left, w, x + pw),
+        bottom: at(work.top, h, y + ph),
+    };
+    let zone = Zone {
+        small: big,
+        big: apart(big, work, gap),
+        full: part == [0.0, 0.0, 1.0, 1.0],
+    };
+    put(window, zone);
+}
+
 /// What can be seen of the window goes exactly there.
 fn fit(window: HWND, to: RECT) {
     let how = SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS;

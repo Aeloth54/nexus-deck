@@ -11,7 +11,9 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::time::sleep;
 use windows::Win32::Foundation::SYSTEMTIME;
-use windows::Win32::System::Time::TzSpecificLocalTimeToSystemTime;
+use windows::Win32::System::Time::{
+    SystemTimeToTzSpecificLocalTime, TzSpecificLocalTimeToSystemTime,
+};
 
 const EVERY: Duration = Duration::from_secs(10 * 60);
 const RETRY: Duration = Duration::from_secs(2 * 60);
@@ -321,11 +323,11 @@ async fn fetch(shared: &Shared, url: &str) -> Result<String, LinkError> {
     Ok(String::from_utf8_lossy(&data).into_owned())
 }
 
-/// From the clock of this PC to UTC, with the rules of that year.
-pub(crate) fn utc(wall: i64) -> i64 {
-    let (y, m, d) = ics::date(wall.div_euclid(DAY));
-    let second = wall.rem_euclid(DAY);
-    let local = SYSTEMTIME {
+/// Seconds as Windows writes them.
+fn written(at: i64) -> SYSTEMTIME {
+    let (y, m, d) = ics::date(at.div_euclid(DAY));
+    let second = at.rem_euclid(DAY);
+    SYSTEMTIME {
         wYear: u16::try_from(y).unwrap_or(1970),
         wMonth: m as u16,
         wDay: d as u16,
@@ -333,7 +335,39 @@ pub(crate) fn utc(wall: i64) -> i64 {
         wMinute: (second % 3600 / 60) as u16,
         wSecond: (second % 60) as u16,
         ..Default::default()
-    };
+    }
+}
+
+/// `Friday 2026-12-25 09:00` on the clock of this PC, or without the time. From milliseconds.
+pub fn local_time(ms: i64, day: bool) -> String {
+    let utc = written(ms.div_euclid(1000));
+    let mut here = SYSTEMTIME::default();
+    // SAFETY: Windows reads the first structure and writes the second.
+    if unsafe { SystemTimeToTzSpecificLocalTime(None, &utc, &mut here) }.is_err() {
+        here = utc;
+    }
+    let names = [
+        "Thursday",
+        "Friday",
+        "Saturday",
+        "Sunday",
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+    ];
+    let (y, m, d) = (here.wYear, here.wMonth, here.wDay);
+    // The first of January 1970 was a Thursday.
+    let name = names[ics::days(y.into(), m.into(), d.into()).rem_euclid(7) as usize];
+    let date = format!("{name} {y}-{m:02}-{d:02}");
+    if day {
+        return date;
+    }
+    format!("{date} {:02}:{:02}", here.wHour, here.wMinute)
+}
+
+/// From the clock of this PC to UTC, with the rules of that year.
+pub(crate) fn utc(wall: i64) -> i64 {
+    let local = written(wall);
     let mut utc = SYSTEMTIME::default();
     // SAFETY: Windows reads the first structure and writes the second.
     if unsafe { TzSpecificLocalTimeToSystemTime(None, &local, &mut utc) }.is_err() {
@@ -392,6 +426,14 @@ pub(crate) fn from_home(v: &Value) -> Option<ics::Found> {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn times_are_those_of_this_pc() {
+        // Noon, wherever this PC is.
+        let noon = utc((ics::days(2026, 12, 25)) * DAY + 12 * 3600) * 1000;
+        assert_eq!(local_time(noon, false), "Friday 2026-12-25 12:00");
+        assert_eq!(local_time(noon, true), "Friday 2026-12-25");
+    }
 
     #[test]
     fn links_are_checked() {

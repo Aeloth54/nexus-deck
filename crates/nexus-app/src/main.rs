@@ -7,6 +7,7 @@ mod autostart;
 mod bar;
 mod discover;
 mod engine;
+mod mcp;
 mod speed;
 mod tray;
 mod updates;
@@ -31,6 +32,7 @@ const USAGE: &str = "Usage:
     --settings FILE           another settings file
   nexus bar [--port N]        only the bar; reads its settings from the input, a line each time
   nexus claude-status         the status line of Claude Code: tells the bar how much is used
+  nexus mcp [--port N]        for AI apps: tells them about this PC, if the user wants it
   nexus windows-snap-bar on   the panel of Windows for dragged windows: on or off
   nexus give-back-taskbar     shows the taskbar of Windows again, if the bar had hidden it
   nexus forget-autostart      no longer starts with Windows; for whoever uninstalls it
@@ -46,7 +48,7 @@ fn main() -> ExitCode {
         .first()
         .is_some_and(|a| a == "bar" || a == bar::GUARD || a == nexus_bar::helper::ARGUMENT);
     nexus_bar::helper::allow();
-    if !windowed && !bar && args[0] != "claude-status" {
+    if !windowed && !bar && !["claude-status", "mcp"].contains(&args[0].as_str()) {
         // SAFETY: no pointers. Without a terminal nothing happens.
         let _ = unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
     }
@@ -72,6 +74,10 @@ fn main() -> ExitCode {
         Some((c, [])) if c == "bar" => bar::run(PORT),
         Some((c, [flag, port])) if c == "bar" && flag == "--port" => {
             port.parse().map_err(Into::into).and_then(bar::run)
+        }
+        Some((c, [])) if c == "mcp" => mcp::run(PORT),
+        Some((c, [flag, port])) if c == "mcp" && flag == "--port" => {
+            port.parse().map_err(Into::into).and_then(mcp::run)
         }
         Some((c, rest)) if c == "run" => options(rest).and_then(start),
         Some((c, [])) if c == "check-config" => engine::python_config().and_then(|p| check(&p)),
@@ -133,7 +139,11 @@ fn options(args: &[String]) -> Outcome<Options> {
 async fn start(options: Options) -> Outcome<()> {
     tracing_subscriber::fmt().with_target(false).init();
     let port = options.port;
-    let engine = Engine::open(options, Host::default()).await?;
+    let host = Host {
+        ai: Box::new(mcp::claude),
+        ..Host::default()
+    };
+    let engine = Engine::open(options, host).await?;
     println!("On this PC:   http://localhost:{port}/");
     println!("Studio:       http://localhost:{port}/studio.html");
     if let Some(address) = (engine.app.host.phone_address)() {

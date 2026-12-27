@@ -18,7 +18,7 @@ mod secrets;
 mod spotify;
 mod weather;
 
-pub use agenda::{Connected, Event, Wanted};
+pub use agenda::{Connected, Event, Wanted, local_time};
 pub use boards::Board;
 pub use commands::Command;
 pub use controls::Control;

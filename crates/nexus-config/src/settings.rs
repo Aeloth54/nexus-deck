@@ -46,8 +46,20 @@ pub struct Settings {
     /// Screens to cover in black instead of turning them off.
     #[serde(default)]
     pub black: BTreeSet<String>,
+    /// What the AI apps of this PC can do with Nexus.
+    #[serde(default)]
+    pub ai: Ai,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Ai {
+    /// They can look.
+    pub on: bool,
+    /// They can also open apps and change volumes, music, windows and brightness.
+    pub acts: bool,
 }
 
 fn yes() -> bool {
@@ -100,6 +112,7 @@ impl Settings {
             awake: None,
             deck_rests: false,
             black: BTreeSet::new(),
+            ai: Ai::default(),
             extra: Map::new(),
         };
         settings.resize(settings.faders.len().max(FADERS));

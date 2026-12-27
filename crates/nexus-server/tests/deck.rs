@@ -1311,3 +1311,87 @@ async fn the_studio_sees_the_games_and_their_covers() {
         assert_eq!(status, 400, "{other}");
     }
 }
+
+#[tokio::test]
+async fn an_ai_app_sees_and_does_only_what_the_user_lets_it() {
+    let (address, _, _, _) = start_hosted("mcp", Host::default()).await;
+    let http = reqwest::Client::new();
+    let ask = async |method: &str, params: Value| -> Value {
+        let body = json!({ "jsonrpc": "2.0", "id": 7, "method": method, "params": params });
+        let sent = http.post(format!("http://{address}/mcp")).json(&body);
+        let answer: Value = sent.send().await.unwrap().json().await.unwrap();
+        assert_eq!(answer["id"], 7);
+        answer
+    };
+    let call = async |name: &str, with: Value| -> (bool, String) {
+        let said = ask("tools/call", json!({ "name": name, "arguments": with })).await;
+        let said = &said["result"];
+        let text = said["content"][0]["text"].as_str().unwrap().to_owned();
+        (said["isError"] == false, text)
+    };
+    let allow = async |on: bool, acts: bool| {
+        let sent = http.put(format!("http://{address}/api/ai"));
+        let sent = sent.json(&json!({ "on": on, "acts": acts })).send().await;
+        assert!(sent.unwrap().status().is_success());
+    };
+
+    let hello = ask("initialize", json!({ "protocolVersion": "2025-06-18" })).await;
+    assert_eq!(hello["result"]["protocolVersion"], "2025-06-18");
+    // Newer apps try this first, and then the older way.
+    assert_eq!(
+        ask("server/discover", json!({})).await["error"]["code"],
+        -32601
+    );
+    assert_eq!(
+        ask("tools/call", json!({ "name": "shell" })).await["error"]["code"],
+        -32602
+    );
+    let note = json!({ "jsonrpc": "2.0", "method": "notifications/initialized" });
+    let sent = http
+        .post(format!("http://{address}/mcp"))
+        .json(&note)
+        .send();
+    assert_eq!(sent.await.unwrap().status(), 202);
+
+    // Off until the user says so.
+    assert!(!call("pc_status", json!({})).await.0);
+    allow(true, false).await;
+    let (good, text) = call("pc_status", json!({})).await;
+    assert!(good && text.contains("Vignette"), "{text}");
+    assert!(!call("music", json!({ "do": "next" })).await.0);
+    let (good, text) = call("list_deck", json!({})).await;
+    assert!(good && text.contains("Prova"));
+    assert!(!text.contains("echo ok"), "the commands stay here");
+
+    allow(true, true).await;
+    let level = json!({ "id": "music", "level": 30 });
+    assert!(call("set_volume", level).await.0);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let (_, text) = call("list_volumes", json!({})).await;
+    let volumes: Value = serde_json::from_str(&text).unwrap();
+    let music = volumes["volumes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["id"] == "music");
+    assert_eq!(music.unwrap()["level"], 30);
+    for (name, wrong) in [
+        ("set_volume", json!({ "id": "ha:light.sala", "level": 3 })),
+        ("set_volume", json!({ "id": "music", "level": 300 })),
+        ("set_volume", json!({ "id": "music" })),
+        (
+            "open_app",
+            json!({ "name": "C:\\Windows\\System32\\cmd.exe" }),
+        ),
+        ("place_window", json!({ "id": 1, "place": "left" })),
+        ("set_brightness", json!({ "screen": "none", "level": 3 })),
+        ("music", json!({ "do": "delete" })),
+    ] {
+        assert!(!call(name, wrong.clone()).await.0, "{name} {wrong}");
+    }
+
+    // A page open in the browser stays out.
+    let sent = http.post(format!("http://{address}/mcp")).json(&note);
+    let sent = sent.header("origin", "https://sito.example").send().await;
+    assert_eq!(sent.unwrap().status(), 403);
+}

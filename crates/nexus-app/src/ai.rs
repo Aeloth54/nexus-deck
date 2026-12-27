@@ -8,8 +8,9 @@ use crate::engine::{Outcome, home};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Command, Output, Stdio};
 use std::sync::{Mutex, PoisonError};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -137,7 +138,7 @@ fn claude() -> ClaudeLink {
 }
 
 /// Where its installers put it, then where the terminal would find it.
-fn claude_program() -> Option<PathBuf> {
+pub fn claude_program() -> Option<PathBuf> {
     let own = std::env::var_os("USERPROFILE").map(|h| PathBuf::from(h).join(".local/bin"));
     let path = std::env::var_os("PATH").unwrap_or_default();
     own.into_iter()
@@ -146,42 +147,63 @@ fn claude_program() -> Option<PathBuf> {
         .find(|file| file.is_file())
 }
 
-fn ask_claude(program: &Path) -> Outcome<Plan> {
+/// Starts it without a window and waits for its end.
+pub fn ask(program: &Path, args: &[&str], patience: Duration) -> Outcome<Output> {
     use std::os::windows::process::CommandExt;
     const NO_WINDOW: u32 = 0x0800_0000;
     let mut asked = Command::new(program)
-        .args(["-p", "/usage", "--output-format", "stream-json"])
-        // Nothing of the user's settings, tools and history is needed.
-        .args(["--verbose", "--no-session-persistence"])
-        .args([
-            "--strict-mcp-config",
-            "--setting-sources",
-            "",
-            "--tools",
-            "",
-        ])
+        .args(args)
         .current_dir(home()?)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .creation_flags(NO_WINDOW)
         .spawn()?;
-    let mut out = asked.stdout.take().ok_or("no answer")?;
-    let reading = std::thread::spawn(move || {
-        let mut said = String::new();
-        std::io::Read::read_to_string(&mut out, &mut said).map(|_| said)
-    });
+    fn all(mut from: impl std::io::Read + Send + 'static) -> JoinHandle<Vec<u8>> {
+        std::thread::spawn(move || {
+            let mut said = Vec::new();
+            let _ = from.read_to_end(&mut said);
+            said
+        })
+    }
+    let out = all(asked.stdout.take().ok_or("no answer")?);
+    let errors = all(asked.stderr.take().ok_or("no answer")?);
     let start = Instant::now();
-    while asked.try_wait()?.is_none() {
-        if start.elapsed() > Duration::from_secs(45) {
+    let status = loop {
+        if let Some(status) = asked.try_wait()? {
+            break status;
+        }
+        if start.elapsed() > patience {
             asked.kill()?;
             asked.wait()?;
             return Err("Claude Code doesn't answer".into());
         }
         std::thread::sleep(Duration::from_millis(100));
-    }
-    let said = reading.join().map_err(|_| "no answer")??;
-    let limits = usage(&said);
+    };
+    Ok(Output {
+        status,
+        stdout: out.join().map_err(|_| "no answer")?,
+        stderr: errors.join().map_err(|_| "no answer")?,
+    })
+}
+
+fn ask_claude(program: &Path) -> Outcome<Plan> {
+    // Nothing of the user's settings, tools and history is needed.
+    let args = [
+        "-p",
+        "/usage",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--no-session-persistence",
+        "--strict-mcp-config",
+        "--setting-sources",
+        "",
+        "--tools",
+        "",
+    ];
+    let said = ask(program, &args, Duration::from_secs(45))?.stdout;
+    let limits = usage(&String::from_utf8_lossy(&said));
     if limits.is_empty() {
         return Err("Claude Code gives no numbers".into());
     }

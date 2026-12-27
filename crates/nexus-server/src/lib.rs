@@ -4,6 +4,7 @@ mod access;
 mod api;
 mod gate;
 mod groups;
+mod mcp;
 mod pairing;
 mod phones;
 mod view;
@@ -76,6 +77,15 @@ pub enum Ask {
     Install,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AiLink {
+    /// That app isn't on this PC.
+    Missing,
+    Off,
+    On,
+}
+
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct Update {
     /// The new one, if any.
@@ -108,6 +118,9 @@ pub struct Host {
     pub trust_local: bool,
     /// Updates. It may block for a few seconds.
     pub update: Box<dyn Fn(Ask) -> Update + Send + Sync>,
+    /// Whether Claude Code knows Nexus: `Some` connects or disconnects it. It blocks for a few
+    /// seconds.
+    pub ai: Box<dyn Fn(Option<bool>) -> Result<AiLink, String> + Send + Sync>,
     /// With the tray icon, not started by hand.
     pub installed: bool,
 }
@@ -121,6 +134,7 @@ impl Default for Host {
             home_address: Box::new(|| None),
             trust_local: true,
             update: Box::new(|_| Update::default()),
+            ai: Box::new(|_| Ok(AiLink::Missing)),
             installed: false,
         }
     }

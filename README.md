@@ -29,6 +29,14 @@ The optional faders are a Raspberry Pi Pico with six potentiometers: Nexus uploa
 
 Nexus works out the real size of each screen, so the picture continues straight from one to the next, and the mouse does too.
 
+## Claude and your PC
+
+In **Studio → Connections → AI**, press **Connect** next to Claude Code. In new conversations you can ask things like "what's using my PC?", "what do I have tomorrow?" or "lower Spotify and put Chrome on the left".
+
+It's off until you turn it on, and there are two switches: one lets it look, the other lets it act. It can open installed apps, move windows and change volumes, music and brightness; it can't run commands, touch files or turn off the PC. What it reads, window titles included, goes to the company of the AI you use.
+
+Other apps that speak MCP can use it too: the command is `nexus.exe mcp`.
+
 ## Your calendars
 
 In **Studio → Connections → Calendars**, choose those of Home Assistant or paste the iCal link of Google, Outlook, Apple or any other calendar: the steps are written there. The appointments appear in the Calendar widget of the deck and under the clock of the bar: open one to read where it is and its notes. Nexus only reads them.

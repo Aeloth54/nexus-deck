@@ -171,6 +171,13 @@ pub fn watch(mut changed: impl FnMut(Vec<Task>) + Send + 'static) {
     });
 }
 
+/// The open windows now, for who doesn't follow them. It blocks.
+pub fn list() -> Vec<Task> {
+    // SAFETY: no pointers. If the thread is already set up another way that's fine too.
+    let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+    Known::default().look()
+}
+
 #[derive(Clone)]
 struct App {
     path: String,

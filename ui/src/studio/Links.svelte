@@ -1,12 +1,13 @@
 <script lang="ts">
   import { tr } from '../tr'
   import { pc, toast } from '../link.svelte'
+  import Ai from './Ai.svelte'
   import Calendars, { type Connected } from './Calendars.svelte'
   import { openMenu } from './context.svelte'
   import Modal from './Modal.svelte'
   import { api, go, pageNames, studio } from './store.svelte'
 
-  type Id = 'home' | 'spotify' | 'phone' | 'obs' | 'calendar'
+  type Id = 'home' | 'spotify' | 'phone' | 'obs' | 'calendar' | 'ai'
   interface Link { state: 'off' | 'connecting' | 'connected' | 'failed'; why?: string }
   interface Status {
     home: { link: Link; url: string | null; token: boolean }
@@ -14,12 +15,14 @@
     obs: { link: Link; host: string | null; password: boolean }
     phone: { link: Link; host: string | null; password: boolean; here: string[]; app: boolean }
     calendars: Connected[]
+    ai: { on: boolean; acts: boolean }
   }
   interface Field { key: string; label: string; now: string | null; secret?: boolean; saved?: boolean; hint?: string }
   interface Service { id: Id; name: string; icon: string; link: Link; on: boolean; about: string; fields: Field[]; steps: string[] }
 
   let s = $state<Status | null>(null)
-  const read = () => api<Status>('links').then((n) => (s = n), () => {})
+  /** The switches of the AI are changed here: the answer to an earlier question must not undo them. */
+  const read = () => api<Status>('links').then((n) => (s = { ...n, ai: s?.ai ?? n.ai }), () => {})
   $effect(() => {
     read().then(() => {
       // About the phone something is known only by asking.
@@ -31,7 +34,7 @@
 
   const services = $derived.by((): Service[] => {
     if (!s) return []
-    const { home, spotify, phone, obs, calendars } = s
+    const { home, spotify, phone, obs, calendars, ai } = s
     const states = calendars.map((c) => c.link.state)
     const worst = (['failed', 'connecting', 'connected'] as const).find((x) => states.includes(x)) ?? 'off'
     return [
@@ -44,6 +47,7 @@
         steps: [tr('In Home Assistant open your profile, then Security.'), tr('At the bottom, create a long-lived access token.'), tr('Copy it and paste it here: Home Assistant shows it only once.')],
       },
       { id: 'calendar', name: tr('Calendars'), icon: 'fa-solid fa-calendar-days', link: { state: worst }, on: !!calendars.length, about: '', fields: [], steps: [] },
+      { id: 'ai', name: tr('AI'), icon: 'fa-solid fa-robot', link: { state: ai.on ? 'connected' : 'off' }, on: ai.on, about: '', fields: [], steps: [] },
       {
         id: 'spotify', name: 'Spotify', icon: 'fa-brands fa-spotify', link: { state: spotify.user ? 'connected' : 'off' }, on: !!spotify.user, about: `Account: ${spotify.user}`,
         fields: [{ key: 'spotify_client', label: 'Client ID', now: spotify.client }],
@@ -70,7 +74,7 @@
   let picked = $state<Id>('home')
   const now = $derived(services.find((x) => x.id === picked))
   const dot = (x: Service) => (x.link.state === 'connected' ? 'good' : x.link.state === 'off' && !x.on ? 'off' : 'warn')
-  const say = (x: Service) => ({ off: x.on ? tr('Not tested') : tr('Not connected'), connecting: tr('Connecting…'), connected: x.id === 'phone' ? tr('Responding') : tr('Connected'), failed: tr('Not responding') })[x.link.state]
+  const say = (x: Service) => ({ off: x.id === 'ai' ? tr('Off#ai') : x.on ? tr('Not tested') : tr('Not connected'), connecting: tr('Connecting…'), connected: x.id === 'ai' ? tr('On#ai') : x.id === 'phone' ? tr('Responding') : tr('Connected'), failed: tr('Not responding') })[x.link.state]
 
   // --- Where it's used
   interface Use { name: string; count: number; page: boolean }
@@ -87,6 +91,7 @@
       phone: kind === 'system' && phoneKeys.includes(what),
       obs: kind === 'obs',
       calendar: value.elementType === 'calendar',
+      ai: false,
     }[id]
     return mine || Object.entries(value).some(([k, v]) => k !== 'folder' && uses(v, id))
   }
@@ -139,7 +144,7 @@
     if (picked === id) result = answer
     return answer.good
   }
-  const works = (x: Service) => ({ home: tr('Home Assistant is responding.'), spotify: tr('Spotify is responding.'), phone: tr('The phone is responding.'), obs: tr('OBS is responding.'), calendar: '' })[x.id]
+  const works = (x: Service) => ({ home: tr('Home Assistant is responding.'), spotify: tr('Spotify is responding.'), phone: tr('The phone is responding.'), obs: tr('OBS is responding.'), calendar: '', ai: '' })[x.id]
   const test = (x: Service) => work(works(x), () => api('links/test', 'POST', { service: x.id }))
   const screen = (on: boolean) => work(on ? tr('Screen turned on.') : tr('Screen turned off.'), () => api('phone/screen', 'POST', { on }))
   const open = (id: Id) => api('links/open', 'POST', { service: id }).catch((e) => toast(e.message))
@@ -166,7 +171,7 @@
     if (good) editing = false
   }
   function context(e: MouseEvent, x: Service) {
-    if (x.id === 'calendar') return openMenu(e, [{ icon: 'fa-solid fa-pen', name: tr('Edit'), run: () => pick(x.id) }])
+    if (x.id === 'calendar' || x.id === 'ai') return openMenu(e, [{ icon: 'fa-solid fa-pen', name: tr('Edit'), run: () => pick(x.id) }])
     openMenu(e, [
       { icon: 'fa-solid fa-plug-circle-check', name: tr('Test'), off: !x.on || busy, run: () => { pick(x.id); test(x) } },
       ...(x.id === 'home' ? [{ icon: 'fa-solid fa-arrow-up-right-from-square', name: tr('Open in the browser'), off: !x.about, run: () => open('home') }] : []),
@@ -193,6 +198,7 @@
       <article>
         <header><h2>{now.name}</h2><span class="state"><span class="dot {dot(now)}"></span>{say(now)}</span></header>
         {#if now.id === 'calendar'}<Calendars list={s!.calendars} home={!!s!.home.url && s!.home.token} {read} />
+        {:else if now.id === 'ai'}<Ai bind:ai={s!.ai} />
         {:else if form}
           <ol>
             {#each now.steps as step, n (n)}
