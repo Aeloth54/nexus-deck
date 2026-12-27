@@ -26,8 +26,8 @@
 
 <style>
 /* Icons: Font Awesome Free, SIL OFL 1.1, https://fontawesome.com/license/free */
-@font-face { font-family: Icons; src: url(../img/d5f445ed26.woff2) format('woff2'); font-weight: 900; }
-@font-face { font-family: Brands; src: url(../img/1ac740343e.woff2) format('woff2'); }
+@font-face { font-family: Icons; src: url(../img/a7a435c794.woff2) format('woff2'); font-weight: 900; }
+@font-face { font-family: Brands; src: url(../img/e5e3755507.woff2) format('woff2'); }
 :root {
   --bg: #0a0c10; --s1: #13161c; --s2: #1b1f27; --s3: #262b35; --tx: #e9ecf1; --dim: #a0a9b8; --blue: #6fb4f8; --gold: #dcb86f;
   --edge: max(20px, calc((100vw - 1180px) / 2));
@@ -152,6 +152,8 @@ section { padding: 104px var(--edge) 0; }
 .steps li { counter-increment: s; display: grid; grid-template-columns: 54px 1fr; padding: 0 0 28px; position: relative; }
 .steps li::before { content: counter(s); font: 300 34px/1 'Segoe UI Variable Display', 'Segoe UI', Roboto, sans-serif; color: var(--gold); }
 .steps p { color: var(--dim); }
+:is(.scene, .two) + .note { margin-top: 22px; }
+.scene { display: block; width: 100%; margin-top: 38px; border-radius: 14px; box-shadow: 0 0 0 1px var(--s3); }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 30px 60px; margin-top: 36px; }
 .two p { color: var(--dim); margin-top: 4px; }
 .end { margin-top: 120px; padding: 90px var(--edge) 40px; background: linear-gradient(var(--bg), #0a0c1059 45%, #0a0c10d9), var(--wall) center / cover; }
@@ -262,6 +264,29 @@ footer p { flex-basis: 100%; max-width: 90ch; }
     <li><button aria-expanded="false">Anteprime delle finestre</button><div><p>Fermati su un’app per vedere le sue finestre, piccole e in movimento.</p><picture><source media="(prefers-reduced-motion: reduce)" srcset="../img/22806aec2e.webp"><img src="../img/9eb914bc72.webp" alt="Anteprime vive delle finestre di un’app dalla barra" loading="lazy"></picture></div></li>
     <li><button aria-expanded="false">Quello che hai copiato</button><div><p>Win+V apre gli ultimi 60 testi e immagini. Restano in memoria, mai su disco.</p><picture><source media="(prefers-reduced-motion: reduce)" srcset="../img/9cfd791d6b.webp"><img src="../img/f252331872.webp" alt="Storico degli appunti: testi e immagini copiati da ritrovare e incollare" loading="lazy"></picture></div></li>
   </ul>
+</section>
+
+<section id="scenes">
+  <h2>Tutto al suo posto, con un tocco</h2>
+  <p class="lead">Sistema il PC come ti piace e salvalo come scena. Quando la avvii si aprono le app che mancano, le finestre tornano al loro posto e cambiano volumi, luminosità e sfondi.</p>
+  <img class="scene" src="../img/879ceb25c5.webp" alt="Una scena nello Studio di Nexus, con le finestre su tre monitor" loading="lazy">
+  <p class="note">La avvii dal telefono, dalla barra o dalla ricerca, e la annulli con un clic. Nel browser riapre i siti che hai scelto, non le schede che avevi aperte.</p>
+</section>
+
+<section id="more">
+  <h2>Il telefono, quando il mouse è lontano</h2>
+  <p class="lead">Dal divano diventa il touchpad e la tastiera del PC. Mentre ascolti, mostra le parole della canzone nei colori della copertina.</p>
+  <div class="voice">
+    <div class="phone"><img src="../img/362b04acf4.webp" alt="Il telefono come touchpad del PC, con i tasti in alto" loading="lazy"></div>
+    <div class="phone"><img src="../img/1ba32e8381.webp" alt="Le parole di una canzone accanto alla copertina" loading="lazy"></div>
+  </div>
+  <div class="two">
+    <div><h3>Foto e file dal telefono al PC</h3><p>Sul telefono scegli Condividi e poi Nexus. Dal PC, clic destro su un file e Invia a.</p></div>
+    <div><h3>Musica più bassa in chiamata</h3><p>Si abbassa quando qualcuno parla e poi risale. Nexus può ricordare anche il volume di ogni app.</p></div>
+    <div><h3>Quanto tempo passi al PC</h3><p>Per app e per gioco, giorno per giorno. È spento finché non lo accendi, e resta in un file sul tuo PC.</p></div>
+    <div><h3>Il testo che non si copia</h3><p>Ritaglia un pezzo di schermo, anche di un video: le parole finiscono negli appunti, lette da Windows sul tuo PC.</p></div>
+  </div>
+  <p class="note">I testi delle canzoni arrivano da lrclib.net, che riceve titolo e artista solo mentre li mostri.</p>
 </section>
 
 <section id="dictate">

@@ -26,8 +26,8 @@
 <script>if (navigator.language.startsWith('it') && !document.referrer.startsWith(location.origin)) location.replace('it/' + location.hash)</script>
 <style>
 /* Icons: Font Awesome Free, SIL OFL 1.1, https://fontawesome.com/license/free */
-@font-face { font-family: Icons; src: url(img/d5f445ed26.woff2) format('woff2'); font-weight: 900; }
-@font-face { font-family: Brands; src: url(img/1ac740343e.woff2) format('woff2'); }
+@font-face { font-family: Icons; src: url(img/a7a435c794.woff2) format('woff2'); font-weight: 900; }
+@font-face { font-family: Brands; src: url(img/e5e3755507.woff2) format('woff2'); }
 :root {
   --bg: #0a0c10; --s1: #13161c; --s2: #1b1f27; --s3: #262b35; --tx: #e9ecf1; --dim: #a0a9b8; --blue: #6fb4f8; --gold: #dcb86f;
   --edge: max(20px, calc((100vw - 1180px) / 2));
@@ -152,6 +152,8 @@ section { padding: 104px var(--edge) 0; }
 .steps li { counter-increment: s; display: grid; grid-template-columns: 54px 1fr; padding: 0 0 28px; position: relative; }
 .steps li::before { content: counter(s); font: 300 34px/1 'Segoe UI Variable Display', 'Segoe UI', Roboto, sans-serif; color: var(--gold); }
 .steps p { color: var(--dim); }
+:is(.scene, .two) + .note { margin-top: 22px; }
+.scene { display: block; width: 100%; margin-top: 38px; border-radius: 14px; box-shadow: 0 0 0 1px var(--s3); }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 30px 60px; margin-top: 36px; }
 .two p { color: var(--dim); margin-top: 4px; }
 .end { margin-top: 120px; padding: 90px var(--edge) 40px; background: linear-gradient(var(--bg), #0a0c1059 45%, #0a0c10d9), var(--wall) center / cover; }
@@ -262,6 +264,29 @@ footer p { flex-basis: 100%; max-width: 90ch; }
     <li><button aria-expanded="false">Previews of the windows</button><div><p>Stop on an app to see its windows, small and moving.</p><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/22806aec2e.webp"><img src="img/9eb914bc72.webp" alt="Live previews of the windows of an app above the bar" loading="lazy"></picture></div></li>
     <li><button aria-expanded="false">What you copied</button><div><p>Win+V opens the last 60 texts and pictures. They stay in memory, never on disk.</p><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/9cfd791d6b.webp"><img src="img/f252331872.webp" alt="Clipboard history: finding and pasting copied texts and pictures" loading="lazy"></picture></div></li>
   </ul>
+</section>
+
+<section id="scenes">
+  <h2>Everything in its place, with one tap</h2>
+  <p class="lead">Set up the PC the way you like and save it as a scene. Start it and the missing apps open, the windows go back to their places, and volumes, brightness and wallpapers change.</p>
+  <img class="scene" src="img/c92c8c9619.webp" alt="A scene in the Nexus Studio, with its windows on three monitors" loading="lazy">
+  <p class="note">Start it from the phone, the bar or the search, and undo it with a click. In the browser it opens the sites you chose, not the tabs you had open.</p>
+</section>
+
+<section id="more">
+  <h2>The phone, when the mouse is far away</h2>
+  <p class="lead">On the sofa it becomes the touchpad and the keyboard of the PC. While you listen, it shows the words of the song in the colors of its cover.</p>
+  <div class="voice">
+    <div class="phone"><img src="img/3b8428f655.webp" alt="The phone as the touchpad of the PC, with the keys above" loading="lazy"></div>
+    <div class="phone"><img src="img/eac19e6bd4.webp" alt="The words of a song beside its cover" loading="lazy"></div>
+  </div>
+  <div class="two">
+    <div><h3>Photos and files from the phone to the PC</h3><p>On the phone choose Share and then Nexus. From the PC, right click on a file and Send to.</p></div>
+    <div><h3>Quieter music during calls</h3><p>It goes down when someone talks, then comes back. Nexus can also remember the volume of each app.</p></div>
+    <div><h3>How long you spend at the PC</h3><p>By app and by game, day by day. It’s off until you turn it on, and it stays in a file on your PC.</p></div>
+    <div><h3>The text you can’t copy</h3><p>Cut a piece of the screen, even of a video: its words go to the clipboard, read by Windows on your PC.</p></div>
+  </div>
+  <p class="note">The lyrics come from lrclib.net, which gets title and artist only while you show them.</p>
 </section>
 
 <section id="dictate">
