@@ -53,6 +53,7 @@ export const library: { title: string; kinds: Kind[] }[] = [
       widget('stopwatch', tr('Stopwatch'), 'stopwatch', 2, 1),
       widget('audio_output', tr('Audio output'), 'headphones', 1, 1),
       widget('audio_input', tr('Microphone'), 'microphone', 1, 1),
+      widget('ask', tr('Ask the AI'), 'wand-magic-sparkles', 1, 1),
       widget('dice', tr('Dice'), 'dice', 1, 1, { widgetData: '6' }),
     ],
   },

@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { tr } from '../tr'
+  import { locale, tr } from '../tr'
+  import { nameOf, tongues } from '../tongue'
   import Icon from '../Icon.svelte'
   import { pc } from '../link.svelte'
   import Action from './Action.svelte'
@@ -131,6 +132,14 @@
         <label for="what">{tr('Picture folder')}</label>
         <div class="row"><input id="what" class="grow" value={data} onchange={(e) => set('widgetData', e.currentTarget.value.trim())} /><button onclick={folder}>{tr('Browse…')}</button></div>
         <p>{tr('A tap moves to the next wallpaper. Hold to choose.')}</p>
+      {:else if b.elementType === 'ask'}
+        <label for="what">{tr('Language you speak')}</label>
+        <select id="what" value={data} onchange={(e) => set('widgetData', e.currentTarget.value)}>
+          <option value="">{tr('The one of the phone')}</option>
+          {#each tongues as tag (tag)}<option value={tag}>{nameOf(tag, locale)}</option>{/each}
+        </select>
+        <p>{tr('A tap and the phone listens to your question: the answer arrives there. Who answers is chosen in Connections, AI.')}</p>
+        <p>{tr('Your voice becomes text with the speech service of the phone, usually Google’s. The question goes to who answers.')}</p>
       {:else if b.elementType === 'media'}
         <p>{tr('Hold to choose what to listen to on Spotify.')}</p>
       {:else if b.elementType === 'battery'}
@@ -148,7 +157,7 @@
         </div>
       {/if}
 
-      {#if ['button', 'folder', 'audio_output', 'audio_input'].includes(b.elementType)}
+      {#if ['button', 'folder', 'audio_output', 'audio_input', 'ask'].includes(b.elementType)}
         <label class="check"><input type="checkbox" checked={b.showLabel ?? true} onchange={(e) => set('showLabel', e.currentTarget.checked)} /> {tr('Show the label')}</label>
         {#if b.actionType === 'home_assistant' && !b.actionValue?.startsWith('camera.')}
           <label for="state">{tr('State (open, off, 50%…)')}</label>

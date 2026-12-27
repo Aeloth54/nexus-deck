@@ -8,7 +8,7 @@ use nexus_config::{Button, ConfigError, Page};
 use nexus_core::{HOME, LIGHT, Now, Pressed};
 use nexus_extras::{Live, MediaCommand};
 use nexus_faders::{Calibrate, Link};
-use nexus_links::{Card, Kind, State as Links};
+use nexus_links::{Card, Kind, State as Links, Turn};
 use nexus_screens::lights::{ALL, Levels};
 use nexus_text::tr;
 use serde::{Deserialize, Serialize};
@@ -16,10 +16,11 @@ use serde_json::Value;
 use std::{
     collections::{BTreeSet, HashMap},
     net::SocketAddr,
-    sync::Arc,
+    sync::{Arc, Mutex},
     time::Duration,
 };
 use tokio::sync::{broadcast, mpsc};
+use tokio::task::JoinSet;
 use tokio::time::{Instant, interval, sleep_until, timeout};
 
 const HELLO_WAIT: Duration = Duration::from_secs(5);
@@ -30,6 +31,8 @@ const CONFIRM_FROM: Duration = Duration::from_millis(400);
 const CONFIRM_TO: Duration = Duration::from_millis(3500);
 /// A fader sends 130 values a second: 30 are enough for the phone, the audio takes them all.
 const PACE: Duration = Duration::from_millis(33);
+/// Characters of a question: the page sends no more, and a message has room for them.
+const QUESTION_MOST: usize = 1000;
 
 #[derive(Debug, Deserialize)]
 #[serde(tag = "t", rename_all = "lowercase")]
@@ -100,6 +103,16 @@ enum FromDeck {
     Lights,
     /// The deck was dark with the PC, and someone touched it.
     Wake,
+    /// A question for the AI. `n` comes back with every piece of the answer; `fresh`: it has
+    /// nothing to do with the earlier ones.
+    Ask {
+        n: u32,
+        text: String,
+        #[serde(default)]
+        fresh: bool,
+    },
+    /// The answer is no longer needed.
+    Hush,
     // From here on only from the Studio, on the PC.
     Assign {
         fader: usize,
@@ -331,6 +344,12 @@ enum ToDeck<'a> {
     },
     Groups(crate::groups::Groups),
     OpenSpotify,
+    /// A piece of an answer, or how it ended.
+    Answer {
+        n: u32,
+        #[serde(flatten)]
+        said: Value,
+    },
     /// Turn the screen on or off: only to the app.
     Screen {
         on: bool,
@@ -543,6 +562,9 @@ pub async fn run(mut socket: WebSocket, app: Arc<App>, peer: SocketAddr) {
         walls: Vec::new(),
         aliases: view::Aliases::default(),
         layout: 0,
+        asks: false,
+        talk: Arc::default(),
+        answering: JoinSet::new(),
         screen: (in_app && !studio).then(|| app.desk.links.phone_app()),
         files: phone.map(|_| app.known.files()),
     };
@@ -633,6 +655,7 @@ enum Outcome {
     /// A command with nothing else to say if it goes well.
     Failed(String),
     Said(String),
+    Answer(u32, Value),
 }
 
 struct Session<'a> {
@@ -665,6 +688,11 @@ struct Session<'a> {
     lights: bool,
     /// The number of the last pages sent.
     layout: u64,
+    /// Whether the key of the AI is on the pages: without it the phone can't ask.
+    asks: bool,
+    /// The conversation with the AI, and who is answering: it stops with the connection.
+    talk: Arc<Mutex<Vec<Turn>>>,
+    answering: JoinSet<()>,
 }
 
 impl Session<'_> {
@@ -741,6 +769,10 @@ impl Session<'_> {
                         Outcome::Tap(tap, result) => (tap, result),
                         Outcome::Said(text) => {
                             send(socket, &ToDeck::Say { text }).await?;
+                            continue;
+                        }
+                        Outcome::Answer(n, said) => {
+                            send(socket, &ToDeck::Answer { n, said }).await?;
                             continue;
                         }
                         Outcome::Failed(text) => {
@@ -920,6 +952,7 @@ impl Session<'_> {
         let faders = self.app.desk.settings().borrow().faders.iter().any(light);
         self.lights =
             self.studio || faders || all.iter().any(|i| i.target.as_ref().is_some_and(light));
+        self.asks = all.iter().any(|i| i.kind == "ask");
         self.obs = all.iter().filter_map(|i| i.extra.obs.clone()).collect();
         self.layout += 1;
         let message = ToDeck::Layout {
@@ -1165,6 +1198,8 @@ impl Session<'_> {
             }
             FromDeck::Lights => desk.screens.lights.look(),
             FromDeck::Wake => desk.screens.power.wake(),
+            FromDeck::Ask { n, text, fresh } => self.ask(n, &text, fresh),
+            FromDeck::Hush => self.answering.abort_all(),
             FromDeck::List(source) => self.list(source)?,
             FromDeck::Pick { n, queue } => self.pick(n, queue),
             FromDeck::Groups { set, screen } => {
@@ -1205,6 +1240,33 @@ impl Session<'_> {
             }
         }
         Ok(())
+    }
+
+    fn ask(&mut self, n: u32, text: &str, fresh: bool) {
+        let text: String = text.trim().chars().take(QUESTION_MOST).collect();
+        if !self.asks || text.is_empty() {
+            return;
+        }
+        // One at a time.
+        self.answering = JoinSet::new();
+        {
+            let mut talk = crate::ask::lock(&self.talk);
+            if fresh {
+                talk.clear();
+            }
+            // The one before had no answer.
+            if talk.last().is_some_and(|t| t.mine) {
+                talk.pop();
+            }
+            talk.push(Turn { mine: true, text });
+        }
+        let (app, done, talk) = (self.app.clone(), self.done.clone(), self.talk.clone());
+        self.answering.spawn(async move {
+            let tell = |said| {
+                let _ = done.send(Outcome::Answer(n, said));
+            };
+            crate::ask::from_deck(&app, &talk, tell).await;
+        });
     }
 
     /// Is it the second tap? The PC decides: a phone can't call itself already sure.

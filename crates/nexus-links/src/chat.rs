@@ -49,6 +49,8 @@ pub struct Eyes {
     pub facts: Option<String>,
     /// What the question is about: a PNG in base64.
     pub picture: Option<String>,
+    /// Asked from the phone, often by voice.
+    pub deck: bool,
 }
 
 /// Who can answer now.
@@ -177,7 +179,7 @@ impl Links {
     ) -> Result<(), LinkError> {
         let manners = || {
             let facts = eyes.facts.as_deref().unwrap_or_default();
-            format!("{} {ALONE} {facts}", manners())
+            format!("{} {ALONE} {facts}", manners(eyes.deck))
         };
         let claude = CLAUDE.iter().find(|c| Some(c.0) == model);
         let claude = claude.unwrap_or(&CLAUDE[0]);
@@ -203,7 +205,7 @@ impl Links {
                 }
                 let program = in_path("claude").filter(|_| PLAN).ok_or_else(away)?;
                 let mut manners = match eyes.web {
-                    true => format!("{} {WEB}", self::manners()),
+                    true => format!("{} {WEB}", self::manners(eyes.deck)),
                     false => manners(),
                 };
                 let mut servers = json!({});
@@ -319,11 +321,18 @@ their appointments: use them when the question is about those. Change something 
 asked for it in these words.";
 
 /// On one line: some of the programs are started by a command file.
-fn manners() -> String {
+fn manners(deck: bool) -> String {
+    let place = match deck {
+        true => {
+            "on a phone used as a control deck for a Windows PC, where questions are often \
+spoken: a word that makes no sense is probably another one that sounds like it"
+        }
+        false => "inside the search box of a Windows PC",
+    };
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
     let today = local_time(now.map_or(0, |d| d.as_millis() as i64), true);
     format!(
-        "You answer inside the search box of a Windows PC. Use the language of the question. \
+        "You answer {place}. Use the language of the question. \
 Be short and direct: a few sentences, unless more is asked for. Only light Markdown: bold, lists \
 and code; no headings and no tables. Today is {today}."
     )

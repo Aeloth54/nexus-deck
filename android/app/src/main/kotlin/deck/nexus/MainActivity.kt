@@ -1,5 +1,6 @@
 package deck.nexus
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.ActivityManager
@@ -11,6 +12,7 @@ import android.content.IntentFilter
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.Gravity
 import android.view.MotionEvent
@@ -59,6 +61,7 @@ class MainActivity : Activity() {
     private lateinit var list: LinearLayout
     private lateinit var listPage: View
     private lateinit var panel: LinearLayout
+    private lateinit var ear: Ear
 
     private val work = Executors.newCachedThreadPool()
     private val beat = Executors.newSingleThreadScheduledExecutor()
@@ -105,6 +108,10 @@ class MainActivity : Activity() {
     private var shown = false
     private var updating = false
 
+    /** When the glass was last touched, and the language of a question waiting for the permission to listen. */
+    private var touched = 0L
+    private var asked: String? = null
+
     /** The pin must be put back: the app has just started, or it was removed by the app itself or by Android's gesture. */
     private var repin = true
 
@@ -132,6 +139,7 @@ class MainActivity : Activity() {
         net.stayHome()
         screen = Screen(this)
         update = Update(applicationContext)
+        ear = Ear(this) { heard -> web.evaluateJavascript("window.nexusHeard?.($heard)", null) }
         root = FrameLayout(this).apply { setBackgroundColor(Look.BG) }
         off = offPage()
         list = LinearLayout(this).apply {
@@ -199,9 +207,17 @@ class MainActivity : Activity() {
         }, 800)
     }
 
+    override fun onRequestPermissionsResult(code: Int, names: Array<String>, given: IntArray) {
+        super.onRequestPermissionsResult(code, names, given)
+        val language = asked ?: return
+        asked = null
+        if (ear.allowed()) ear.listen(language) else ear.fail("permission")
+    }
+
     override fun onStop() {
         super.onStop()
         shown = false
+        ear.stop()
         finding?.cancel(true)
         if (!screen.lit) {
             // Screen off, but Nexus is still in front: the page keeps listening to the PC.
@@ -216,6 +232,7 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         super.onDestroy()
         unregisterReceiver(unplugged)
+        ear.stop()
         net.leave()
         screen.listen(false)
         Alive.stop(this)
@@ -316,6 +333,23 @@ class MainActivity : Activity() {
             val same = language == resources.configuration.locales[0].language
             saved.edit().putString("language", language).apply()
             if (!same) recreate()
+        }
+
+        /** A question for the AI: only right after a touch, a page can't listen when it wants. */
+        @JavascriptInterface
+        fun listen(language: String) = runOnUiThread {
+            if (!shown || SystemClock.uptimeMillis() - touched > 2000) return@runOnUiThread
+            if (ear.allowed()) return@runOnUiThread ear.listen(language)
+            asked = language
+            pause()
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
+        }
+
+        /** `true`: what was heard so far is enough. */
+        @JavascriptInterface
+        fun hush(enough: Boolean) = runOnUiThread {
+            asked = null
+            if (enough) ear.enough() else ear.stop()
         }
 
         /** Signs only this: a page can't get whatever it wants signed. */
@@ -683,6 +717,7 @@ class MainActivity : Activity() {
     private var waking = false
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        touched = SystemClock.uptimeMillis()
         if (waking && event.actionMasked != MotionEvent.ACTION_DOWN) return true
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {

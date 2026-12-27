@@ -11,6 +11,8 @@
   import Picker from './Picker.svelte'
   import Wallpapers from './Wallpapers.svelte'
   import Tiles from './Tiles.svelte'
+  import Voice from './Voice.svelte'
+  import { closeVoice, voice } from './speech.svelte'
 
   connect()
 
@@ -111,7 +113,7 @@
   }
 </script>
 
-<svelte:window oncontextmenu={(e) => e.preventDefault()} onkeydown={(e) => e.key === 'Escape' && (open = pc.picker = null)} onpointermove={move} onpointerup={up} onpointercancel={up} />
+<svelte:window oncontextmenu={(e) => e.preventDefault()} onkeydown={(e) => e.key === 'Escape' && (closeVoice(), (open = pc.picker = null))} onpointermove={move} onpointerup={up} onpointercancel={up} />
 
 <header>
   <nav>
@@ -170,6 +172,7 @@
     </div>
   </main>
   {#if pc.panelFor}<Home />{/if}
+  {#if voice.open}<Voice />{/if}
   {#if pc.cameraFor}
     <div class="cam" role="dialog" aria-label={tr('Camera')}>
       <Camera entity={pc.cameraFor} full />

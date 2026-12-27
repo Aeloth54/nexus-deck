@@ -1584,3 +1584,33 @@ async fn a_question_says_how_it_ended() {
     let last: Value = serde_json::from_str(text.trim()).unwrap();
     assert!(last["error"].is_string(), "{text}");
 }
+
+/// Only with its key on the pages, and to the favorite.
+#[tokio::test]
+async fn the_deck_asks_an_ai() {
+    let (address, proof, _, _, app) = start_app("voce", Host::default(), Audio::fake()).await;
+    let ask = |n: u32| json!({ "t": "ask", "n": n, "text": " Che ore sono? ", "fresh": true });
+    let enter = async || {
+        let (mut deck, _) = connect_async(format!("ws://{address}/ws")).await.unwrap();
+        say(&mut deck, json!({ "t": "hello" })).await;
+        next(&mut deck, "layout").await;
+        deck
+    };
+    let mut deck = enter().await;
+    say(&mut deck, ask(1)).await;
+    let answer = timeout(Duration::from_millis(500), next(&mut deck, "answer")).await;
+    assert!(answer.is_err(), "asked without its key");
+
+    let path = proof.with_file_name("config.json");
+    let mut config: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    config["pages"]["Partita"]["buttons"] =
+        json!([{ "name": "IA", "elementType": "ask", "widgetData": "it-IT" }]);
+    std::fs::write(&path, config.to_string()).unwrap();
+    let mut deck = enter().await;
+    say(&mut deck, ask(2)).await;
+    let answer = next(&mut deck, "answer").await;
+    assert_eq!(answer["n"], 2);
+    // Nobody was chosen: nothing leaves the PC.
+    assert!(app.desk.settings().borrow().ask.favorite.is_none());
+    assert!(answer["error"].is_string(), "{answer}");
+}

@@ -53,6 +53,8 @@ The key stays on the PC, encrypted by Windows. Nexus keeps no history of the que
 
 **Win+Shift+Q, for a piece of the screen.** Cut it with the tool of Windows and ask what it means: an error to understand, a text to read or to translate. The same switch of Win+Q turns it on. It works with Claude and ChatGPT, and with the models of Ollama that can see.
 
+**A key on the deck, to ask with your voice.** Put “Ask the AI” on a page, in Studio → Pages → Widgets: a tap, you say the question to the phone, and the answer arrives there. The phone turns your voice into text with its own speech service, usually Google’s, and asks for the microphone the first time. The PC only gets the words. In a browser, without the app, you write the question.
+
 ## Your calendars
 
 In **Studio → Connections → Calendars**, choose those of Home Assistant or paste the iCal link of Google, Outlook, Apple or any other calendar: the steps are written there. The appointments appear in the Calendar widget of the deck and under the clock of the bar: open one to read where it is and its notes. Nexus only reads them.

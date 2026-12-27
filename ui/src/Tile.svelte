@@ -13,6 +13,7 @@
   import { mute, openPanel, pc, press, tapId, type Item } from './link.svelte'
   import Timer from './Timer.svelte'
   import Volume from './Volume.svelte'
+  import { openVoice } from './speech.svelte'
   import Weather from './Weather.svelte'
 
   let { item, page, folder, onfolder }: {
@@ -165,6 +166,11 @@
     <button class="key" onclick={tap} aria-label={tr('Audio output: {0}. Tap to change it', pc.output ?? tr('none'))}>
       <span class="icon"><Icon icon={item.icon} /></span>
       {#if item.label}<span class="label">{pc.output ?? tr('No output')}</span>{/if}
+    </button>
+  {:else if item.kind === 'ask'}
+    <button class="key" onclick={() => openVoice(item.target)} aria-label={item.name || tr('Ask the AI')}>
+      <span class="icon"><Icon icon={item.icon} /></span>
+      {#if item.label}<span class="label">{item.name}</span>{/if}
     </button>
   {:else if item.kind === 'category_volume'}
     <Volume {item} />

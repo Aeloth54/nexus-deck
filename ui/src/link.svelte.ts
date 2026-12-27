@@ -199,6 +199,7 @@ type FromPc =
   | ({ t: 'list'; items: ListItem[] } & Exclude<Source, { from: 'groups' | 'agenda' }>)
   | ({ t: 'groups' } & Groups)
   | { t: 'openspotify' }
+  | ({ t: 'answer'; n: number } & Reply)
   | { t: 'screen'; on: boolean }
   | { t: 'rest'; on: boolean }
   | ({ t: 'power' } & Power)
@@ -210,6 +211,9 @@ type FromPc =
   | { t: 'key'; key: string }
   | { t: 'pairing'; list: PhoneRequest[] }
   | { t: 'denied' | 'alive' }
+
+/** A piece of the answer of an AI, or how it ended. */
+export interface Reply { text?: string; doing?: 'web' | 'pc'; error?: string; done?: boolean }
 
 export interface Power {
   /** Until when the PC stays awake, in milliseconds since 1970; 0: always. */
@@ -303,8 +307,11 @@ interface PhoneApp {
   enter?(nonce: string): string
   key?(key: string): void
   language?(language: string): void
+  // From 0.12.
+  listen?(language: string): void
+  hush?(enough: boolean): void
 }
-const phoneApp = (window as { NexusApp?: PhoneApp }).NexusApp
+export const phoneApp = (window as { NexusApp?: PhoneApp }).NexusApp
 
 /** The name of this device: it stays the same even if its address changes. */
 function device() {
@@ -452,6 +459,8 @@ export function connect(studio = false) {
     } else if (m.t === 'rest') {
       if (phoneApp?.rest) phoneApp.rest(m.on)
       else pc.resting = m.on
+    } else if (m.t === 'answer') {
+      talking.reply?.(m.n, m)
     } else if (m.t === 'openspotify') {
       pc.picker = { from: 'spotify', tab: 'tracks' }
     } else if (m.t === 'say') {
@@ -475,6 +484,7 @@ export function connect(studio = false) {
   ws.onclose = () => {
     clearTimeout(silence)
     pc.code = ''
+    talking.lost?.()
     // After a refusal it's asked again only by hand, so as not to pester whoever is at the PC.
     if (pc.status === 'denied') return
     pc.status = 'connecting'
@@ -483,9 +493,13 @@ export function connect(studio = false) {
   }
 }
 
-function send(message: object) {
-  if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message))
-  else toast(tr('PC not connected'))
+/** Who follows the answers of the AI (`speech.svelte.ts`). */
+export const talking: { reply?: (n: number, piece: Reply) => void; lost?: () => void } = {}
+
+export function send(message: object) {
+  if (socket?.readyState === WebSocket.OPEN) return socket.send(JSON.stringify(message)), true
+  toast(tr('PC not connected'))
+  return false
 }
 
 /** `sub`: the item tapped inside folder `i`. */
