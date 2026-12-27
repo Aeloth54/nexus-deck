@@ -845,7 +845,10 @@ async fn questions_to_an_ai() {
     };
     let turns = [turn(true, "uno"), turn(false, "due"), turn(true, "tre")];
     let facts = Some("È nuvoloso.".into());
-    let eyes = Eyes { facts, nexus: None };
+    let eyes = Eyes {
+        facts,
+        ..Eyes::default()
+    };
     let ask = async |mind, model: Option<&str>, turns: &[Turn]| {
         let (out, mut heard) = tokio::sync::mpsc::channel(99);
         let done = links.ask(mind, model, turns, &eyes, &out).await;

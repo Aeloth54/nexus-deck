@@ -159,10 +159,10 @@ unsafe extern "system" fn told(window: HWND, what: u32, wide: WPARAM, long: LPAR
 }
 
 /// The clipboard, open until it goes out of use.
-struct Open;
+pub(crate) struct Open;
 
 impl Open {
-    fn new(window: Option<HWND>) -> Option<Self> {
+    pub fn new(window: Option<HWND>) -> Option<Self> {
         // Whoever copied, or another program that listens, may still have it.
         for _ in 0..12 {
             // SAFETY: closed by `drop`.
@@ -174,7 +174,7 @@ impl Open {
         None
     }
 
-    fn get(&self, format: u32) -> Option<Vec<u8>> {
+    pub fn get(&self, format: u32) -> Option<Vec<u8>> {
         // SAFETY: the memory belongs to the clipboard, which stays open; it's only copied, as long
         // as Windows says it is.
         unsafe {
@@ -193,7 +193,7 @@ impl Open {
         }
     }
 
-    fn put(&self, format: u32, bytes: &[u8]) {
+    pub fn put(&self, format: u32, bytes: &[u8]) {
         // SAFETY: the room is as long as what is written in it; once given, the clipboard frees it.
         unsafe {
             let Ok(memory) = GlobalAlloc(GMEM_MOVEABLE, bytes.len().max(1)) else {
@@ -219,7 +219,7 @@ impl Drop for Open {
     }
 }
 
-fn format(name: PCWSTR) -> u32 {
+pub(crate) fn format(name: PCWSTR) -> u32 {
     // SAFETY: a constant text.
     unsafe { RegisterClipboardFormatW(name) }
 }
@@ -230,7 +230,7 @@ fn has(format: u32) -> bool {
 }
 
 /// What programs write next to something that must not be remembered, such as a password.
-fn secret(open: &Open) -> bool {
+pub(crate) fn secret(open: &Open) -> bool {
     let never = [
         w!("ExcludeClipboardContentFromMonitorProcessing"),
         w!("Clipboard Viewer Ignore"),
@@ -267,7 +267,7 @@ fn read(window: HWND) -> Option<(What, Vec<Raw>)> {
     (png.len() <= ROOM / 2).then_some((What::Picture(png), Vec::new()))
 }
 
-fn said(bytes: &[u8]) -> String {
+pub(crate) fn said(bytes: &[u8]) -> String {
     let wide: Vec<u16> = bytes
         .as_chunks()
         .0

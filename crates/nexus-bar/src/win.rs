@@ -1,5 +1,5 @@
 //! The Win key pressed alone, and Ctrl+Esc and Win+S, that do the same; Win+R, for a command; Win+V,
-//! for what was copied; Win+1 to Win+9, for the apps on the bar; Alt+Tab. Other keys stay with Windows.
+//! for what was copied; Win+Q, for the selected text; Win+1 to Win+9, for the apps on the bar; Alt+Tab. Other keys stay with Windows.
 
 use std::sync::Mutex;
 use std::sync::PoisonError;
@@ -9,8 +9,8 @@ use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT,
     KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY, VK_CONTROL, VK_DOWN, VK_ESCAPE,
-    VK_LEFT, VK_LMENU, VK_LWIN, VK_MENU, VK_R, VK_RIGHT, VK_RMENU, VK_RWIN, VK_S, VK_SHIFT, VK_TAB,
-    VK_UP, VK_V,
+    VK_INSERT, VK_LEFT, VK_LMENU, VK_LWIN, VK_MENU, VK_Q, VK_R, VK_RIGHT, VK_RMENU, VK_RWIN, VK_S,
+    VK_SHIFT, VK_TAB, VK_UP, VK_V,
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -21,6 +21,8 @@ pub enum Wanted {
     Command,
     /// Win+V.
     Clips,
+    /// Win+Q.
+    Ask,
     /// Win+1 is 0.
     App(usize),
     /// Alt+Tab, and again while Alt is held.
@@ -211,6 +213,7 @@ fn with_win(key: u32) -> Option<Wanted> {
         VK_S => Some(Wanted::Menu),
         VK_R => Some(Wanted::Command),
         VK_V => Some(Wanted::Clips),
+        VK_Q => Some(Wanted::Ask),
         VIRTUAL_KEY(n @ 0x31..=0x39) => Some(Wanted::App(usize::from(n - 0x31))),
         _ => None,
     }
@@ -235,7 +238,7 @@ pub(crate) fn press(keys: &[VIRTUAL_KEY]) {
         Anonymous: INPUT_0 {
             ki: KEYBDINPUT {
                 wVk: key,
-                dwFlags: match (up, matches!(key, VK_LWIN | VK_LEFT | VK_RIGHT)) {
+                dwFlags: match (up, matches!(key, VK_LWIN | VK_LEFT | VK_RIGHT | VK_INSERT)) {
                     (false, false) => KEYBD_EVENT_FLAGS(0),
                     (false, true) => KEYEVENTF_EXTENDEDKEY,
                     (true, false) => KEYEVENTF_KEYUP,

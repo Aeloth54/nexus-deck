@@ -41,6 +41,10 @@ async fn set(
 struct Asked {
     who: Mind,
     turns: Vec<Turn>,
+    /// About a text that others may have written: whoever answers has no tools, or that text could
+    /// make use of them.
+    #[serde(default)]
+    about: bool,
 }
 
 /// A line for each piece: `{"text"}` or `{"doing"}`, then `{"done"}` or `{"error"}`. If the page goes away, whoever
@@ -56,8 +60,11 @@ async fn ask(State(app): State<Arc<App>>, Json(asked): Json<Asked>) -> Response 
             _ => None,
         };
         // They see what the user lets the AI apps see.
-        let mut eyes = Eyes::default();
-        if app.desk.settings().borrow().ai.on {
+        let mut eyes = Eyes {
+            web: !asked.about,
+            ..Eyes::default()
+        };
+        if !asked.about && app.desk.settings().borrow().ai.on {
             eyes.nexus = Some(app.port);
             let weather = crate::mcp::weather(&app);
             eyes.facts = Some(format!(

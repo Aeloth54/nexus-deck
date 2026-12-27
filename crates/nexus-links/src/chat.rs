@@ -42,6 +42,7 @@ pub enum Piece {
 /// What an AI can know of this PC. Without anything it only knows what it's told.
 #[derive(Debug, Clone, Default)]
 pub struct Eyes {
+    pub web: bool,
     /// The port of Nexus, for who can use its tools: what they can do is up to Nexus.
     pub nexus: Option<u16>,
     /// For the others: what Nexus tells them right away.
@@ -194,9 +195,13 @@ impl Links {
                     return stream(mind, post, out).await;
                 }
                 let program = in_path("claude").filter(|_| PLAN).ok_or_else(away)?;
-                let mut manners = format!("{} {WEB}", self::manners());
+                let mut manners = match eyes.web {
+                    true => format!("{} {WEB}", self::manners()),
+                    false => manners(),
+                };
                 let mut servers = json!({});
-                let mut allowed = "WebSearch".to_owned();
+                let web = if eyes.web { "WebSearch" } else { "" };
+                let mut allowed = web.to_owned();
                 if let (Some(port), Ok(me)) = (eyes.nexus, std::env::current_exe()) {
                     let args = ["mcp".to_owned(), "--port".into(), port.to_string()];
                     servers["nexus"] = json!({ "command": me, "args": args });
@@ -209,7 +214,7 @@ impl Links {
                 let args = [
                     "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
                     "--max-turns", "12", "--no-session-persistence", "--strict-mcp-config", "--mcp-config", &servers,
-                    "--setting-sources", "", "--tools", "WebSearch", "--allowedTools", &allowed, "--model", claude.0, "--system-prompt", &manners,
+                    "--setting-sources", "", "--tools", web, "--allowedTools", &allowed, "--model", claude.0, "--system-prompt", &manners,
                 ];
                 run(mind, &program, &args, &talk(turns), out).await
             }

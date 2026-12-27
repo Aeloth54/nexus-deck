@@ -5,8 +5,10 @@ import { api } from '../studio/store.svelte'
 export type Id = 'claude' | 'codex' | 'antigravity' | 'ollama'
 export interface Mind { id: Id; name: string; ready: boolean; tools: boolean; models: [string, string][] }
 export interface Minds { chosen: { favorite: Id | null; claude: string | null; ollama: string | null }; key: boolean; list: Mind[] }
-export interface Turn { mine: boolean; text: string }
-export interface Talk { mind: Id; name: string; turns: Turn[]; busy: boolean; doing: 'web' | 'pc' | null; why: string; when: number }
+/** `show`: what is seen of a question that has a whole text inside. */
+export interface Turn { mine: boolean; text: string; show?: string }
+/** `about`: it's about a selected text. `over`: the answer can take its place. */
+export interface Talk { mind: Id; name: string; turns: Turn[]; busy: boolean; doing: 'web' | 'pc' | null; why: string; when: number; about?: boolean; over?: boolean }
 
 /** The last one, for who comes back to it soon. */
 const kept = $state<{ talk: Talk | null }>({ talk: null })
@@ -32,16 +34,16 @@ export function start(mind: Id, name: string): Talk {
 }
 
 /** Sends the question. The answer stops with `signal`: what had arrived stays. */
-export async function ask(talk: Talk, question: string, signal: AbortSignal) {
+export async function ask(talk: Talk, question: string, signal: AbortSignal, show?: string) {
   talk.why = ''
   // After an error the same question can be asked again.
   if (talk.turns.at(-1)?.mine) talk.turns.pop()
-  talk.turns.push({ mine: true, text: question })
+  talk.turns.push({ mine: true, text: question, show })
   talk.busy = true
   try {
     const answer = await fetch('/api/ask', {
       method: 'POST', signal, headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ who: talk.mind, turns: $state.snapshot(talk.turns) }),
+      body: JSON.stringify({ who: talk.mind, about: !!talk.about, turns: talk.turns.map(({ mine, text }) => ({ mine, text })) }),
     })
     if (!answer.ok || !answer.body) throw new Error(tr('Nexus is not responding'))
     const reader = answer.body.pipeThrough(new TextDecoderStream()).getReader()

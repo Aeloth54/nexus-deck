@@ -37,7 +37,7 @@ export interface Found { name: string; path: string; folder: boolean }
 export type Power = 'lock' | 'sleep' | 'restart' | 'shutdown' | 'signout'
 type Do = { t: 'toggle' | 'minimize' | 'close'; id: number } | { t: 'launch' | 'reveal' | 'uninstall'; path: string } | { t: 'shot'; film: boolean } | { t: 'back' | 'studio' | 'dim' }
   | { t: 'hover'; id: number; on: boolean } | { t: 'show' | 'switched'; id: number } | { t: 'run'; text: string; admin: boolean }
-  | { t: 'dismiss' | 'forget'; id: number | null } | { t: 'paste'; id: number }
+  | { t: 'dismiss' | 'forget'; id: number | null } | { t: 'paste'; id: number } | { t: 'replace'; text: string }
   | { t: 'desk' | 'closedesk'; at: number } | { t: 'newdesk' } | { t: 'send'; id: number; at: number } | { t: 'power'; what: Power }
 
 /** The Studio shows the same bar, but only to arrange it. */

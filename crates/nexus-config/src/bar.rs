@@ -55,6 +55,8 @@ pub struct Bar {
     pub win_key: bool,
     /// Win+V opens what was copied, which from then on is remembered until the bar closes.
     pub clips: bool,
+    /// Win+Q asks an AI about the selected text.
+    pub ask: bool,
     /// Alt+Tab shows the windows as the bar does.
     pub alt_tab: bool,
     /// It goes away until the mouse reaches its edge.
@@ -99,6 +101,7 @@ impl Default for Bar {
             start_center: false,
             win_key: true,
             clips: false,
+            ask: false,
             alt_tab: false,
             hide: false,
             alone: false,

@@ -12,6 +12,7 @@ pub mod menu;
 pub mod net;
 pub mod notices;
 mod one;
+pub mod pick;
 mod reg;
 pub mod remove;
 pub mod rim;

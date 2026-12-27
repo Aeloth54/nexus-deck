@@ -49,6 +49,8 @@ Choose who answers in **Studio → Connections → AI**, then write a question i
 
 The key stays on the PC, encrypted by Windows. Nexus keeps no history of the questions. With “AI apps can look” turned on, whoever answers also gets the weather that Nexus shows.
 
+**Win+Q, for the selected text.** Select some text in any app and press Win+Q: the AI summarizes it, translates it, corrects it, or answers what you ask about it. “Replace” writes the result over the selection. The text is read as if you copied it, and what you had copied before stays there. Turn it on in **Studio → Bar**; it’s off until you do.
+
 ## Your calendars
 
 In **Studio → Connections → Calendars**, choose those of Home Assistant or paste the iCal link of Google, Outlook, Apple or any other calendar: the steps are written there. The appointments appear in the Calendar widget of the deck and under the clock of the bar: open one to read where it is and its notes. Nexus only reads them.

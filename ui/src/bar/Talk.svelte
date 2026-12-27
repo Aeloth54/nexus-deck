@@ -23,6 +23,10 @@
       setTimeout(() => (copied = false), 1500)
     }, () => {})
   }
+  function over() {
+    act({ t: 'replace', text: last!.text.trim() })
+    onclose()
+  }
   function leave() {
     const to = elsewhere(talk)!
     navigator.clipboard.writeText(to.copy).catch(() => {})
@@ -35,7 +39,7 @@
 
 <div class="talk" bind:this={list} onscroll={() => (low = list!.scrollHeight - list!.scrollTop - list!.clientHeight < 30)}>
   {#each talk.turns as turn, i (i)}
-    {#if turn.mine}<p class="mine">{turn.text}</p>
+    {#if turn.mine}<p class="mine">{turn.show ?? turn.text}</p>
     {:else}
       <div class="said">
         {#each blocks(turn.text) as b, n (n)}
@@ -53,11 +57,12 @@
 <!-- The keyboard stays in the box above. -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="tools" onmousedown={(e) => e.preventDefault()}>
-  <button onclick={onback}><i class="fa-solid fa-arrow-left"></i>{tr('Search')}</button>
+  <button onclick={onback}><i class="fa-solid fa-arrow-left"></i>{talk.about ? tr('Back') : tr('Search')}</button>
   <span></span>
   {#if talk.busy}<button onclick={onstop}><i class="fa-solid fa-stop"></i>{tr('Stop')}</button>
   {:else}
     {#if last && !last.mine}<button onclick={copy}><i class="fa-solid {copied ? 'fa-check' : 'fa-copy'}"></i>{copied ? tr('Copied') : tr('Copy')}</button>{/if}
+    {#if talk.over && last && !last.mine && !talk.why}<button onclick={over} title={tr('Writes it over the selected text')}><i class="fa-solid fa-right-left"></i>{tr('Replace')}</button>{/if}
     {#if elsewhere(talk)}<button onclick={leave} title={tr('The conversation is copied too, to paste it there if it’s missing')}><i class="fa-solid fa-arrow-up-right-from-square"></i>{tr('Go on in {0}', talk.name)}</button>{/if}
   {/if}
 </div>

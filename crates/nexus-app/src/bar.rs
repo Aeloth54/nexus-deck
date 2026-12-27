@@ -12,8 +12,8 @@ use nexus_bar::tray::{self, Icon, Touch};
 use nexus_bar::using::Using;
 use nexus_bar::win::Wanted;
 use nexus_bar::{
-    Form, Strip, Task, clips, desks, find, live, menu, remove, rim, run, snap, snapbar, taskbar,
-    using, win,
+    Form, Strip, Task, clips, desks, find, live, menu, pick, remove, rim, run, snap, snapbar,
+    taskbar, using, win,
 };
 use nexus_config::{Bar, Edge, Look, Screens, Widget};
 use serde::{Deserialize, Serialize};
@@ -170,6 +170,10 @@ enum Do {
     /// Something copied before, in the window that had the keyboard.
     Paste {
         id: u32,
+    },
+    /// Over the selected text, in the window that had the keyboard.
+    Replace {
+        text: String,
     },
     /// Without a number, all of them.
     Forget {
@@ -424,6 +428,10 @@ fn bar_do(app: AppHandle, shared: tauri::State<'_, Shared>, what: Do) {
             let front = shared.now().front();
             std::thread::spawn(move || clips::paste(id, front));
         }
+        Do::Replace { text } => {
+            let front = shared.now().front();
+            std::thread::spawn(move || pick::replace(&text, front));
+        }
         Do::Forget { id } => clips::forget(id),
         // A second start opens the Studio of the one already running.
         Do::Studio => {
@@ -470,7 +478,7 @@ fn arrange(app: &AppHandle) {
                 form: Form {
                     edge,
                     floats: bar.look != Look::Fixed,
-                    center: bar.start_center || bar.alt_tab,
+                    center: bar.start_center || bar.alt_tab || bar.ask,
                     hides: bar.hide,
                 },
                 main: m.primary,
@@ -636,6 +644,7 @@ fn nothing() -> Bar {
         end: Vec::new(),
         win_key: false,
         clips: false,
+        ask: false,
         alt_tab: false,
         alone: false,
         gaps: false,
@@ -696,7 +705,7 @@ fn services(app: &AppHandle, bar: &Bar) {
     } else {
         clips::stop();
     }
-    if bar.clips || bar.alt_tab || bar.win_key && (bar.has("start") || bar.has("apps")) {
+    if bar.clips || bar.ask || bar.alt_tab || bar.win_key && (bar.has("start") || bar.has("apps")) {
         let app = app.clone();
         win::start(move |wanted| summon(&app, wanted));
     } else {
@@ -912,6 +921,7 @@ fn summon(app: &AppHandle, wanted: Wanted) -> bool {
                 now.bar.win_key && now.bar.has("start") && now.menu(l)
             }
             Wanted::Clips => now.bar.clips,
+            Wanted::Ask => now.bar.ask,
             Wanted::App(_) => now.bar.win_key && now.bar.has("apps"),
             Wanted::Switch { .. } | Wanted::Switched | Wanted::Stay => false,
         };
@@ -938,6 +948,9 @@ fn summon(app: &AppHandle, wanted: Wanted) -> bool {
                 let _ = window.eval(format!("window.nexusApp?.({at})"));
                 return;
             }
+            // Before the bar comes to the front. On the bar itself there is nothing to read.
+            let about = (wanted == Wanted::Ask && !nexus_bar::has_keyboard(handle))
+                .then(|| pick::selected().unwrap_or_default());
             Strip::uncover(handle);
             nexus_bar::focus(handle as i64);
             // Some windows of Windows don't let go of the keyboard at the first try.
@@ -947,6 +960,7 @@ fn summon(app: &AppHandle, wanted: Wanted) -> bool {
             let _ = window.set_focus();
             let _ = window.eval(match wanted {
                 Wanted::Clips => "window.nexusClips?.()".to_owned(),
+                Wanted::Ask => format!("window.nexusAsk?.({})", serde_json::json!(about)),
                 _ => format!("window.nexusStart?.({})", wanted == Wanted::Command),
             });
         }
