@@ -13,6 +13,7 @@
   import { mute, openPanel, pc, press, tapId, type Item } from './link.svelte'
   import Timer from './Timer.svelte'
   import Volume from './Volume.svelte'
+  import { dictate, lift } from './dictate.svelte'
   import { openVoice } from './speech.svelte'
   import Weather from './Weather.svelte'
 
@@ -124,6 +125,11 @@
   const batteries = $derived(pc.batteries.filter((b) => !item.hide?.includes(b.id)))
   const desktop = $derived(pc.desktop?.set ? pc.desktop : null)
   const wall = $derived(pc.walls[item.target ?? ''])
+  let speaking = $state(false)
+  function quiet() {
+    if (speaking) lift()
+    speaking = false
+  }
   let rolled = $state(0)
   const roll = () => (rolled = 1 + Math.floor(Math.random() * (Number(item.target) || 6)))
   const muted = $derived(item.mutes ? (pc.volumes[item.mutes]?.muted ?? false) : false)
@@ -169,6 +175,17 @@
     </button>
   {:else if item.kind === 'ask'}
     <button class="key" onclick={() => openVoice(item.target)} aria-label={item.name || tr('Ask the AI')}>
+      <span class="icon"><Icon icon={item.icon} /></span>
+      {#if item.label}<span class="label">{item.name}</span>{/if}
+    </button>
+  {:else if item.kind === 'dictate'}
+    <!-- The finger may move while speaking: the page must not. -->
+    <button
+      class={['key', 'talk', { on: speaking }]}
+      onpointerdown={(e) => { e.stopPropagation(); e.currentTarget.setPointerCapture(e.pointerId); speaking = true; dictate(item.target, item.byPhone) }}
+      onpointerup={quiet} onpointercancel={quiet} onlostpointercapture={quiet}
+      oncontextmenu={(e) => e.preventDefault()} aria-label={tr('{0}. Hold it while you speak', item.name || tr('Dictate'))}
+    >
       <span class="icon"><Icon icon={item.icon} /></span>
       {#if item.label}<span class="label">{item.name}</span>{/if}
     </button>
@@ -269,6 +286,7 @@
     font-size: calc(min(var(--w) * var(--vw, 100vw) / var(--cols), var(--h) * (var(--vh, 100vh) - var(--bar)) / var(--rows)) * 0.3 * var(--scale));
   }
   .label { font-size: 11px; color: var(--dim); max-width: 94%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .talk { touch-action: none; }
   .state { color: var(--tx); margin-top: -3px; }
   .soon .icon { color: var(--s3); }
   .list { height: 100%; padding: 8px 12px; display: flex; flex-direction: column; justify-content: space-evenly; }

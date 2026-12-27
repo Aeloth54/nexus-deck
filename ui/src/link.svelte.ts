@@ -46,6 +46,8 @@ export interface Item {
   altIcon?: string
   altName?: string
   hold?: boolean
+  /** Dictation with the microphone of the phone. */
+  byPhone?: boolean
 }
 export interface Game {
   title: string
@@ -199,6 +201,7 @@ type FromPc =
   | ({ t: 'list'; items: ListItem[] } & Exclude<Source, { from: 'groups' | 'agenda' }>)
   | ({ t: 'groups' } & Groups)
   | { t: 'openspotify' }
+  | { t: 'heard'; n: number }
   | ({ t: 'answer'; n: number } & Reply)
   | { t: 'screen'; on: boolean }
   | { t: 'rest'; on: boolean }
@@ -310,6 +313,8 @@ interface PhoneApp {
   // From 0.12.
   listen?(language: string): void
   hush?(enough: boolean): void
+  // From 0.13.
+  dictate?(language: string): void
 }
 export const phoneApp = (window as { NexusApp?: PhoneApp }).NexusApp
 
@@ -461,6 +466,8 @@ export function connect(studio = false) {
       else pc.resting = m.on
     } else if (m.t === 'answer') {
       talking.reply?.(m.n, m)
+    } else if (m.t === 'heard') {
+      dictating.heard?.(m.n, m)
     } else if (m.t === 'openspotify') {
       pc.picker = { from: 'spotify', tab: 'tracks' }
     } else if (m.t === 'say') {
@@ -485,6 +492,7 @@ export function connect(studio = false) {
     clearTimeout(silence)
     pc.code = ''
     talking.lost?.()
+    dictating.lost?.()
     // After a refusal it's asked again only by hand, so as not to pester whoever is at the PC.
     if (pc.status === 'denied') return
     pc.status = 'connecting'
@@ -493,6 +501,8 @@ export function connect(studio = false) {
   }
 }
 
+/** Who follows what the PC hears (`dictate.svelte.ts`). */
+export const dictating: { heard?: (n: number, now: object) => void; lost?: () => void } = {}
 /** Who follows the answers of the AI (`speech.svelte.ts`). */
 export const talking: { reply?: (n: number, piece: Reply) => void; lost?: () => void } = {}
 

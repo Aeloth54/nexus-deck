@@ -28,6 +28,7 @@ use axum::{
     routing::get,
 };
 use nexus_core::Desk;
+use nexus_extras::dictation::{Heard, Tell};
 use nexus_links::Entity;
 use rust_embed::Embed;
 use serde::{Deserialize, Serialize};
@@ -129,6 +130,9 @@ pub struct Question {
 
 pub type Answered = std::pin::Pin<Box<dyn Future<Output = Option<bool>> + Send>>;
 
+type Hear = dyn Fn(&str, Tell) -> Box<dyn Send + Sync> + Send + Sync;
+type Write = dyn Fn(&str) -> Result<(), String> + Send + Sync;
+
 /// What only the program hosting the server can do.
 pub struct Host {
     /// Start with Windows: `Some` changes it, and it returns how it is now.
@@ -148,6 +152,11 @@ pub struct Host {
     /// Asks the user on the PC's screen, for an AI app. `None`: nobody answered. If the future is
     /// dropped the question goes away.
     pub ask: Box<dyn Fn(Question) -> Answered + Send + Sync>,
+    /// Dictation from the PC's microphone, in a language such as `it-IT`, until what it returns
+    /// is dropped.
+    pub hear: Box<Hear>,
+    /// Types where the cursor is. It blocks until it's written.
+    pub write: Box<Write>,
     /// With the tray icon, not started by hand.
     pub installed: bool,
 }
@@ -163,6 +172,11 @@ impl Default for Host {
             update: Box::new(|_| Update::default()),
             ai: Box::new(|_, _| Ok(AiLink::Missing)),
             ask: Box::new(|_| Box::pin(std::future::ready(None))),
+            hear: Box::new(|_, tell| {
+                tell(Heard::Done);
+                Box::new(())
+            }),
+            write: Box::new(|_| Ok(())),
             installed: false,
         }
     }

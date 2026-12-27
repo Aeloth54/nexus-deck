@@ -6,12 +6,17 @@ use nexus_apps::{Apps, Playing, State};
 use nexus_audio::Audio;
 use nexus_config::Place;
 use nexus_core::{Desk, Parts};
+use nexus_extras::dictation::{Heard, Tell};
 use nexus_extras::{Battery, Extras, Live, Media, Stats};
 use nexus_links::{Entity, Links, State as Outside, Weather};
 use nexus_screens::{Area, Monitor, Screens, Shown, State as ScreenState};
 use nexus_server::{App, Host};
 use serde_json::{Value, json};
-use std::{path::PathBuf, sync::Arc, time::Duration};
+use std::{
+    path::PathBuf,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 use tokio::{net::TcpListener, time::timeout};
 use tokio_tungstenite::{
     connect_async,
@@ -1613,4 +1618,93 @@ async fn the_deck_asks_an_ai() {
     // Nobody was chosen: nothing leaves the PC.
     assert!(app.desk.settings().borrow().ask.favorite.is_none());
     assert!(answer["error"].is_string(), "{answer}");
+}
+
+/// Only with its key on the pages, in order, and never a key such as Enter.
+#[tokio::test]
+async fn the_deck_dictates() {
+    let written: Arc<Mutex<Vec<String>>> = Arc::default();
+    let to = written.clone();
+    let host = Host {
+        write: Box::new(move |text| {
+            to.lock().unwrap().push(text.to_owned());
+            Ok(())
+        }),
+        ..Host::default()
+    };
+    let (address, proof, ..) = start_app("detta", host, Audio::fake()).await;
+    let enter = async || {
+        let (mut deck, _) = connect_async(format!("ws://{address}/ws")).await.unwrap();
+        say(&mut deck, json!({ "t": "hello" })).await;
+        next(&mut deck, "layout").await;
+        deck
+    };
+    let mut deck = enter().await;
+    say(&mut deck, json!({ "t": "write", "text": "no" })).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(written.lock().unwrap().is_empty(), "wrote without its key");
+
+    let path = proof.with_file_name("config.json");
+    let mut config: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    config["pages"]["Partita"]["buttons"] = json!([{ "name": "Detta", "elementType": "dictate" }]);
+    std::fs::write(&path, config.to_string()).unwrap();
+    let mut deck = enter().await;
+    for text in [" Ciao,\ncome\tstai? ", " \r\n ", "Bene."] {
+        say(&mut deck, json!({ "t": "write", "text": text })).await;
+    }
+    for _ in 0..40 {
+        if written.lock().unwrap().len() >= 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(*written.lock().unwrap(), ["Ciao, come stai? ", "Bene. "]);
+}
+
+/// The PC's microphone opens only with its key, and closes when the finger lifts.
+#[tokio::test]
+async fn the_deck_dictates_to_the_pc() {
+    struct Mic(Arc<Mutex<Vec<String>>>, Arc<Mutex<Option<Tell>>>);
+    impl Drop for Mic {
+        fn drop(&mut self) {
+            self.0.lock().unwrap().push("closed".into());
+            let tell = self.1.lock().unwrap().take().unwrap();
+            tell(Heard::Done);
+        }
+    }
+    let seen: Arc<Mutex<Vec<String>>> = Arc::default();
+    let open = seen.clone();
+    let host = Host {
+        hear: Box::new(move |tongue, tell| {
+            open.lock().unwrap().push(format!("open {tongue}"));
+            tell(Heard::Ready);
+            Box::new(Mic(open.clone(), Arc::new(Mutex::new(Some(tell)))))
+        }),
+        ..Host::default()
+    };
+    let (address, proof, ..) = start_app("ascolta", host, Audio::fake()).await;
+    let path = proof.with_file_name("config.json");
+    let enter = async |from: &str| {
+        let mut config: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        config["pages"]["Partita"]["buttons"] =
+            json!([{ "name": "Detta", "elementType": "dictate", "dictateFrom": from }]);
+        std::fs::write(&path, config.to_string()).unwrap();
+        let (mut deck, _) = connect_async(format!("ws://{address}/ws")).await.unwrap();
+        say(&mut deck, json!({ "t": "hello" })).await;
+        next(&mut deck, "layout").await;
+        deck
+    };
+    let press = json!({ "t": "hear", "n": 7, "tongue": "it-IT" });
+    let mut deck = enter("phone").await;
+    say(&mut deck, press.clone()).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(seen.lock().unwrap().is_empty(), "listened without its key");
+
+    let mut deck = enter("").await;
+    say(&mut deck, press).await;
+    assert_eq!(next(&mut deck, "heard").await["ready"], true);
+    say(&mut deck, json!({ "t": "lift" })).await;
+    let end = next(&mut deck, "heard").await;
+    assert_eq!((&end["n"], &end["done"]), (&json!(7), &json!(true)));
+    assert_eq!(*seen.lock().unwrap(), ["open it-IT", "closed"]);
 }

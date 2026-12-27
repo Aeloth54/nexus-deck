@@ -136,6 +136,9 @@ pub struct Extra {
     pub alt_icon: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub alt_name: Option<String>,
+    /// Dictation: the phone listens, not the PC.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub by_phone: bool,
     /// Holding it does something else.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub hold: bool,
@@ -143,7 +146,10 @@ pub struct Extra {
 
 fn extra(b: &Button) -> Extra {
     if b.element_type != "button" {
-        return Extra::default();
+        return Extra {
+            by_phone: b.element_type == "dictate" && b.text("dictateFrom") == Some("phone"),
+            ..Extra::default()
+        };
     }
     let text = |key: &str| b.text(key).map(str::to_owned);
     let other = |key: &str| b.extra.get(key).and_then(Button::step).is_some();
@@ -159,6 +165,7 @@ fn extra(b: &Button) -> Extra {
         camera: entity.as_deref().is_some_and(|e| e.starts_with("camera."))
             && b.text("service").is_none(),
         silent: b.text("homeState") == Some("hidden"),
+        by_phone: false,
         entity,
         obs,
         shows: match nexus_actions::plan(b) {
@@ -306,7 +313,7 @@ fn item(i: usize, b: &Button, walls: &[String]) -> ItemView {
             .iter()
             .position(|w| Some(w.as_str()) == data)
             .map(|n| n.to_string()),
-        "category_volume" | "sys_stat" | "dice" | "weather" | "timer" | "ask" => {
+        "category_volume" | "sys_stat" | "dice" | "weather" | "timer" | "ask" | "dictate" => {
             data.map(str::to_owned)
         }
         "printer" => data.map(|d| d.trim().to_owned()),

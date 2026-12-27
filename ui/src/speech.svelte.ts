@@ -1,5 +1,6 @@
 // The key of the AI: a question said to the phone, or written, and the answer from the PC.
 import { phoneApp, send, talking } from './link.svelte'
+import { dictation, hear as dictated } from './dictate.svelte'
 import { guess } from './tongue'
 import { tr } from './tr'
 
@@ -98,7 +99,8 @@ const troubles: Record<string, string> = {
   network: tr('The speech service of the phone is not responding. Check its internet connection.'),
 }
 /** What the app understands (`android/`, `Ear.kt`). */
-function hear(now: { ready?: boolean; text?: string; done?: boolean; error?: string }) {
+function hear(now: { ready?: boolean; text?: string; piece?: boolean; done?: boolean; error?: string }) {
+  if (dictation.open) return dictated(now)
   if (!voice.hearing) return
   if (now.text) voice.heard = now.text
   if (now.done) return question(voice.heard)

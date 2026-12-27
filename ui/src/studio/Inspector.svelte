@@ -132,14 +132,25 @@
         <label for="what">{tr('Picture folder')}</label>
         <div class="row"><input id="what" class="grow" value={data} onchange={(e) => set('widgetData', e.currentTarget.value.trim())} /><button onclick={folder}>{tr('Browse…')}</button></div>
         <p>{tr('A tap moves to the next wallpaper. Hold to choose.')}</p>
-      {:else if b.elementType === 'ask'}
+      {:else if b.elementType === 'ask' || b.elementType === 'dictate'}
         <label for="what">{tr('Language you speak')}</label>
         <select id="what" value={data} onchange={(e) => set('widgetData', e.currentTarget.value)}>
           <option value="">{tr('The one of the phone')}</option>
           {#each tongues as tag (tag)}<option value={tag}>{nameOf(tag, locale)}</option>{/each}
         </select>
+        {#if b.elementType === 'dictate'}
+          <label for="from">{tr('Microphone')}</label>
+          <select id="from" value={b.dictateFrom ?? ''} onchange={(e) => set('dictateFrom', e.currentTarget.value || undefined)}>
+            <option value="">{tr('Of the PC')}</option>
+            <option value="phone">{tr('Of the phone')}</option>
+          </select>
+          <p>{tr('Hold it and speak: the PC writes what you say where the cursor is.')}</p>
+          {#if b.dictateFrom === 'phone'}<p>{tr('Your voice becomes text with the speech service of the phone, usually Google’s. It needs the Nexus app on the phone.')}</p>
+          {:else}<p>{tr('It uses the voice typing of Windows, the one of Win+H, without showing its window: same microphone and same settings. The language needs its keyboard in Windows.')}</p>{/if}
+        {:else}
         <p>{tr('A tap and the phone listens to your question: the answer arrives there. Who answers is chosen in Connections, AI.')}</p>
         <p>{tr('Your voice becomes text with the speech service of the phone, usually Google’s. The question goes to who answers.')}</p>
+        {/if}
       {:else if b.elementType === 'media'}
         <p>{tr('Hold to choose what to listen to on Spotify.')}</p>
       {:else if b.elementType === 'battery'}
@@ -157,7 +168,7 @@
         </div>
       {/if}
 
-      {#if ['button', 'folder', 'audio_output', 'audio_input', 'ask'].includes(b.elementType)}
+      {#if ['button', 'folder', 'audio_output', 'audio_input', 'ask', 'dictate'].includes(b.elementType)}
         <label class="check"><input type="checkbox" checked={b.showLabel ?? true} onchange={(e) => set('showLabel', e.currentTarget.checked)} /> {tr('Show the label')}</label>
         {#if b.actionType === 'home_assistant' && !b.actionValue?.startsWith('camera.')}
           <label for="state">{tr('State (open, off, 50%…)')}</label>

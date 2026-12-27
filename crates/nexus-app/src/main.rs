@@ -16,6 +16,7 @@ mod widgets;
 
 use engine::{Engine, Options, Outcome, PORT};
 use nexus_config::Config;
+use nexus_extras::dictation::Tell;
 use nexus_server::Host;
 use nexus_text::tr;
 use std::collections::BTreeMap;
@@ -96,6 +97,19 @@ fn main() -> ExitCode {
 }
 
 /// Without a terminal the error can only be seen in a window.
+fn hear(tongue: &str, tell: Tell) -> Box<dyn Send + Sync> {
+    Box::new(nexus_extras::dictation::hear(tongue, tell))
+}
+
+/// Types what was dictated.
+fn write(text: &str) -> Result<(), String> {
+    let text = nexus_actions::Action::Text {
+        text: text.to_owned(),
+        pause: std::time::Duration::from_millis(2),
+    };
+    nexus_actions::run(&text).map_err(|e| e.to_string())
+}
+
 fn give_up(e: &(dyn std::error::Error + Send + Sync)) -> ! {
     tracing::error!("{e}");
     rfd::MessageDialog::new()
@@ -142,6 +156,8 @@ async fn start(options: Options) -> Outcome<()> {
     let port = options.port;
     let host = Host {
         ai: Box::new(mcp::link),
+        hear: Box::new(hear),
+        write: Box::new(write),
         ..Host::default()
     };
     let engine = Engine::open(options, host).await?;

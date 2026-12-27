@@ -3,16 +3,16 @@
 use crate::{App, access, pairing, view};
 use axum::extract::ws::{Message, WebSocket};
 use nexus_actions::ActionError;
-use nexus_audio::{APP, State};
+use nexus_audio::{APP, MIC, State};
 use nexus_config::{Button, ConfigError, Page};
 use nexus_core::{HOME, LIGHT, Now, Pressed};
-use nexus_extras::{Live, MediaCommand};
+use nexus_extras::{Live, MediaCommand, dictation::Heard};
 use nexus_faders::{Calibrate, Link};
 use nexus_links::{Card, Kind, State as Links, Turn};
 use nexus_screens::lights::{ALL, Levels};
 use nexus_text::tr;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::{
     collections::{BTreeSet, HashMap},
     net::SocketAddr,
@@ -33,6 +33,8 @@ const CONFIRM_TO: Duration = Duration::from_millis(3500);
 const PACE: Duration = Duration::from_millis(33);
 /// Characters of a question: the page sends no more, and a message has room for them.
 const QUESTION_MOST: usize = 1000;
+/// Letters written at a time.
+const WRITE_MOST: usize = 5000;
 
 #[derive(Debug, Deserialize)]
 #[serde(tag = "t", rename_all = "lowercase")]
@@ -113,6 +115,17 @@ enum FromDeck {
     },
     /// The answer is no longer needed.
     Hush,
+    /// The key to dictate is held: the PC listens, and writes. `n` comes back with every piece.
+    Hear {
+        n: u32,
+        tongue: String,
+    },
+    /// The key was released.
+    Lift,
+    /// Words said to the phone, to write where the cursor is.
+    Write {
+        text: String,
+    },
     // From here on only from the Studio, on the PC.
     Assign {
         fader: usize,
@@ -350,6 +363,12 @@ enum ToDeck<'a> {
         #[serde(flatten)]
         said: Value,
     },
+    /// How it goes while the PC is dictated to: what it understands, it writes by itself.
+    Heard {
+        n: u32,
+        #[serde(flatten)]
+        said: Value,
+    },
     /// Turn the screen on or off: only to the app.
     Screen {
         on: bool,
@@ -552,7 +571,7 @@ pub async fn run(mut socket: WebSocket, app: Arc<App>, peer: SocketAddr) {
         panel_due: false,
         choices: Vec::new(),
         lights: studio,
-        done,
+        done: done.clone(),
         asked: None,
         moving: None,
         app: &app,
@@ -563,6 +582,10 @@ pub async fn run(mut socket: WebSocket, app: Arc<App>, peer: SocketAddr) {
         aliases: view::Aliases::default(),
         layout: 0,
         asks: false,
+        dictates: false,
+        hears: false,
+        hearing: None,
+        writing: writer(app.clone(), done.clone()),
         talk: Arc::default(),
         answering: JoinSet::new(),
         screen: (in_app && !studio).then(|| app.desk.links.phone_app()),
@@ -648,6 +671,34 @@ async fn pair(
     }
 }
 
+/// Writes what is dictated, until the connection closes and nothing is left.
+fn writer(app: Arc<App>, done: mpsc::UnboundedSender<Outcome>) -> mpsc::UnboundedSender<String> {
+    let (writing, mut words) = mpsc::unbounded_channel::<String>();
+    tokio::spawn(async move {
+        while let Some(text) = words.recv().await {
+            let app = app.clone();
+            let written = tokio::task::spawn_blocking(move || (app.host.write)(&text)).await;
+            if let Ok(Err(e)) = written {
+                let _ = done.send(Outcome::Failed(e));
+            }
+        }
+    });
+    writing
+}
+
+/// Only words: no Enter, Tab or other keys. The space at the end divides them from the next ones.
+fn one_line(text: &str) -> String {
+    let text: String = text.chars().take(WRITE_MOST).collect();
+    let mut line = String::new();
+    for word in text.split(|c: char| c.is_whitespace() || c.is_control()) {
+        if !word.is_empty() {
+            line.push_str(word);
+            line.push(' ');
+        }
+    }
+    line
+}
+
 enum Outcome {
     Tap(Tap, Result<Pressed, ActionError>),
     List(Source, Result<(Vec<ListItem>, Listed), String>),
@@ -656,6 +707,7 @@ enum Outcome {
     Failed(String),
     Said(String),
     Answer(u32, Value),
+    Heard(u32, Heard),
 }
 
 struct Session<'a> {
@@ -690,6 +742,14 @@ struct Session<'a> {
     layout: u64,
     /// Whether the key of the AI is on the pages: without it the phone can't ask.
     asks: bool,
+    /// The same for the key to dictate: without it the phone can't write.
+    dictates: bool,
+    /// Whether one of those keys uses the PC's microphone: without it, it never opens.
+    hears: bool,
+    /// It listens as long as this is here.
+    hearing: Option<Box<dyn Send + Sync>>,
+    /// What was dictated: one piece at a time, in order.
+    writing: mpsc::UnboundedSender<String>,
     /// The conversation with the AI, and who is answering: it stops with the connection.
     talk: Arc<Mutex<Vec<Turn>>>,
     answering: JoinSet<()>,
@@ -773,6 +833,15 @@ impl Session<'_> {
                         }
                         Outcome::Answer(n, said) => {
                             send(socket, &ToDeck::Answer { n, said }).await?;
+                            continue;
+                        }
+                        Outcome::Heard(n, heard) => {
+                            let said = match heard {
+                                Heard::Ready => json!({ "ready": true }),
+                                Heard::Done => json!({ "done": true }),
+                                Heard::Failed(why) => json!({ "why": why }),
+                            };
+                            send(socket, &ToDeck::Heard { n, said }).await?;
                             continue;
                         }
                         Outcome::Failed(text) => {
@@ -953,6 +1022,11 @@ impl Session<'_> {
         self.lights =
             self.studio || faders || all.iter().any(|i| i.target.as_ref().is_some_and(light));
         self.asks = all.iter().any(|i| i.kind == "ask");
+        self.dictates = all.iter().any(|i| i.kind == "dictate");
+        self.hears = all.iter().any(|i| i.kind == "dictate" && !i.extra.by_phone);
+        if !self.hears {
+            self.hearing = None;
+        }
         self.obs = all.iter().filter_map(|i| i.extra.obs.clone()).collect();
         self.layout += 1;
         let message = ToDeck::Layout {
@@ -1200,6 +1274,9 @@ impl Session<'_> {
             FromDeck::Wake => desk.screens.power.wake(),
             FromDeck::Ask { n, text, fresh } => self.ask(n, &text, fresh),
             FromDeck::Hush => self.answering.abort_all(),
+            FromDeck::Write { text } => self.write(&text),
+            FromDeck::Hear { n, tongue } => self.hear(n, &tongue),
+            FromDeck::Lift => self.hearing = None,
             FromDeck::List(source) => self.list(source)?,
             FromDeck::Pick { n, queue } => self.pick(n, queue),
             FromDeck::Groups { set, screen } => {
@@ -1240,6 +1317,31 @@ impl Session<'_> {
             }
         }
         Ok(())
+    }
+
+    fn write(&self, text: &str) {
+        let text = one_line(text);
+        if self.dictates && !text.is_empty() {
+            let _ = self.writing.send(text);
+        }
+    }
+
+    fn hear(&mut self, n: u32, tongue: &str) {
+        self.hearing = None;
+        if !self.hears {
+            return;
+        }
+        let audio = self.app.desk.audio.subscribe();
+        if audio.borrow().channels.get(MIC).is_some_and(|m| m.muted) {
+            let why = tr!("The PC's microphone is muted").to_owned();
+            let _ = self.done.send(Outcome::Heard(n, Heard::Failed(why)));
+            return;
+        }
+        let done = self.done.clone();
+        let tell = move |heard| {
+            let _ = done.send(Outcome::Heard(n, heard));
+        };
+        self.hearing = Some((self.app.host.hear)(tongue, Box::new(tell)));
     }
 
     fn ask(&mut self, n: u32, text: &str, fresh: bool) {

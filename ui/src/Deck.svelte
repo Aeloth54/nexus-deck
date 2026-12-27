@@ -11,6 +11,8 @@
   import Picker from './Picker.svelte'
   import Wallpapers from './Wallpapers.svelte'
   import Tiles from './Tiles.svelte'
+  import Dictation from './Dictation.svelte'
+  import { dictation } from './dictate.svelte'
   import Voice from './Voice.svelte'
   import { closeVoice, voice } from './speech.svelte'
 
@@ -173,6 +175,7 @@
   </main>
   {#if pc.panelFor}<Home />{/if}
   {#if voice.open}<Voice />{/if}
+  {#if dictation.open}<Dictation />{/if}
   {#if pc.cameraFor}
     <div class="cam" role="dialog" aria-label={tr('Camera')}>
       <Camera entity={pc.cameraFor} full />

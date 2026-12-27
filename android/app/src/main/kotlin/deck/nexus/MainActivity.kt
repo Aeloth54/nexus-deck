@@ -110,6 +110,7 @@ class MainActivity : Activity() {
 
     /** When the glass was last touched, and the language of a question waiting for the permission to listen. */
     private var touched = 0L
+    private var finger = false
     private var asked: String? = null
 
     /** The pin must be put back: the app has just started, or it was removed by the app itself or by Android's gesture. */
@@ -341,6 +342,16 @@ class MainActivity : Activity() {
             if (!shown || SystemClock.uptimeMillis() - touched > 2000) return@runOnUiThread
             if (ear.allowed()) return@runOnUiThread ear.listen(language)
             asked = language
+            pause()
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
+        }
+
+        /** To dictate: only while a finger is on the glass. It ends when it lifts, even if the page doesn't say so. */
+        @JavascriptInterface
+        fun dictate(language: String) = runOnUiThread {
+            if (!shown || !finger) return@runOnUiThread ear.fail("short")
+            if (ear.allowed()) return@runOnUiThread ear.listen(language, held = true)
+            ear.fail("allow")
             pause()
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
         }
@@ -718,6 +729,8 @@ class MainActivity : Activity() {
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         touched = SystemClock.uptimeMillis()
+        finger = event.actionMasked != MotionEvent.ACTION_UP && event.actionMasked != MotionEvent.ACTION_CANCEL
+        if (!finger && ear.holding) ear.enough()
         if (waking && event.actionMasked != MotionEvent.ACTION_DOWN) return true
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {

@@ -4,6 +4,7 @@
 //! read (music is the exception: it waits for Windows' notices, which cost nothing at rest).
 
 mod batteries;
+pub mod dictation;
 mod images;
 mod media;
 pub mod radios;

@@ -47,6 +47,8 @@ pub fn run(hidden: bool) -> Outcome<()> {
                 restart: Box::new(move || restart(&handle)),
                 ai: Box::new(crate::mcp::link),
                 ask: Box::new(move |question| ask::ask(&asker, question)),
+                hear: Box::new(crate::hear),
+                write: Box::new(crate::write),
                 installed: true,
                 ..Host::default()
             };

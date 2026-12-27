@@ -60,6 +60,8 @@ The key stays on the PC, encrypted by Windows. Nexus keeps no history of the que
 
 **A key on the deck, to ask with your voice.** Put “Ask the AI” on a page, in Studio → Pages → Widgets: a tap, you say the question to the phone, and the answer arrives there. The phone turns your voice into text with its own speech service, usually Google’s, and asks for the microphone the first time. The PC only gets the words. It listens in the phone’s language, or in the one you choose in the options of the widget. In a browser, without the app, you write the question.
 
+**A key to dictate.** Put “Dictate” on a page: hold it and speak, and the PC writes what you say where the cursor is, in any app. It uses the voice typing of Windows, the one of Win+H, without showing its window; Win+H stays as it is. The language is the one you choose on the key: it needs its keyboard in Windows, and Nexus changes the keyboard only while you dictate. If you prefer the microphone of the phone, choose it on the key: it needs version 0.13 of the phone app. It listens only while your finger is on the key, and it writes words only: never Enter or other keys.
+
 | You say it | It answers |
 |---|---|
 | ![The phone listening to a spoken question](.github/images/ask-listening.png) | ![The answer of the AI on the phone](.github/images/ask-deck.png) |
