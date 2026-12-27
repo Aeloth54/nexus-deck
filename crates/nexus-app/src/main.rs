@@ -33,6 +33,7 @@ const USAGE: &str = "Usage:
   nexus claude-status         the status line of Claude Code: tells the bar how much is used
   nexus windows-snap-bar on   the panel of Windows for dragged windows: on or off
   nexus give-back-taskbar     shows the taskbar of Windows again, if the bar had hidden it
+  nexus forget-autostart      no longer starts with Windows; for whoever uninstalls it
   nexus check-config [FILE]   reads the configuration and sums it up";
 
 fn main() -> ExitCode {
@@ -54,6 +55,10 @@ fn main() -> ExitCode {
         Some((c, [])) if c == "claude-status" => ai::status_line(),
         Some((c, [])) if c == "give-back-taskbar" => {
             bar::restore();
+            Ok(())
+        }
+        Some((c, [])) if c == "forget-autostart" => {
+            autostart::set(Some(false));
             Ok(())
         }
         Some((c, [on])) if c == "windows-snap-bar" => {

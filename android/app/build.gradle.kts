@@ -19,8 +19,8 @@ android {
         applicationId = "deck.nexus"
         minSdk = 30
         targetSdk = 36
-        versionCode = 12
-        versionName = "0.9"
+        versionCode = 14
+        versionName = "0.11"
     }
     signingConfigs {
         if (secrets != null) create("nexus") {

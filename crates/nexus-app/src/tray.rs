@@ -64,6 +64,8 @@ pub fn run(hidden: bool) -> Outcome<()> {
                     tracing::error!("server stopped: {e}");
                 }
             });
+            // Before the menu, which shows whether it's on.
+            autostart::hurry();
             icon(app.handle())?;
             if !hidden {
                 studio(app.handle());

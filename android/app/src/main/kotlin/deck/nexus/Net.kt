@@ -2,6 +2,9 @@ package deck.nexus
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import java.io.IOException
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -33,6 +36,32 @@ class Net(context: Context, private val me: String) {
         return found
     }
 
+    /**
+     * Everything goes through the home network, even when Android would rather use the mobile one:
+     * it does so when the Wi-Fi has no Internet, as after a power cut.
+     */
+    fun stayHome() {
+        val home = NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+            .addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET).build()
+        network.registerNetworkCallback(home, staying)
+    }
+
+    fun leave() {
+        network.unregisterNetworkCallback(staying)
+        network.bindProcessToNetwork(null)
+    }
+
+    private val staying = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(found: Network) {
+            network.bindProcessToNetwork(found)
+        }
+
+        override fun onLost(lost: Network) {
+            if (network.boundNetworkForProcess == lost) network.bindProcessToNetwork(null)
+        }
+    }
+
+    /** `false` if the signal couldn't leave the phone. */
     fun wake(pc: Pc): Boolean {
         val packet = pc.mac?.let(::wakePacket) ?: return false
         var sent = false
@@ -41,7 +70,8 @@ class Net(context: Context, private val me: String) {
                 socket.broadcast = true
                 // UDP guarantees nothing: three times, on every address of the network.
                 repeat(3) {
-                    for (place in everyone()) {
+                    // Also straight to its last address: some routers don't pass on what is for everyone.
+                    for (place in everyone() + InetAddress.getByName(pc.ip)) {
                         try {
                             socket.send(DatagramPacket(packet, packet.size, place, 9))
                             sent = true
@@ -99,7 +129,7 @@ class Net(context: Context, private val me: String) {
     /** The addresses that reach everyone: the general one and that of the home network. */
     private fun everyone(): List<InetAddress> {
         val all = mutableListOf(InetAddress.getByAddress(ByteArray(4) { -1 }))
-        val links = network.activeNetwork?.let(network::getLinkProperties)?.linkAddresses.orEmpty()
+        val links = (network.boundNetworkForProcess ?: network.activeNetwork)?.let(network::getLinkProperties)?.linkAddresses.orEmpty()
         for (link in links) {
             val own = link.address as? Inet4Address ?: continue
             if (link.prefixLength !in 1..30) continue

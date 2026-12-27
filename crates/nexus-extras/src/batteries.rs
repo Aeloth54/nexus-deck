@@ -323,6 +323,7 @@ impl Hid {
         let (id, level) = [0x1F, 0x3F, 0xFF]
             .into_iter()
             .find_map(|id| Some((id, self.ask(id, 0x80)?)))?;
+        let level = percent(level)?;
         let charging = self.ask(id, 0x84).is_some_and(|v| v != 0);
         let mut name = [0u16; 128];
         // SAFETY: the size passed is that of the buffer, in bytes.
@@ -339,7 +340,7 @@ impl Hid {
         } else {
             "Razer".into()
         };
-        Some((name, (u16::from(level) * 100).div_ceil(255) as u8, charging))
+        Some((name, level, charging))
     }
 
     /// If another program queries the dongle at the same moment the answer is lost: try again.
@@ -363,6 +364,11 @@ impl Hid {
         // With Synapse running, the answer to one of its commands may arrive: it's discarded.
         (answer[1] == 0x02 && answer[7] == 0x07 && answer[8] == command).then_some(answer[10])
     }
+}
+
+/// Zero is not a level: a device used only by cable, with its radio off, answers that.
+fn percent(raw: u8) -> Option<u8> {
+    (raw > 0).then(|| (u16::from(raw) * 100).div_ceil(255) as u8)
 }
 
 fn question(transaction: u8, command: u8) -> [u8; REPORT] {
@@ -398,6 +404,12 @@ mod tests {
     fn the_question_to_the_mouse_has_its_checksum() {
         let report = question(0x1F, 0x80);
         assert_eq!((report[2], report[89]), (0x1F, 0x02 ^ 0x07 ^ 0x80));
+    }
+
+    #[test]
+    fn a_device_by_cable_has_no_battery_to_show() {
+        assert_eq!(percent(0), None);
+        assert_eq!((percent(1), percent(255)), (Some(1), Some(100)));
     }
 
     #[test]

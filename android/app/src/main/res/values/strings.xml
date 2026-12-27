@@ -7,7 +7,7 @@
     <string name="turn_on_pc">Turn on the PC</string>
     <string name="other_pcs">Other PCs</string>
     <string name="signal_sent">Signal sent, waiting for %1$s to respond</string>
-    <string name="no_wake">%1$s didn’t respond. Check that it can be turned on from the network.</string>
+    <string name="no_wake">%1$s didn’t respond. Check that it can be turned on from the network. After a power cut, some PCs need their own button once.</string>
     <string name="connecting">Connecting to %1$s</string>
     <string name="off_unknown">%1$s is off or not responding. Open it once while it’s on, so that it can be turned on from here.</string>
     <string name="off">%1$s is off or not responding</string>

@@ -4,7 +4,11 @@
   ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" give-back-taskbar'
 !macroend
 
+; An update goes through here too, and must leave the automatic start alone.
 !macro NSIS_HOOK_PREUNINSTALL
   !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
   ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" give-back-taskbar'
+  ${If} $UpdateMode <> 1
+    ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" forget-autostart'
+  ${EndIf}
 !macroend

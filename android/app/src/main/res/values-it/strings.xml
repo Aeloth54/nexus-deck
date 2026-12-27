@@ -7,7 +7,7 @@
     <string name="turn_on_pc">Accendi il PC</string>
     <string name="other_pcs">Altri PC</string>
     <string name="signal_sent">Segnale inviato, aspetto che %1$s risponda</string>
-    <string name="no_wake">%1$s non ha risposto. Controlla che possa accendersi dalla rete.</string>
+    <string name="no_wake">%1$s non ha risposto. Controlla che possa accendersi dalla rete. Dopo un blackout alcuni PC vanno accesi una volta dal loro tasto.</string>
     <string name="connecting">Mi collego a %1$s</string>
     <string name="off_unknown">%1$s è spento o non risponde. Aprilo una volta da acceso, così potrò accenderlo.</string>
     <string name="off">%1$s è spento o non risponde</string>

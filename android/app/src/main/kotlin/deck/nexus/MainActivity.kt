@@ -78,7 +78,11 @@ class MainActivity : Activity() {
     /** The address the page really loaded; `null` if it couldn't. */
     private var loaded: String? = null
     private var missed = 0
+    @Volatile
     private var wakeUntil = 0L
+
+    /** The last signal didn't leave the phone. */
+    private var stuck = false
 
     /** Since when a switched-off PC has been awaited with the screen on. */
     private var aloneSince = 0L
@@ -125,6 +129,7 @@ class MainActivity : Activity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         net = Net(applicationContext, me)
+        net.stayHome()
         screen = Screen(this)
         update = Update(applicationContext)
         root = FrameLayout(this).apply { setBackgroundColor(Look.BG) }
@@ -158,6 +163,11 @@ class MainActivity : Activity() {
         // The whole screen, also under Android's bars when they appear.
         window.setDecorFitsSystemWindows(false)
         setContentView(root)
+        // Pinning the app can bring Android's bar back, empty: it isn't seen, but it's there.
+        root.setOnApplyWindowInsetsListener { _, insets ->
+            if (insets.isVisible(WindowInsets.Type.statusBars()) && hasWindowFocus()) root.post { hideBars() }
+            insets
+        }
         registerReceiver(unplugged, IntentFilter(Intent.ACTION_POWER_DISCONNECTED))
         window.insetsController?.systemBarsBehavior =
             WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -206,6 +216,7 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         super.onDestroy()
         unregisterReceiver(unplugged)
+        net.leave()
         screen.listen(false)
         Alive.stop(this)
         beat.shutdownNow()
@@ -215,8 +226,13 @@ class MainActivity : Activity() {
 
     override fun onWindowFocusChanged(focus: Boolean) {
         super.onWindowFocusChanged(focus)
-        if (focus) window.insetsController?.hide(WindowInsets.Type.systemBars())
+        if (focus) hideBars()
     }
+
+    private fun hideBars() = window.insetsController?.hide(WindowInsets.Type.systemBars())
+
+    /** Android's bar, when it stays on screen: it takes every touch on it. Zero when hidden. */
+    private fun barHeight() = root.rootWindowInsets?.getInsets(WindowInsets.Type.statusBars())?.top ?: 0
 
     // Pinning the app
 
@@ -395,7 +411,14 @@ class MainActivity : Activity() {
         } catch (_: java.io.IOException) {
             false
         }
-        runOnUiThread { if (current?.id == pc.id && !isDestroyed) heard(seen, alive) }
+        // One signal can get lost, or find the Wi-Fi or the router not ready yet.
+        val again = !alive && wakeUntil - System.currentTimeMillis() > WAKE_WAIT - WAKE_AGAIN
+        val sent = again && net.wake(pc)
+        runOnUiThread {
+            if (current?.id != pc.id || isDestroyed) return@runOnUiThread
+            if (again) stuck = !sent
+            heard(seen, alive)
+        }
     }
 
     private fun heard(seen: Seen?, alive: Boolean) {
@@ -412,6 +435,9 @@ class MainActivity : Activity() {
         val pc = current ?: return
         if (alive) {
             missed = 0
+            if (barHeight() > 0 && hasWindowFocus()) hideBars()
+            // It's on: if it's turned off right away, it must stay off.
+            wakeUntil = 0
             aloneSince = 0
             val brief = rescued > 0 && System.currentTimeMillis() - rescued < BRIEF
             rescued = 0
@@ -521,6 +547,7 @@ class MainActivity : Activity() {
         val waking = System.currentTimeMillis() < wakeUntil
         val connecting = missed < 2 && loaded == null && !waking
         offText.text = when {
+            waking && stuck -> getString(R.string.no_wifi)
             waking -> getString(R.string.signal_sent, pc.name)
             wakeUntil > 0 -> getString(R.string.no_wake, pc.name)
             connecting -> getString(R.string.connecting, pc.name)
@@ -537,12 +564,9 @@ class MainActivity : Activity() {
             val sent = net.wake(pc)
             runOnUiThread {
                 if (current?.id != pc.id || isDestroyed) return@runOnUiThread
-                if (sent) {
-                    wakeUntil = System.currentTimeMillis() + WAKE_WAIT
-                    showOff()
-                } else {
-                    offText.text = getString(R.string.no_wifi)
-                }
+                stuck = !sent
+                wakeUntil = System.currentTimeMillis() + WAKE_WAIT
+                showOff()
             }
         }
     }
@@ -676,7 +700,7 @@ class MainActivity : Activity() {
                         closePanel()
                         return true
                     }
-                } else if (event.y < dp(28) && listPage.visibility != View.VISIBLE && current != null) {
+                } else if (event.y < barHeight() + dp(28) && listPage.visibility != View.VISIBLE && current != null) {
                     from = MotionEvent.obtain(event)
                 }
             }
@@ -875,6 +899,9 @@ class MainActivity : Activity() {
 
         /** How long a PC may take to turn on and open Nexus. */
         private const val WAKE_WAIT = 150_000L
+
+        /** For how long the signal is repeated: after a power cut the router is slow to come back too. */
+        private const val WAKE_AGAIN = 120_000L
 
         /** How long to wait for a switched-off PC before darkening the screen. */
         private const val ALONE = 120_000L
