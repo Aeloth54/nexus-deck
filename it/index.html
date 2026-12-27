@@ -26,8 +26,8 @@
 
 <style>
 /* Icons: Font Awesome Free, SIL OFL 1.1, https://fontawesome.com/license/free */
-@font-face { font-family: Icons; src: url(../img/4ff52fb529.woff2) format('woff2'); font-weight: 900; }
-@font-face { font-family: Brands; src: url(../img/4dd01f1ce9.woff2) format('woff2'); }
+@font-face { font-family: Icons; src: url(../img/4b368cc0a1.woff2) format('woff2'); font-weight: 900; }
+@font-face { font-family: Brands; src: url(../img/7359b1cc68.woff2) format('woff2'); }
 :root {
   --bg: #0a0c10; --s1: #13161c; --s2: #1b1f27; --s3: #262b35; --tx: #e9ecf1; --dim: #a0a9b8; --blue: #6fb4f8; --gold: #dcb86f;
   --edge: max(20px, calc((100vw - 1180px) / 2));
@@ -141,6 +141,8 @@ section { padding: 104px var(--edge) 0; }
 .voice { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin: 38px 0 20px; }
 .voice .phone { border-radius: 28px; }
 .voice .phone img { border-radius: 18px; width: 100%; }
+/* As tall as the phone beside it. */
+.voice .wrote { width: 100%; height: 100%; object-fit: cover; object-position: 50% 0; border-radius: 28px; }
 .note { color: var(--dim); margin-top: 4px; max-width: 70ch; }
 .asks { gap: 44px 24px; margin-top: 56px; }
 .asks img { width: 100%; border-radius: 10px; margin-bottom: 18px; }
@@ -204,10 +206,10 @@ footer p { flex-basis: 100%; max-width: 90ch; }
     <h1>Il tuo vecchio telefono comanda il PC</h1>
     <p class="say">Nexus trasforma un telefono Android in una plancia per Windows: app, volumi, casa e sfondi a portata di dito. E dà al PC una barra e una ricerca nuove.</p>
     <div class="more">
-      <a class="get" href="https://github.com/Aeloth54/nexus-deck/releases/download/v0.1.70/Nexus_0.1.70_x64-setup.exe"><i>&#xf019;</i><span>Scarica per Windows</span></a>
+      <a class="get" href="https://github.com/Aeloth54/nexus-deck/releases/download/v0.1.75/Nexus_0.1.75_x64-setup.exe"><i>&#xf019;</i><span>Scarica per Windows</span></a>
       <a href="https://github.com/Aeloth54/nexus-deck">Guarda il codice</a>
     </div>
-    <p class="small">Versione 0.1.70, 8 MB, Windows 10 e 11. Gratis e open source, senza account. L’app per il telefono la installa il PC.</p>
+    <p class="small">Versione 0.1.75, 8 MB, Windows 10 e 11. Gratis e open source, senza account. L’app per il telefono la installa il PC.</p>
   </div>
   <div>
     <div class="phone"><div class="deck">
@@ -262,6 +264,16 @@ footer p { flex-basis: 100%; max-width: 90ch; }
   </ul>
 </section>
 
+<section id="dictate">
+  <h2>Tieni premuto e detta</h2>
+  <p class="lead">Parli e il PC scrive dove c’è il cursore, in qualsiasi app. Smette quando alzi il dito.</p>
+  <div class="voice">
+    <div class="phone"><img src="../img/8107825f14.webp" alt="Il tasto Detta premuto sul telefono mentre il PC ascolta" loading="lazy"></div>
+    <img class="wrote" src="../img/3f5c9c8a07.webp" alt="Le parole dettate scritte in un messaggio sul PC" loading="lazy">
+  </div>
+  <p class="note">Ascolta il microfono del PC con la digitazione vocale di Windows, senza mostrarne la finestra. La lingua la scegli sul tasto, tra quelle che hanno la tastiera in Windows. Se preferisci, puoi usare il microfono del telefono.</p>
+</section>
+
 <section id="ai">
   <h2>Chiedi all’IA che usi già</h2>
   <p class="lead">Dal telefono a voce, dalla ricerca o su quello che hai davanti: la risposta arriva lì, senza aprire altro. È spenta finché non scegli chi risponde.</p>
@@ -304,7 +316,7 @@ footer p { flex-basis: 100%; max-width: 90ch; }
 <div class="end">
   <h2>Hai un vecchio telefono nel cassetto?</h2>
   <div class="more">
-    <a class="get" href="https://github.com/Aeloth54/nexus-deck/releases/download/v0.1.70/Nexus_0.1.70_x64-setup.exe"><i>&#xf019;</i><span>Scarica per Windows</span></a>
+    <a class="get" href="https://github.com/Aeloth54/nexus-deck/releases/download/v0.1.75/Nexus_0.1.75_x64-setup.exe"><i>&#xf019;</i><span>Scarica per Windows</span></a>
     <a href="https://github.com/Aeloth54/nexus-deck/releases/latest/download/Nexus.apk">Solo l’app Android</a>
   </div>
   <footer>
