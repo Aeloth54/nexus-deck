@@ -1,6 +1,7 @@
 <!-- What the AI apps of this PC can do with Nexus. -->
 <script lang="ts">
   import { locale, tr } from '../tr'
+  import Asking from './Asking.svelte'
   import { api, attempt } from './store.svelte'
 
   let { ai = $bindable() }: { ai: { on: boolean; acts: boolean; edits: boolean } } = $props()
@@ -43,6 +44,8 @@
   const when = (ms: number) => new Date(ms).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })
 </script>
 
+<Asking />
+<h3>{tr('From the AI apps')}</h3>
 <p>{tr('An AI app can see how the PC is and do things for you: “lower Spotify and put Chrome on the left”. What it reads goes to the company of the AI you use, like what you write to it.')}</p>
 <div class="rows">
   <label><span><b>{tr('AI apps can look')}</b><small>{tr('Open windows and their titles, volumes, music, how busy the PC is, deck, widgets, calendar, weather, notes, Home Assistant and printers')}</small></span><input class="sw" type="checkbox" role="switch" bind:checked={ai.on} onchange={save} /></label>

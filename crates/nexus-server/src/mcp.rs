@@ -486,7 +486,7 @@ async fn run(app: &Arc<App>, who: &str, name: &str, with: &Value) -> Said {
             app,
             with["days"].as_i64().unwrap_or(7).clamp(1, 31),
         )),
-        "weather" => Ok(json!(desk.links.subscribe().borrow().weather)),
+        "weather" => Ok(weather(app)),
         "home_status" => Ok(home(app)),
         "read_notes" => {
             let settings = desk.settings().borrow().clone();
@@ -566,6 +566,10 @@ async fn run(app: &Arc<App>, who: &str, name: &str, with: &Value) -> Said {
 // ---- What the tools do
 
 /// With no deck open nothing is read: the first numbers take a moment.
+pub(crate) fn weather(app: &App) -> Value {
+    json!(app.desk.links.subscribe().borrow().weather)
+}
+
 async fn live(app: &App) -> nexus_extras::Live {
     let mut live = app.desk.extras.subscribe();
     let first = live.wait_for(|l| l.stats.as_ref().is_some_and(|s| s.cpu.is_some()));

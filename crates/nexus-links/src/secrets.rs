@@ -30,6 +30,8 @@ pub enum Secret {
     PhoneId,
     /// The connected calendars with their links: see `agenda.rs`.
     Calendars,
+    /// The API key for Claude.
+    ClaudeKey,
 }
 
 impl Secret {

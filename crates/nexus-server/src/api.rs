@@ -24,6 +24,7 @@ use std::sync::PoisonError;
 pub fn router() -> Router<Arc<App>> {
     Router::new()
         .merge(crate::mcp::router())
+        .merge(crate::ask::router())
         .route("/api/config", get(config).put(save))
         .route(
             "/api/backups",

@@ -121,8 +121,8 @@ fn name(app: AiApp) -> &'static str {
 fn program(app: AiApp) -> Option<PathBuf> {
     match app {
         AiApp::Claude => ai::claude_program(),
-        AiApp::Codex => ai::in_path("codex"),
-        AiApp::Antigravity => ai::in_path("agy"),
+        AiApp::Codex => nexus_links::in_path("codex"),
+        AiApp::Antigravity => nexus_links::in_path("agy"),
     }
 }
 

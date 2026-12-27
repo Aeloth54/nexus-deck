@@ -377,6 +377,10 @@ impl Desk {
         self.change(|s| s.ai = new)
     }
 
+    pub fn set_ask(&self, new: nexus_config::Ask) -> Result<(), ConfigError> {
+        self.change(|s| s.ask = new)
+    }
+
     /// Is a wallpaper group in use?
     pub fn wallpaper_set(&self) -> bool {
         self.settings.borrow().screens.active_set().is_some()
@@ -1171,6 +1175,7 @@ mod tests {
                 deck_rests: false,
                 black: Default::default(),
                 ai: nexus_config::Ai::default(),
+                ask: nexus_config::Ask::default(),
                 extra: Default::default(),
             },
             &["cs2.exe".to_owned(), "tidal.exe".to_owned()].into(),

@@ -7,12 +7,15 @@
 </script>
 
 <script lang="ts">
-  import { tick } from 'svelte'
+  import { tick, untrack } from 'svelte'
   import { tr, locale } from '../tr'
   import { calc } from './calc'
   import { act, bar, find, icons, inside, known, programs, remover, togglePin, wantIcon, windows, type Found, type Known, type Power, type Task } from './host.svelte'
+  import { ask, asked, lately, nameOf as mindName, readMinds, start, type Minds, type Talk as Said } from './minds.svelte'
   import { command, commands, use, used } from './recent'
+  import { isQuestion } from './rich'
   import { pages } from './settings'
+  import Talk from './Talk.svelte'
 
   /** `center`: only the search, until something is written. `run`: opened to write a command. */
   let { onclose, onmenu, center = false, run = false }: { onclose: () => void; onmenu(e: MouseEvent, items: Item[]): void; center?: boolean; run?: boolean } = $props()
@@ -25,6 +28,26 @@
   let text = $state('')
   let chosen = $state(0)
 
+  let minds = $state.raw<Minds | null>(null)
+  if (!untrack(() => run)) readMinds((now) => (minds = now))
+  /** Which of the AIs is on the row: Tab goes to the next one. */
+  let mind = $state(0)
+  let talk = $state<Said | null>(null)
+  let stop = new AbortController()
+  $effect(() => () => stop.abort())
+  function question(to: Said, words: string) {
+    text = ''
+    talk = to
+    stop.abort()
+    stop = new AbortController()
+    void ask(to, words, stop.signal)
+  }
+  function back() {
+    stop.abort()
+    talk = null
+    chosen = 0
+  }
+
   /** Start of the name, initials, start of a word, anywhere. */
   function score(name: string, q: string) {
     const n = name.toLowerCase()
@@ -34,9 +57,9 @@
     if (words.some((w) => w.startsWith(q))) return 2
     return n.includes(q) ? 1 : 0
   }
-  type Kind = 'app' | 'window' | 'page' | 'file' | 'folder' | 'web' | 'power' | 'run' | 'sum'
+  type Kind = 'app' | 'window' | 'page' | 'file' | 'folder' | 'web' | 'power' | 'run' | 'sum' | 'ask'
   /** `path` tells the rows of a group apart, and is what opens. */
-  interface Row { path: string; name: string; kind: Kind; power?: Power; note?: string; app?: Program; window?: Task; icon?: string; copy?: string }
+  interface Row { path: string; name: string; kind: Kind; power?: Power; note?: string; app?: Program; window?: Task; icon?: string; copy?: string; ask?(): void }
   const rank = <T,>(list: T[], name: (item: T) => string, q: string, much: (item: T) => number = () => 0) =>
     list.map((item) => [score(name(item), q), much(item), item] as const).filter(([s]) => s).sort(([a, x], [b, y]) => b - a || y - x).map(([, , item]) => item)
   const appRow = (app: Program): Row => ({ path: app.path, name: app.name, kind: 'app', app })
@@ -52,7 +75,7 @@
   let looking: Promise<unknown> = Promise.resolve()
   const pause = (ms: number) => new Promise((done) => setTimeout(done, ms))
   $effect(() => {
-    const q = query
+    const q = talk ? '' : query
     let old = false
     if (!q) return void ((files = []), (documents = []), (runs = null), (looking = Promise.resolve()))
     const command = known(q).catch(() => null).then((what) => {
@@ -82,11 +105,17 @@
   const site = /^(?:localhost|\d{1,3}(?:\.\d{1,3}){3}|(?:[\w-]+\.)+(?:com|org|net|it|eu|io|dev|app|ai|me|tv|gg|co|uk|de|fr|es|ch|info|edu|gov|local))(?::\d+)?(?:\/\S*)?$/i
   const groups = $derived.by((): [string, Row[]][] => {
     if (!query && run) return [[tr('Last commands'), last.map((c): Row => ({ path: c, name: c, kind: 'run' }))]].filter(([, rows]) => rows.length) as [string, Row[]][]
-    if (!query) return center ? [] : [['', (all ?? []).map(appRow)]]
+    const late = lately()
+    const again: [string, Row[]][] = late ? [[tr('AI'), [{ path: 'again', name: tr('Go back to the talk with {0}', late.name), note: late.turns[0]?.text, kind: 'ask', ask: () => (talk = late) }]]] : []
+    if (!query) return center ? again : [['', (all ?? []).map(appRow)]]
     const q = query.toLowerCase()
     const sum = calc(query, locale === 'it-IT')
     const apps = rank(all ?? [], (p) => p.name, q, (p) => times.get(p.path) ?? 0).slice(0, 8)
     const web: Row = { path: `https://www.google.com/search?q=${encodeURIComponent(query)}`, name: tr('Search “{0}” on the web', query), kind: 'web' }
+    const clear = isQuestion(query)
+    const who = asked(minds)
+    const to = who[mind % who.length]
+    const asks: [string, Row[]] = [tr('AI'), to ? [{ path: 'ask', name: tr('Ask {0}', mindName(to, minds!)), note: who.length > 1 ? tr('Tab for another AI') : clear ? undefined : 'Tab', kind: 'ask', ask: () => question(start(to.id, mindName(to, minds!)), query) }] : []]
     const what = runs?.text === query ? runs.what : null
     const row: Row[] = site.test(query)
       ? [{ path: `${/^(localhost|[\d.]+(:|\/|$))/i.test(query) ? 'http' : 'https'}://${query}`, name: tr('Open {0}', query), kind: 'web' }]
@@ -98,6 +127,7 @@
     const seen = new Set(files.map((f) => f.path.toLowerCase()))
     return ([
       [tr('Result'), sum ? [{ path: '=', name: sum.show, kind: 'sum', copy: sum.copy, note: tr('Enter copies it') }] : []],
+      ...(clear ? [asks] : []),
       ...(first ? [command] : []),
       [tr('Apps'), apps.map(appRow)],
       ...(first || !plain ? [] : [command]),
@@ -107,16 +137,18 @@
       [tr('Files and folders'), files.map((f) => ({ path: f.path, name: f.name, kind: f.folder ? 'folder' : 'file', note: folderOf(f.path) }))],
       [tr('Inside the documents'), documents.filter((p) => !seen.has(p.toLowerCase())).map((p) => ({ path: p, name: nameOf(p), kind: 'file', note: folderOf(p) }))],
       [tr('Web'), [web]],
+      ...(clear ? [] : [asks]),
       ...(plain ? [] : [command]),
     ] as [string, Row[]][]).filter(([, rows]) => rows.length)
   })
   const found = $derived(groups.flatMap(([, rows]) => rows))
-  const glyphs: Record<Kind, string> = { app: 'fa-window-maximize', window: 'fa-window-maximize', page: 'fa-gear', file: 'fa-file', folder: 'fa-folder', web: 'fa-globe', power: '', run: 'fa-terminal', sum: 'fa-calculator' }
+  const glyphs: Record<Kind, string> = { app: 'fa-window-maximize', window: 'fa-window-maximize', page: 'fa-gear', file: 'fa-file', folder: 'fa-folder', web: 'fa-globe', power: '', run: 'fa-terminal', sum: 'fa-calculator', ask: 'fa-robot' }
   const pinned = (p: Program) => bar.pins.find((b) => b.path === p.path || (p.exe && b.exe === p.exe))
   /** `admin`: as administrator, where it makes sense. */
   function go(p: Row | undefined, admin = false) {
     if (!p) return
     if (p.power) return power(p.power)
+    if (p.ask) return p.ask()
     if (p.copy) {
       navigator.clipboard.writeText(p.copy).catch(() => {})
       onclose()
@@ -154,7 +186,21 @@
     else go(p, e.ctrlKey && e.shiftKey)
   }
   function keys(e: KeyboardEvent) {
+    if (talk) {
+      if (e.key !== 'Enter' || e.isComposing) return
+      e.preventDefault()
+      // Alone it asks again what had no answer.
+      const words = query || (talk.why && talk.turns.at(-1)?.mine ? talk.turns.at(-1)!.text : '')
+      if (words && !talk.busy) question(talk, words)
+      return
+    }
+    const row = found.findIndex((p) => p.path === 'ask' && p.kind === 'ask')
     if (e.key === 'Enter') enter(e)
+    else if (e.key === 'Tab' && !e.shiftKey && row >= 0) {
+      // The first time it goes to the row.
+      if (chosen === row) mind++
+      else chosen = row
+    }
     else if (e.key === 'ArrowDown') chosen = Math.min(chosen + 1, found.length - 1)
     else if (e.key === 'ArrowUp') chosen = Math.max(chosen - 1, 0)
     else return
@@ -206,11 +252,12 @@
   }
 </script>
 
-{const hint = $derived(run ? tr('Write a command, a folder or an address') : tr('Search or calculate anything'))}
+{const hint = $derived(talk ? tr('Ask something else') : run ? tr('Write a command, a folder or an address') : tr('Search or calculate anything'))}
 <!-- svelte-ignore a11y_autofocus -->
 <input class={['filter', { center }]} bind:value={text} oninput={() => (chosen = 0)} onkeydown={keys} autofocus spellcheck="false" placeholder={hint} aria-label={hint} {@attach (e) => (e as HTMLInputElement).focus()} />
 <!-- The keyboard always stays in the search box. -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
+{#if talk}<Talk {talk} {onclose} onback={back} onstop={() => stop.abort()} />{:else}
 <div class={['list', { center, empty: center && !found.length }]} onmousedown={(e) => e.preventDefault()}>
   {#each groups as [title, rows] (title)}
     {#if title}<h3>{title}</h3>{/if}
@@ -218,7 +265,7 @@
       {const on = $derived(p === found[chosen])}
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div class={['row', { on }]} oncontextmenu={(e) => menu(e, p)} {@attach picture(p) ? lazy(picture(p)!) : undefined} {@attach follow(on)}>
-        <button class="app" onclick={() => go(p)} title={p.note && !p.window && !p.copy ? p.path : undefined}>
+        <button class="app" onclick={() => go(p)} title={p.note && !p.window && !p.copy && !p.ask ? p.path : undefined}>
           {#if icons[picture(p) ?? '']}<img src={icons[picture(p)!]} alt="" draggable="false" />{:else}<i class="fa-solid {glyphs[p.kind] || p.path}"></i>{/if}<span class={{ sum: p.copy }}>{p.name}{#if p.note}<small>{p.note}</small>{/if}</span>
         </button>
         {#if p.app}
@@ -231,8 +278,8 @@
     {/each}
   {/each}
   {#if !all}<p>{tr('Reading the apps…')}</p>{:else if query && !ready}<p>{tr('The disks are being read for the first time: some files may be missing.')}</p>{/if}
-</div>
-{#if !center}<footer>
+</div>{/if}
+{#if !center && !talk}<footer>
   {#each powers as [what, icon, name] (what)}
     <button class={{ sure: sure === what }} onclick={() => power(what)} onmouseleave={() => (sure = null)} title={name} aria-label={name}>
       <i class="fa-solid {icon}"></i>{#if sure === what}{tr('{0}?', name)}{/if}

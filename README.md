@@ -39,6 +39,16 @@ Changes to the deck, the widgets, the wallpapers and Home Assistant always wait 
 
 Other apps that speak MCP can use it too: the command is `nexus.exe mcp`.
 
+## Ask an AI from the search
+
+Choose who answers in **Studio → Connections → AI**, then write a question in the search of the Win key: the answer arrives right there. You can ask something else, copy it, or go on in the app of that AI. Nothing is sent before you press Enter on the “Ask” row, and Tab brings you to it.
+
+- **Claude** with your own API key.
+- **ChatGPT** with Codex, and **Gemini** with the command of Antigravity, if they are on your PC.
+- **Ollama**, when it’s running: with a model of your PC, what you write stays there.
+
+The key stays on the PC, encrypted by Windows. Nexus keeps no history of the questions. With “AI apps can look” turned on, whoever answers also gets the weather that Nexus shows.
+
 ## Your calendars
 
 In **Studio → Connections → Calendars**, choose those of Home Assistant or paste the iCal link of Google, Outlook, Apple or any other calendar: the steps are written there. The appointments appear in the Calendar widget of the deck and under the clock of the bar: open one to read where it is and its notes. Nexus only reads them.

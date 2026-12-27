@@ -40,6 +40,10 @@ minisign-verify = "0.3"
 base64 = "0.23"
 reqwest = { version = "0.13.5", default-features = false, features = ["native-tls", "blocking", "json"] }
 
+[features]
+# Not in the versions given to others: see `nexus-links/src/chat.rs`.
+claude-plan = ["nexus-links/claude-plan"]
+
 [lints]
 workspace = true
 

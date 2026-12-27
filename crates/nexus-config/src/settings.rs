@@ -49,6 +49,9 @@ pub struct Settings {
     /// What the AI apps of this PC can do with Nexus.
     #[serde(default)]
     pub ai: Ai,
+    /// Who answers the questions written in the search.
+    #[serde(default)]
+    pub ask: Ask,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -62,6 +65,16 @@ pub struct Ai {
     pub acts: bool,
     /// They can also propose changes to Nexus and to the home: the user says yes or no each time.
     pub edits: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Ask {
+    /// Nothing: the search asks no AI.
+    pub favorite: Option<String>,
+    /// The chosen models.
+    pub claude: Option<String>,
+    pub ollama: Option<String>,
 }
 
 fn yes() -> bool {
@@ -115,6 +128,7 @@ impl Settings {
             deck_rests: false,
             black: BTreeSet::new(),
             ai: Ai::default(),
+            ask: Ask::default(),
             extra: Map::new(),
         };
         settings.resize(settings.faders.len().max(FADERS));

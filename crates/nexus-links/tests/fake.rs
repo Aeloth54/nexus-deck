@@ -6,7 +6,9 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get, post};
 use axum::{Json, Router};
-use nexus_links::{Kind, Link, Links, Needs, Phase, Secret, Service, Services, State};
+use nexus_links::{
+    Eyes, Kind, Link, Links, Mind, Needs, Phase, Piece, Secret, Service, Services, State, Turn,
+};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -794,4 +796,106 @@ async fn printers_are_only_read() {
     // Off the pages, it's no longer asked.
     links.configure(Needs::default());
     until(&links, |s| s.printers.is_empty()).await;
+}
+
+#[tokio::test]
+async fn questions_to_an_ai() {
+    let calls = Calls::default();
+    let claude = async |AxumState(calls): AxumState<Calls>,
+                        headers: HeaderMap,
+                        Json(body): Json<Value>| {
+        let key = headers["x-api-key"].to_str().unwrap().to_owned();
+        let bad = key != "chiave";
+        calls.lock().unwrap().push((key, body));
+        if bad {
+            let why = json!({"type": "error", "error": {"type": "authentication_error", "message": "invalid key"}});
+            return (StatusCode::UNAUTHORIZED, why.to_string()).into_response();
+        }
+        let piece = |t: &str| {
+            format!(
+                "event: content_block_delta\ndata: {}\n\n",
+                json!({"type": "content_block_delta", "delta": {"type": "text_delta", "text": t}})
+            )
+        };
+        format!("event: ping\ndata: {{}}\n\n{}{}", piece("Ci"), piece("ao")).into_response()
+    };
+    let ollama = async |AxumState(calls): AxumState<Calls>, Json(body): Json<Value>| {
+        calls.lock().unwrap().push(("ollama".into(), body));
+        // The last line has no end.
+        "{\"message\":{\"content\":\"o\"}}\n{\"message\":{\"content\":\"k\"},\"done\":true}"
+    };
+    let router = Router::new()
+        .route("/v1/messages", post(claude))
+        .route("/api/chat", post(ollama))
+        .route(
+            "/api/tags",
+            get(async || Json(json!({"models": [{"name": "a:latest"}, {"name": "b:7b"}]}))),
+        )
+        .with_state(calls.clone());
+    let address = serve(router).await;
+    let services = Services {
+        claude: format!("http://{address}"),
+        ollama: format!("http://{address}"),
+        ..Services::default()
+    };
+    let links = links("ask", services);
+    let turn = |mine, text: &str| Turn {
+        mine,
+        text: text.into(),
+    };
+    let turns = [turn(true, "uno"), turn(false, "due"), turn(true, "tre")];
+    let facts = Some("È nuvoloso.".into());
+    let eyes = Eyes { facts, nexus: None };
+    let ask = async |mind, model: Option<&str>, turns: &[Turn]| {
+        let (out, mut heard) = tokio::sync::mpsc::channel(99);
+        let done = links.ask(mind, model, turns, &eyes, &out).await;
+        drop(out);
+        let mut all = String::new();
+        while let Some(piece) = heard.recv().await {
+            if let Piece::Text(piece) = piece {
+                all += &piece;
+            }
+        }
+        done.map(|()| all).map_err(|e| e.0)
+    };
+
+    links.set(Secret::ClaudeKey, "altra").unwrap();
+    assert_eq!(
+        ask(Mind::Claude, None, &turns).await,
+        Err("invalid key".into())
+    );
+    links.set(Secret::ClaudeKey, "chiave").unwrap();
+    assert_eq!(links.public(Secret::ClaudeKey), None);
+    assert_eq!(
+        ask(Mind::Claude, Some("haiku"), &turns).await,
+        Ok("Ciao".into())
+    );
+    let sent = calls.lock().unwrap().pop().unwrap().1;
+    assert!(sent["model"].as_str().unwrap().contains("haiku"));
+    assert!(sent["system"].as_str().unwrap().contains("nuvoloso"));
+    assert_eq!(
+        sent["messages"][1],
+        json!({"role": "assistant", "content": "due"})
+    );
+
+    assert_eq!(
+        ask(Mind::Ollama, Some("b:7b"), &turns).await,
+        Ok("ok".into())
+    );
+    let sent = calls.lock().unwrap().pop().unwrap().1;
+    assert_eq!(
+        (&sent["model"], &sent["messages"][0]["role"]),
+        (&json!("b:7b"), &json!("system"))
+    );
+    // A model that was removed: the first there is.
+    ask(Mind::Ollama, Some("z"), &turns).await.unwrap();
+    assert_eq!(calls.lock().unwrap().pop().unwrap().1["model"], "a:latest");
+
+    assert!(
+        ask(Mind::Ollama, None, &turns[..2]).await.is_err(),
+        "no question"
+    );
+    let minds = links.minds().await;
+    assert!(minds[0].ready && minds[3].ready);
+    assert_eq!(minds[3].models[0], ("a:latest".to_owned(), "a".to_owned()));
 }

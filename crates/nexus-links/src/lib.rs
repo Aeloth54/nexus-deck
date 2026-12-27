@@ -6,6 +6,7 @@
 
 mod agenda;
 mod boards;
+mod chat;
 mod commands;
 mod controls;
 mod follow;
@@ -20,6 +21,7 @@ mod weather;
 
 pub use agenda::{Connected, Event, Wanted, local_time};
 pub use boards::Board;
+pub use chat::{Eyes, Mind, Piece, Ready, Turn, in_path};
 pub use commands::Command;
 pub use controls::Control;
 pub use follow::refresh;
@@ -107,6 +109,8 @@ pub struct Services {
     pub spotify_api: String,
     pub geocoding: String,
     pub forecast: String,
+    pub claude: String,
+    pub ollama: String,
 }
 
 impl Default for Services {
@@ -116,6 +120,8 @@ impl Default for Services {
             spotify_api: "https://api.spotify.com/v1".into(),
             geocoding: "https://geocoding-api.open-meteo.com/v1/search".into(),
             forecast: "https://api.open-meteo.com/v1/forecast".into(),
+            claude: "https://api.anthropic.com".into(),
+            ollama: "http://127.0.0.1:11434".into(),
         }
     }
 }

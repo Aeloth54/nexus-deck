@@ -1565,3 +1565,22 @@ fn home_with(all: &[(&str, &str)]) -> nexus_links::State {
         ..Default::default()
     }
 }
+
+#[tokio::test]
+async fn a_question_says_how_it_ended() {
+    let (address, _, _, _, app) = start_app("ask", Host::default(), Audio::fake()).await;
+    let http = reqwest::Client::new();
+    let url = format!("http://{address}/api/ask");
+    let wrong = http.put(&url).json(&json!({ "favorite": "boh" })).send();
+    assert!(!wrong.await.unwrap().status().is_success());
+    let good = http.put(&url).json(&json!({ "favorite": "ollama" })).send();
+    assert!(good.await.unwrap().status().is_success());
+    let chosen = app.desk.settings().borrow().ask.favorite.clone();
+    assert_eq!(chosen.as_deref(), Some("ollama"));
+    // Nothing is asked for real: there is no question.
+    let asked = json!({ "who": "ollama", "turns": [{ "mine": false, "text": "x" }] });
+    let answer = http.post(&url).json(&asked).send().await.unwrap();
+    let text = answer.text().await.unwrap();
+    let last: Value = serde_json::from_str(text.trim()).unwrap();
+    assert!(last["error"].is_string(), "{text}");
+}
