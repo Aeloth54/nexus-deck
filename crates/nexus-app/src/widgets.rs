@@ -3,9 +3,10 @@
 use crate::bar;
 use nexus_audio::wave::{self, Ear, Source};
 use nexus_bar::ground::{self, Ground};
+use nexus_bar::wave::{Look, Wave};
 use nexus_config::{Screens, Widget};
 use std::collections::{HashMap, HashSet};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use webview2_core::HSTRING;
@@ -30,6 +31,10 @@ struct Now {
     sent: HashMap<String, String>,
     /// Someone looks after the waves.
     listening: bool,
+    /// Those drawn here and not by the page of their window, which takes them with it.
+    waves: HashMap<String, Vec<Arc<Wave>>>,
+    /// The last thing heard, for the ones that open later.
+    heard: HashMap<&'static str, wave::Heard>,
 }
 
 impl Grounds {
@@ -49,6 +54,17 @@ impl Now {
         self.sent.remove(label);
         self.ready.remove(label);
         self.handles.remove(label);
+        self.waves.remove(label);
+    }
+
+    fn drawn(&self, label: &str, kind: &str) -> impl Iterator<Item = &Arc<Wave>> {
+        let all = self.waves.get(label).into_iter().flatten();
+        all.filter(move |w| w.look.kind == kind)
+    }
+
+    /// Whether the page has some wave of its own to draw.
+    fn draws(&self, label: &str, kind: &str) -> bool {
+        self.on(label).filter(|w| w.kind == kind).count() > self.drawn(label, kind).count()
     }
 
     fn view(&self, label: &str) -> String {
@@ -293,18 +309,33 @@ fn kind(name: &str) -> Option<Source> {
 }
 
 fn follow(app: &AppHandle, name: &'static str, source: Source, pages: &[String]) -> Ear {
-    let windows: Vec<_> = pages
-        .iter()
-        .filter_map(|l| app.get_webview_window(l))
-        .collect();
+    let window = |l: &String| Some((l.clone(), app.get_webview_window(l)?));
+    let windows: Vec<_> = pages.iter().filter_map(window).collect();
+    let app = app.clone();
     wave::listen(source, move |bars| {
+        let (waves, pages) = {
+            let grounds = app.state::<Grounds>();
+            let mut now = grounds.now();
+            now.heard.insert(name, *bars);
+            let waves = windows
+                .iter()
+                .flat_map(|(l, _)| now.drawn(l, name).cloned());
+            let pages = windows.iter().filter(|(l, _)| now.draws(l, name));
+            (waves.collect::<Vec<_>>(), pages.collect::<Vec<_>>())
+        };
+        for wave in waves {
+            wave.draw(bars);
+        }
+        if pages.is_empty() {
+            return;
+        }
         // A letter for each bar, after the first one of the name.
         let text: String = name
             .chars()
             .take(1)
             .chain(bars.iter().map(|b| char::from(b + b' ')))
             .collect();
-        for window in &windows {
+        for (_, window) in pages {
             let text = text.clone();
             let _ = window.with_webview(move |view| post(&view, text));
         }
@@ -354,6 +385,44 @@ pub fn ground_lift(window: WebviewWindow) {
     let _ = window.run_on_main_thread(move || {
         if let Some(handle) = handle {
             Ground::lift(handle);
+        }
+    });
+}
+
+/// The waves of a page, drawn here instead. The ones it isn't told about stay to it.
+#[tauri::command]
+pub fn ground_waves(window: WebviewWindow, waves: Vec<Look>) {
+    let page = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        let Some(parent) = bar::raw(&page) else {
+            return;
+        };
+        let app = page.app_handle();
+        let label = page.label().to_owned();
+        let (mut old, heard) = {
+            let grounds = app.state::<Grounds>();
+            let mut now = grounds.now();
+            (
+                now.waves.remove(&label).unwrap_or_default(),
+                now.heard.clone(),
+            )
+        };
+        let mut all = Vec::new();
+        for look in waves {
+            if let Some(same) = old.iter().position(|w| w.look == look) {
+                all.push(old.swap_remove(same));
+                continue;
+            }
+            let heard = heard.get(look.kind.as_str()).copied();
+            let heard = heard.unwrap_or([0; wave::BANDS]);
+            all.extend(Wave::open(parent, look, &heard).map(Arc::new));
+        }
+        let ids: Vec<_> = all.iter().map(|w| w.look.id.clone()).collect();
+        app.state::<Grounds>().now().waves.insert(label, all);
+        // After the new ones, or for a moment there would be nothing.
+        old.iter().for_each(|w| w.close());
+        if let Ok(ids) = serde_json::to_string(&ids) {
+            let _ = page.eval(format!("window.nexusDrawn?.({ids})"));
         }
     });
 }

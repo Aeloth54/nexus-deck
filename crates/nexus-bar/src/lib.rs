@@ -25,6 +25,7 @@ pub mod taskbar;
 mod tasks;
 pub mod tray;
 pub mod using;
+pub mod wave;
 pub mod win;
 
 pub use one::{is_open, only_one, quit};

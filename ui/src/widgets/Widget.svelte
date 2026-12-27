@@ -7,6 +7,7 @@
   import { tr } from '../tr'
   import Bars from './Bars.svelte'
   import Clock from './Clock.svelte'
+  import { ground } from './ground.svelte'
   import { full } from './look'
   import Note from './Note.svelte'
   import Stats from './Stats.svelte'
@@ -26,7 +27,7 @@
   {#if widget.kind === 'clock'}<Clock {look} />
   {:else if widget.kind === 'note'}
     <Note id={widget.id} text={widget.text} size={(15 * look.size) / 100} {sample} />
-  {:else if widget.kind === 'sound' || widget.kind === 'voice'}<Bars wave={widget.kind} {look} {sample} />
+  {:else if widget.kind === 'sound' || widget.kind === 'voice'}<Bars wave={widget.kind} {look} {sample} elsewhere={!sample && ground.drawn.includes(widget.id)} />
   {:else if widget.kind === 'stats'}<Stats {look} {sample} />
   {:else if widget.kind === 'agenda'}
     <div class="events" style:zoom={look.size / 100}>{#if events.length}<Events {events} opens={!sample} />{:else}<p>{tr('Nothing planned')}</p>{/if}</div>

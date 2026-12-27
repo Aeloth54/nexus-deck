@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-ground-waves"
+description = "Enables the ground_waves command without any pre-configured scope."
+commands.allow = ["ground_waves"]
+
+[[permission]]
+identifier = "deny-ground-waves"
+description = "Denies the ground_waves command without any pre-configured scope."
+commands.deny = ["ground_waves"]

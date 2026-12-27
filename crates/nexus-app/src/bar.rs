@@ -1187,7 +1187,8 @@ pub fn run(port: u16) -> Outcome<()> {
             bar_remover,
             widgets::ground_state,
             widgets::ground_shape,
-            widgets::ground_lift
+            widgets::ground_lift,
+            widgets::ground_waves
         ])
         .manage(Shared {
             port,

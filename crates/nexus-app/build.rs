@@ -27,11 +27,17 @@ fn main() {
         "ground_state",
         "ground_shape",
         "ground_lift",
+        "ground_waves",
         "ask_state",
         "ask_shape",
         "ask_answer",
     ]);
-    let attributes = tauri_build::Attributes::new().app_manifest(commands);
+    println!("cargo::rerun-if-changed=nexus.manifest");
+    let windows =
+        tauri_build::WindowsAttributes::new().app_manifest(include_str!("nexus.manifest"));
+    let attributes = tauri_build::Attributes::new()
+        .app_manifest(commands)
+        .windows_attributes(windows);
     if let Err(e) = tauri_build::try_build(attributes) {
         println!("cargo::error={e:#}");
     }

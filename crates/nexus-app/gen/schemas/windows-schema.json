@@ -297,6 +297,12 @@
           "markdownDescription": "Enables the ground_state command without any pre-configured scope."
         },
         {
+          "description": "Enables the ground_waves command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-ground-waves",
+          "markdownDescription": "Enables the ground_waves command without any pre-configured scope."
+        },
+        {
           "description": "Denies the ask_answer command without any pre-configured scope.",
           "type": "string",
           "const": "deny-ask-answer",
@@ -469,6 +475,12 @@
           "type": "string",
           "const": "deny-ground-state",
           "markdownDescription": "Denies the ground_state command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the ground_waves command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-ground-waves",
+          "markdownDescription": "Denies the ground_waves command without any pre-configured scope."
         },
         {
           "description": "Default core plugins set.\n#### This default permission set includes:\n\n- `core:path:default`\n- `core:event:default`\n- `core:window:default`\n- `core:webview:default`\n- `core:app:default`\n- `core:image:default`\n- `core:resources:default`\n- `core:menu:default`\n- `core:tray:default`",
