@@ -30,6 +30,6 @@ pub use one::{is_open, only_one, quit};
 pub use strip::{Form, Strip, scale};
 pub use tasks::{
     Task, close, desktop, focus, full_screen, has_keyboard, icon, icon_file, launch, leave, list,
-    minimize, recent, reveal, toggle, used, watch,
+    minimize, recent, reveal, show_above, toggle, used, watch,
 };
 pub use tray::mouse_at;

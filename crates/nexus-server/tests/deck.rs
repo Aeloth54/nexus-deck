@@ -341,7 +341,7 @@ async fn a_phone_gets_in_with_its_key_and_can_be_forgotten() {
             .as_str()
             .unwrap()
             .len(),
-        50
+        62
     );
     let code = next(&mut phone, "waiting").await["code"].clone();
     let asked = app.pairing.subscribe().borrow()[0].clone();
@@ -453,7 +453,7 @@ async fn from_the_tap_to_the_action_on_the_pc() {
         ],
         "only hidden pages that something can open are sent"
     );
-    assert_eq!(layout["build"].as_str().unwrap().len(), 50);
+    assert_eq!(layout["build"].as_str().unwrap().len(), 62);
     assert_eq!(layout["pages"][0]["items"][0]["i"], 1);
     assert!(
         !layout.to_string().contains("echo"),
@@ -1394,4 +1394,174 @@ async fn an_ai_app_sees_and_does_only_what_the_user_lets_it() {
     let sent = http.post(format!("http://{address}/mcp")).json(&note);
     let sent = sent.header("origin", "https://sito.example").send().await;
     assert_eq!(sent.unwrap().status(), 403);
+}
+
+#[tokio::test]
+async fn an_ai_app_changes_things_only_after_a_yes() {
+    use std::sync::Mutex;
+    let asked: Arc<Mutex<Vec<nexus_server::Question>>> = Arc::default();
+    let (yes, seen) = (Arc::new(Mutex::new(Some(false))), asked.clone());
+    let answer = yes.clone();
+    let host = Host {
+        ask: Box::new(move |question| {
+            seen.lock().unwrap().push(question);
+            Box::pin(std::future::ready(*answer.lock().unwrap()))
+        }),
+        ..Host::default()
+    };
+    let (address, _, _, links, app) = start_app("mcp-edits", host, Audio::fake()).await;
+    let http = reqwest::Client::new();
+    let api = async |method: reqwest::Method, path: &str, body: Value| -> (bool, Value) {
+        let sent = http.request(method, format!("http://{address}/api/{path}"));
+        let answer = sent.json(&body).send().await.unwrap();
+        (answer.status().is_success(), answer.json().await.unwrap())
+    };
+    let call = async |name: &str, with: Value| -> (bool, String) {
+        let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": with } });
+        let sent = http.post(format!("http://{address}/mcp"));
+        let sent = sent.header("x-nexus-app", "claude-code").json(&body);
+        let said: Value = sent.send().await.unwrap().json().await.unwrap();
+        let said = &said["result"];
+        let text = said["content"][0]["text"].as_str().unwrap().to_owned();
+        (said["isError"] == false, text)
+    };
+    let put = reqwest::Method::PUT;
+    let post = reqwest::Method::POST;
+    let start = app.desk.raw_config().unwrap().0;
+    let page = json!({ "page": "Lavoro", "new": true, "rows": 2, "columns": 3, "add": [
+        { "what": "app", "target": "notepad" },
+        { "what": "website", "target": "https://example.org/a?b=c", "name": "Sito" },
+        { "what": "page", "target": "Home", "x": 2, "y": 1 },
+        { "what": "volume", "target": "music" }
+    ] });
+
+    // Looking and acting aren't enough.
+    api(put.clone(), "ai", json!({ "on": true, "acts": true })).await;
+    assert!(!call("edit_deck_page", page.clone()).await.0);
+    assert!(asked.lock().unwrap().is_empty());
+    api(put.clone(), "ai", json!({ "on": true, "edits": true })).await;
+
+    // No, and nobody there.
+    for reply in [Some(false), None] {
+        *yes.lock().unwrap() = reply;
+        assert!(!call("edit_deck_page", page.clone()).await.0);
+        assert_eq!(app.desk.raw_config().unwrap().0, start);
+    }
+    let shown = asked.lock().unwrap()[0].clone();
+    assert!(shown.title.contains("Claude") && shown.title.contains("Lavoro"));
+    assert_eq!(shown.lines.len(), 5);
+    assert!(shown.lines[2].contains("https://example.org/a?b=c"));
+
+    *yes.lock().unwrap() = Some(true);
+    let (good, text) = call("edit_deck_page", page.clone()).await;
+    assert!(good, "{text}");
+    let now = app.desk.raw_config().unwrap().0;
+    let made = now["pages"]["Lavoro"]["buttons"].as_array().unwrap();
+    let spots: Vec<_> = made
+        .iter()
+        .map(|b| (b["x"].clone(), b["y"].clone(), b["w"].clone()))
+        .collect();
+    let spot = |x: u32, y: u32, w: u32| (json!(x), json!(y), json!(w));
+    assert_eq!(
+        spots,
+        [spot(0, 0, 1), spot(1, 0, 1), spot(2, 1, 1), spot(0, 1, 2)]
+    );
+    assert_eq!(made[1]["actionType"], "url");
+
+    // What can't be done never reaches the user.
+    let count = asked.lock().unwrap().len();
+    for wrong in [
+        json!({ "page": "Lavoro", "add": [{ "what": "cmd", "target": "del" }] }),
+        json!({ "page": "Lavoro", "add": [{ "what": "website", "target": "file:///c:/a.exe" }] }),
+        json!({ "page": "Lavoro", "add": [{ "what": "page", "target": "Home", "actionType": "cmd" }] }),
+        json!({ "page": "Lavoro", "change": [{ "id": 0, "x": 1 }] }),
+        json!({ "page": "Lavoro", "change": [{ "id": 0, "icon": "https://a.it/x.png" }] }),
+        json!({ "page": "Lavoro", "columns": 1 }),
+        json!({ "page": "Lavoro", "remove": [9] }),
+        json!({ "page": "Boh", "delete": true }),
+        json!({ "page": "Lavoro" }),
+    ] {
+        assert!(!call("edit_deck_page", wrong.clone()).await.0, "{wrong}");
+    }
+    assert_eq!(asked.lock().unwrap().len(), count);
+
+    // Swapped and renamed, then undone from the Studio, one after the other.
+    let swap = json!({ "page": "Lavoro", "remove": [2], "change": [{ "id": 0, "x": 1, "name": "Blocco" }, { "id": 1, "x": 0 }] });
+    assert!(call("edit_deck_page", swap).await.0);
+    let (_, changes) = api(reqwest::Method::GET, "ai/changes", json!({})).await;
+    assert_eq!(changes.as_array().unwrap().len(), 2);
+    let undo = |id: u32| format!("ai/changes/{id}/undo");
+    assert!(
+        !api(post.clone(), &undo(1), json!({})).await.0,
+        "the page changed after that"
+    );
+    assert!(api(post.clone(), &undo(2), json!({})).await.0);
+    assert_eq!(app.desk.raw_config().unwrap().0, now);
+    assert!(api(post.clone(), &undo(1), json!({})).await.0);
+    assert_eq!(app.desk.raw_config().unwrap().0, start);
+    assert!(!api(post.clone(), &undo(1), json!({})).await.0, "only once");
+
+    // The widgets, with what the notes say.
+    let widgets = || app.desk.settings().borrow().widgets.clone();
+    let had = widgets();
+    let add = json!({ "add": [{ "kind": "note", "text": "Latte" }, { "kind": "clock", "look": { "style": "day" } }] });
+    let (good, text) = call("edit_widgets", add).await;
+    assert!(good, "{text}");
+    let made = widgets();
+    assert_eq!(made.len(), had.len() + 2);
+    let note = made.iter().find(|w| w.text == "Latte").unwrap().id.clone();
+    let edit = json!({ "change": [{ "id": note, "text": "Pane", "x": 0.1, "look": { "color": "#112233" } }] });
+    assert!(call("edit_widgets", edit).await.0);
+    let shown = asked.lock().unwrap().last().unwrap().clone();
+    assert!(shown.lines.iter().any(|l| l.contains("Pane")));
+    assert_eq!(
+        widgets().iter().find(|w| w.id == note).unwrap().text,
+        "Pane"
+    );
+    for wrong in [
+        json!({ "add": [{ "kind": "page" }] }),
+        json!({ "change": [{ "id": "boh" }] }),
+        json!({ "change": [{ "id": note, "x": 4 }] }),
+        json!({ "change": [{ "id": note, "look": { "script": "x" } }] }),
+    ] {
+        assert!(!call("edit_widgets", wrong.clone()).await.0, "{wrong}");
+    }
+    let (_, changes) = api(reqwest::Method::GET, "ai/changes", json!({})).await;
+    let last = changes[0]["id"].as_u64().unwrap() as u32;
+    assert!(api(post.clone(), &undo(last), json!({})).await.0);
+    assert_eq!(widgets(), made);
+    assert!(api(post.clone(), &undo(last - 1), json!({})).await.0);
+    assert_eq!(widgets(), had);
+
+    // The home: what is on the pages, without what opens the house.
+    links.pretend(home_with(&[
+        ("light.sala", "off"),
+        ("lock.porta", "locked"),
+    ]));
+    let count = asked.lock().unwrap().len();
+    for wrong in [
+        json!({ "id": "lock.porta", "do": "off" }),
+        json!({ "id": "light.altra", "do": "on" }),
+        json!({ "id": "light.sala", "do": "open" }),
+    ] {
+        assert!(!call("home_control", wrong.clone()).await.0, "{wrong}");
+    }
+    assert_eq!(asked.lock().unwrap().len(), count);
+    // Here Home Assistant isn't real: it gets there after the yes, and stops.
+    let (_, text) = call("home_control", json!({ "id": "light.sala", "do": "on" })).await;
+    assert_eq!(
+        (text.as_str(), asked.lock().unwrap().len()),
+        ("prova", count + 1)
+    );
+}
+
+fn home_with(all: &[(&str, &str)]) -> nexus_links::State {
+    let one = |(id, state): &(&str, &str)| {
+        let entity = nexus_links::Entity::read(id, state, &serde_json::Map::new());
+        ((*id).to_owned(), entity)
+    };
+    nexus_links::State {
+        entities: all.iter().map(one).collect(),
+        ..Default::default()
+    }
 }

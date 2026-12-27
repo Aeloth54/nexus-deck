@@ -27,6 +27,9 @@ fn main() {
         "ground_state",
         "ground_shape",
         "ground_lift",
+        "ask_state",
+        "ask_shape",
+        "ask_answer",
     ]);
     let attributes = tauri_build::Attributes::new().app_manifest(commands);
     if let Err(e) = tauri_build::try_build(attributes) {

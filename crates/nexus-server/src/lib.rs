@@ -2,9 +2,11 @@
 
 mod access;
 mod api;
+mod edits;
 mod gate;
 mod groups;
 mod mcp;
+pub use mcp::APP as AI_APP;
 mod pairing;
 mod phones;
 mod view;
@@ -52,6 +54,10 @@ pub struct App {
     pub host: Host,
     /// Phones with the deck open: address and id → how many connections.
     phones: Mutex<HashMap<(IpAddr, String), usize>>,
+    /// A question of an AI app is on the screen.
+    asking: tokio::sync::Mutex<()>,
+    /// What the AI apps changed, oldest first.
+    changes: Mutex<Vec<edits::Change>>,
 }
 
 /// A connected phone, for as long as this value exists.
@@ -105,6 +111,23 @@ pub struct News {
     pub text: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AiApp {
+    Claude,
+    Codex,
+    Antigravity,
+}
+
+/// What an AI app wants to do, in the user's words.
+#[derive(Debug, Clone, Serialize)]
+pub struct Question {
+    pub title: String,
+    pub lines: Vec<String>,
+}
+
+pub type Answered = std::pin::Pin<Box<dyn Future<Output = Option<bool>> + Send>>;
+
 /// What only the program hosting the server can do.
 pub struct Host {
     /// Start with Windows: `Some` changes it, and it returns how it is now.
@@ -118,9 +141,12 @@ pub struct Host {
     pub trust_local: bool,
     /// Updates. It may block for a few seconds.
     pub update: Box<dyn Fn(Ask) -> Update + Send + Sync>,
-    /// Whether Claude Code knows Nexus: `Some` connects or disconnects it. It blocks for a few
+    /// Whether an AI app knows Nexus: `Some` connects or disconnects it. It blocks for a few
     /// seconds.
-    pub ai: Box<dyn Fn(Option<bool>) -> Result<AiLink, String> + Send + Sync>,
+    pub ai: Box<dyn Fn(AiApp, Option<bool>) -> Result<AiLink, String> + Send + Sync>,
+    /// Asks the user on the PC's screen, for an AI app. `None`: nobody answered. If the future is
+    /// dropped the question goes away.
+    pub ask: Box<dyn Fn(Question) -> Answered + Send + Sync>,
     /// With the tray icon, not started by hand.
     pub installed: bool,
 }
@@ -134,7 +160,8 @@ impl Default for Host {
             home_address: Box::new(|| None),
             trust_local: true,
             update: Box::new(|_| Update::default()),
-            ai: Box::new(|_| Ok(AiLink::Missing)),
+            ai: Box::new(|_, _| Ok(AiLink::Missing)),
+            ask: Box::new(|_| Box::pin(std::future::ready(None))),
             installed: false,
         }
     }
@@ -152,6 +179,8 @@ impl App {
             port,
             host,
             phones: Mutex::default(),
+            asking: Default::default(),
+            changes: Mutex::default(),
         }
     }
 
@@ -222,9 +251,15 @@ struct Ui;
 
 /// Hash of the interface: if it changes, decks already open reload.
 fn ui_build() -> String {
-    let pages = ["index.html", "studio.html", "bar.html", "ground.html"]
-        .into_iter()
-        .filter_map(Ui::get);
+    let pages = [
+        "index.html",
+        "studio.html",
+        "bar.html",
+        "ground.html",
+        "ask.html",
+    ]
+    .into_iter()
+    .filter_map(Ui::get);
     pages
         .flat_map(|f| f.metadata.sha256_hash()[..6].to_vec())
         .map(|b| format!("{b:02x}"))
@@ -270,8 +305,11 @@ async fn guard(mut request: Request, next: Next) -> Response {
         let peer = ConnectInfo(peer.0);
         request.extensions_mut().insert(peer);
     }
-    // The bar and the widgets also talk to the program that holds them.
-    let bar = matches!(request.uri().path(), "/bar.html" | "/ground.html");
+    // The bar, the widgets and the questions also talk to the program that holds them.
+    let bar = matches!(
+        request.uri().path(),
+        "/bar.html" | "/ground.html" | "/ask.html"
+    );
     if !access::same_site(request.headers()) {
         return StatusCode::FORBIDDEN.into_response();
     }

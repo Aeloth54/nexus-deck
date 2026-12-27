@@ -3,15 +3,17 @@
 //!
 //! The older handshake is enough: newer apps fall back to it when `server/discover` is unknown.
 
-use crate::{App, api, view};
+use crate::{AiApp, App, api, edits, view};
+use axum::extract::Path;
 use axum::extract::State;
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use nexus_config::Button;
 use nexus_core::LIGHT;
 use nexus_extras::MediaCommand;
+use nexus_text::tr;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -31,6 +33,8 @@ pub fn router() -> Router<Arc<App>> {
         .route("/mcp", post(message))
         .route("/api/ai", get(now).put(set))
         .route("/api/ai/link", post(link))
+        .route("/api/ai/changes", get(changes))
+        .route("/api/ai/changes/{id}/undo", post(undo))
 }
 
 // ---- The Studio
@@ -49,22 +53,55 @@ async fn set(
 
 #[derive(Deserialize)]
 struct Link {
+    app: AiApp,
     /// Without it nothing changes.
     connect: Option<bool>,
 }
 
-/// Whether Claude Code knows Nexus. It asks Claude Code itself, which takes a few seconds.
+/// Whether that app knows Nexus. It asks the app itself, which takes a few seconds.
 async fn link(
     State(app): State<Arc<App>>,
     Json(new): Json<Link>,
 ) -> Result<Json<Value>, api::Oops> {
-    let state = api::blocking(move || (app.host.ai)(new.connect)).await?;
+    let state = api::blocking(move || (app.host.ai)(new.app, new.connect)).await?;
     Ok(Json(json!(state.map_err(api::oops)?)))
+}
+
+async fn changes(State(app): State<Arc<App>>) -> Json<Value> {
+    Json(json!(edits::list(&app)))
+}
+
+async fn undo(State(app): State<Arc<App>>, Path(id): Path<u64>) -> Result<Json<Value>, api::Oops> {
+    api::blocking(move || edits::undo(&app, id).map_err(api::oops)).await??;
+    Ok(Json(json!({})))
 }
 
 // ---- The protocol
 
-async fn message(State(app): State<Arc<App>>, Json(asked): Json<Value>) -> Response {
+/// Written by `nexus mcp`, with the name the app gave itself.
+pub const APP: &str = "x-nexus-app";
+
+fn who(headers: &HeaderMap) -> String {
+    let name = headers.get(APP).and_then(|v| v.to_str().ok());
+    let name = name.unwrap_or_default().to_lowercase();
+    let known = [
+        ("claude", "Claude"),
+        ("codex", "Codex"),
+        ("chatgpt", "ChatGPT"),
+        ("antigravity", "Antigravity"),
+    ];
+    let known = known.iter().find(|(part, _)| name.contains(part));
+    known.map_or_else(
+        || tr!("An AI app").to_owned(),
+        |(_, shown)| (*shown).to_owned(),
+    )
+}
+
+async fn message(
+    State(app): State<Arc<App>>,
+    headers: HeaderMap,
+    Json(asked): Json<Value>,
+) -> Response {
     // A notification, or an answer to something never asked.
     let (Some(id), Some(method)) = (asked.get("id"), asked["method"].as_str()) else {
         return StatusCode::ACCEPTED.into_response();
@@ -73,7 +110,7 @@ async fn message(State(app): State<Arc<App>>, Json(asked): Json<Value>) -> Respo
         "initialize" => Ok(hello(&asked["params"])),
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({ "tools": tools() })),
-        "tools/call" => call(&app, &asked["params"]).await,
+        "tools/call" => call(&app, &who(&headers), &asked["params"]).await,
         _ => Err((-32601, format!("Unknown method: {method}"))),
     };
     Json(match result {
@@ -103,6 +140,8 @@ struct Tool {
     name: &'static str,
     /// It does something, and doesn't only look.
     acts: bool,
+    /// It asks the user on the screen before changing something.
+    edits: bool,
     about: &'static str,
     /// Its arguments: name, whether it's needed, and what it is.
     takes: fn() -> Vec<(&'static str, bool, Value)>,
@@ -126,30 +165,35 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "pc_status",
         acts: false,
+        edits: false,
         about: "How the PC is now: CPU, GPU and RAM used, music playing, game open, batteries, screens with their brightness.",
         takes: Vec::new,
     },
     Tool {
         name: "list_windows",
         acts: false,
+        edits: false,
         about: "The open windows: id, app, title, which one is in front and which are minimized.",
         takes: Vec::new,
     },
     Tool {
         name: "list_volumes",
         acts: false,
+        edits: false,
         about: "The volumes Nexus moves (master, microphone and groups of apps), from 0 to 100. A group without a level has no app making sound.",
         takes: Vec::new,
     },
     Tool {
         name: "list_deck",
         acts: false,
+        edits: false,
         about: "The pages of the deck on the phone and the names of their buttons.",
         takes: Vec::new,
     },
     Tool {
         name: "calendar",
         acts: false,
+        edits: false,
         about: "The next appointments in the user's calendars, in the time of this PC.",
         takes: || {
             vec![(
@@ -162,24 +206,28 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "weather",
         acts: false,
+        edits: false,
         about: "The weather now and in the next days, in the cities the user follows.",
         takes: Vec::new,
     },
     Tool {
         name: "home_status",
         acts: false,
+        edits: false,
         about: "The Home Assistant items and the 3D printers that the user shows in Nexus, with their state.",
         takes: Vec::new,
     },
     Tool {
         name: "read_notes",
         acts: false,
+        edits: false,
         about: "The text of the notes on the desktop.",
         takes: Vec::new,
     },
     Tool {
         name: "find_apps",
         acts: false,
+        edits: false,
         about: "Looks for installed apps and games by name.",
         takes: || {
             vec![(
@@ -192,12 +240,14 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "open_app",
         acts: true,
+        edits: false,
         about: "Opens an installed app or game, or brings it to the front if it's already open. Use the exact name given by find_apps.",
         takes: || vec![("name", true, json!({ "type": "string" }))],
     },
     Tool {
         name: "place_window",
         acts: true,
+        edits: false,
         about: "Puts an open window on a part of a screen, or minimizes it. The id comes from list_windows, the screen from pc_status.",
         takes: || {
             vec![
@@ -214,6 +264,7 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "set_volume",
         acts: true,
+        edits: false,
         about: "Sets a volume and turns its sound off or on. The id comes from list_volumes.",
         takes: || {
             vec![
@@ -230,6 +281,7 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "music",
         acts: true,
+        edits: false,
         about: "Plays or pauses the music, or goes to the next or previous track.",
         takes: || {
             vec![(
@@ -242,6 +294,7 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "set_brightness",
         acts: true,
+        edits: false,
         about: "Sets the brightness of a screen. The id comes from pc_status; \"all\" is every screen.",
         takes: || {
             vec![
@@ -254,7 +307,122 @@ const TOOLS: &[Tool] = &[
             ]
         },
     },
+    Tool {
+        name: "list_widgets",
+        acts: false,
+        edits: false,
+        about: "The widgets on the desktop: id, kind, screen, where they are as parts of the screen (0 to 1) and how they look.",
+        takes: Vec::new,
+    },
+    Tool {
+        name: "list_wallpapers",
+        acts: false,
+        edits: false,
+        about: "The groups of wallpapers, and which one is in use.",
+        takes: Vec::new,
+    },
+    Tool {
+        name: "find_home_items",
+        acts: false,
+        edits: true,
+        about: "Looks for Home Assistant items by name, id or room, to put them on the deck.",
+        takes: || vec![("name", true, json!({ "type": "string" }))],
+    },
+    Tool {
+        name: "edit_deck_page",
+        acts: false,
+        edits: true,
+        about: "Proposes changes to one page of the deck; the user sees them on the PC's screen and says yes or no, so put everything in a single call. Numbers of the items and sizes come from list_deck. Items without x and y go in the first free place.",
+        takes: page_takes,
+    },
+    Tool {
+        name: "edit_widgets",
+        acts: false,
+        edits: true,
+        about: "Proposes changes to the widgets on the desktop; the user says yes or no on the PC's screen, so put everything in a single call. Ids come from list_widgets, screens from pc_status. x, y, w and h are parts of the screen, from 0 to 1; without them a new widget finds a free place.",
+        takes: widget_takes,
+    },
+    Tool {
+        name: "use_wallpapers",
+        acts: false,
+        edits: true,
+        about: "Proposes to switch to another group of wallpapers; the user says yes or no on the PC's screen. The id comes from list_wallpapers.",
+        takes: || vec![("id", true, json!({ "type": "string" }))],
+    },
+    Tool {
+        name: "home_control",
+        acts: false,
+        edits: true,
+        about: "Proposes to change something at home, among the items in home_status; the user says yes or no on the PC's screen. Give either \"do\" or \"level\".",
+        takes: || {
+            vec![
+                ("id", true, json!({ "type": "string" })),
+                (
+                    "do",
+                    false,
+                    json!({ "type": "string", "enum": ["on", "off", "open", "close", "run"] }),
+                ),
+                (
+                    "level",
+                    false,
+                    json!({ "type": "integer", "minimum": 0, "maximum": 100 }),
+                ),
+            ]
+        },
+    },
 ];
+
+fn list_of(properties: Value, needed: Value) -> Value {
+    let one = json!({ "type": "object", "properties": properties, "required": needed, "additionalProperties": false });
+    json!({ "type": "array", "items": one })
+}
+
+fn page_takes() -> Vec<(&'static str, bool, Value)> {
+    let cell = json!({ "type": "integer", "minimum": 0 });
+    let side = json!({ "type": "integer", "minimum": 1 });
+    let word = json!({ "type": "string" });
+    let icon = json!({ "type": "string", "description": "\"fa-solid fa-NAME\" of Font Awesome 6 or \"mdi:NAME\"" });
+    let target = "app: name from find_apps. website: address. page: its name. home and home_level (a slider): id from home_status or find_home_items. volume: id from list_volumes. brightness: id of a screen or \"all\". pc_load: cpu, gpu or ram. timer: minutes. Others: nothing";
+    let add = json!({
+        "what": { "type": "string", "enum": edits::ITEMS },
+        "target": { "type": "string", "description": target },
+        "name": word, "icon": icon, "x": cell, "y": cell, "w": side, "h": side,
+    });
+    let change = json!({ "id": cell, "name": word, "icon": icon, "x": cell, "y": cell, "w": side, "h": side });
+    vec![
+        ("page", true, word.clone()),
+        (
+            "new",
+            false,
+            json!({ "type": "boolean", "description": "Makes this page" }),
+        ),
+        (
+            "delete",
+            false,
+            json!({ "type": "boolean", "description": "Deletes this page" }),
+        ),
+        ("rows", false, side.clone()),
+        ("columns", false, side.clone()),
+        ("add", false, list_of(add, json!(["what"]))),
+        ("change", false, list_of(change, json!(["id"]))),
+        ("remove", false, json!({ "type": "array", "items": cell })),
+    ]
+}
+
+fn widget_takes() -> Vec<(&'static str, bool, Value)> {
+    let part = json!({ "type": "number", "minimum": 0, "maximum": 1 });
+    let word = json!({ "type": "string" });
+    let look = json!({ "type": "object", "description": "Only what changes. style: clock big, side, stack, day, analog; sound and voice bars, rise, blocks, line, ring; stats rings, bars, numbers. color, accent, second, back: #rrggbb. fill, opacity, size: percentages. round, border: pixels. font: a family of the PC. shadow: none, soft, glow. align: left, center, right. seconds, twelve, date, flip: true or false" });
+    let mut one = json!({ "screen": word, "x": part, "y": part, "w": part, "h": part, "look": look, "text": { "type": "string", "description": "Only for notes" } });
+    let mut add = one.clone();
+    add["kind"] = json!({ "type": "string", "enum": nexus_config::widgets::KINDS });
+    one["id"] = word.clone();
+    vec![
+        ("add", false, list_of(add, json!(["kind"]))),
+        ("change", false, list_of(one, json!(["id"]))),
+        ("remove", false, json!({ "type": "array", "items": word })),
+    ]
+}
 
 fn tools() -> Vec<Value> {
     let one = |t: &Tool| {
@@ -268,28 +436,28 @@ fn tools() -> Vec<Value> {
             "name": t.name,
             "description": t.about,
             "inputSchema": { "type": "object", "properties": known, "required": needed, "additionalProperties": false },
-            "annotations": { "readOnlyHint": !t.acts, "destructiveHint": false },
+            "annotations": { "readOnlyHint": !t.acts && !t.edits, "destructiveHint": false },
         })
     };
     TOOLS.iter().map(one).collect()
 }
 
 /// Written for the AI, so always in English.
-type Said = Result<Value, String>;
+pub(crate) type Said = Result<Value, String>;
 
-async fn call(app: &Arc<App>, params: &Value) -> Result<Value, (i32, String)> {
+async fn call(app: &Arc<App>, who: &str, params: &Value) -> Result<Value, (i32, String)> {
     let name = params["name"].as_str().unwrap_or_default();
     let tool = TOOLS
         .iter()
         .find(|t| t.name == name)
         .ok_or((-32602, format!("Unknown tool: {name}")))?;
     let ai = app.desk.settings().borrow().ai;
-    let said = if !ai.on || (tool.acts && !ai.acts) {
+    let said = if !ai.on || (tool.acts && !ai.acts) || (tool.edits && !ai.edits) {
         Err(OFF.to_owned())
     } else {
         // Never what it was asked with, nor what it answered.
         tracing::info!("an AI app uses {name}");
-        run(app, name, &params["arguments"]).await
+        run(app, who, name, &params["arguments"]).await
     };
     let (text, failed) = match said {
         Ok(Value::String(text)) => (text, false),
@@ -299,7 +467,7 @@ async fn call(app: &Arc<App>, params: &Value) -> Result<Value, (i32, String)> {
     Ok(json!({ "content": [{ "type": "text", "text": text }], "isError": failed }))
 }
 
-async fn run(app: &Arc<App>, name: &str, with: &Value) -> Said {
+async fn run(app: &Arc<App>, who: &str, name: &str, with: &Value) -> Said {
     let text = |key: &str| {
         let found = with[key].as_str().map(str::trim).filter(|t| !t.is_empty());
         found.ok_or(format!("\"{key}\" is missing"))
@@ -384,6 +552,13 @@ async fn run(app: &Arc<App>, name: &str, with: &Value) -> Said {
             desk.set_level(&format!("{LIGHT}{screen}"), level()?, false);
             Ok("Done".into())
         }
+        "list_widgets" => Ok(edits::widgets(app)),
+        "list_wallpapers" => Ok(edits::wallpapers(app)),
+        "find_home_items" => edits::find_home(app, text("name")?).await,
+        "edit_deck_page" => edits::page(app, who, with).await,
+        "edit_widgets" => edits::dress(app, who, with).await,
+        "use_wallpapers" => edits::wallpaper(app, who, text("id")?).await,
+        "home_control" => edits::home(app, who, with).await,
         _ => Err("Not available".into()),
     }
 }
@@ -465,15 +640,18 @@ fn volumes(app: &App) -> Said {
 fn deck(app: &App) -> Said {
     let config = app.desk.config().map_err(|e| e.to_string())?;
     let pages = config.pages().map_err(|e| e.to_string())?;
-    let button = |b: Button| {
+    let button = |(i, b): (usize, Option<Button>)| {
+        let b = b?;
         let inside = b.folder().map(|f| {
             let names = f.buttons.into_iter().flatten().map(|b| b.name);
             names.collect::<Vec<_>>()
         });
-        json!({ "name": b.name, "kind": b.element_type, "folder": inside })
+        Some(
+            json!({ "id": i, "name": b.name, "kind": b.element_type, "x": b.x, "y": b.y, "w": b.w, "h": b.h, "folder": inside }),
+        )
     };
     let page = |(name, page): (&str, nexus_config::Page)| {
-        let buttons = page.buttons.into_iter().flatten().map(button);
+        let buttons = page.buttons.into_iter().enumerate().filter_map(button);
         json!({
             "name": name, "rows": page.rows, "columns": page.cols, "hidden": page.hidden,
             "buttons": buttons.collect::<Vec<_>>(),
@@ -509,11 +687,11 @@ fn home(app: &App) -> Value {
     json!({ "items": items.collect::<Vec<_>>(), "printers": printers })
 }
 
-fn named(program: &Value) -> &str {
+pub(crate) fn named(program: &Value) -> &str {
     program["name"].as_str().unwrap_or_default()
 }
 
-async fn programs(app: &Arc<App>) -> Result<Vec<Value>, String> {
+pub(crate) async fn programs(app: &Arc<App>) -> Result<Vec<Value>, String> {
     if app.desk.apps.is_fake() {
         return Ok(vec![
             json!({ "name": "Notepad", "exe": "", "path": "", "game": false }),

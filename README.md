@@ -31,9 +31,11 @@ Nexus works out the real size of each screen, so the picture continues straight 
 
 ## Claude and your PC
 
-In **Studio → Connections → AI**, press **Connect** next to Claude Code. In new conversations you can ask things like "what's using my PC?", "what do I have tomorrow?" or "lower Spotify and put Chrome on the left".
+In **Studio → Connections → AI**, press **Connect** next to Claude Code, Codex or Antigravity. In new conversations you can ask things like "what's using my PC?", "what do I have tomorrow?" or "lower Spotify and put Chrome on the left", or "make me a page for work".
 
-It's off until you turn it on, and there are two switches: one lets it look, the other lets it act. It can open installed apps, move windows and change volumes, music and brightness; it can't run commands, touch files or turn off the PC. What it reads, window titles included, goes to the company of the AI you use.
+It's off until you turn it on, and there are three switches: to look, to act and to propose changes. It can open installed apps, move windows and change volumes, music and brightness; it can't run commands, touch files or turn off the PC. What it reads, window titles included, goes to the company of the AI you use.
+
+Changes to the deck, the widgets, the wallpapers and Home Assistant always wait for you: a small window on the PC lists what would change, and without your yes nothing happens. Locks, alarms and gates are never among them. You can undo what was changed in Nexus from the same place in the Studio, until Nexus restarts.
 
 Other apps that speak MCP can use it too: the command is `nexus.exe mcp`.
 

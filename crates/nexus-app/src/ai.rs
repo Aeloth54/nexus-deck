@@ -139,11 +139,16 @@ fn claude() -> ClaudeLink {
 
 /// Where its installers put it, then where the terminal would find it.
 pub fn claude_program() -> Option<PathBuf> {
+    in_path("claude")
+}
+
+/// A command the user installed, also in the folder where some put themselves.
+pub fn in_path(name: &str) -> Option<PathBuf> {
     let own = std::env::var_os("USERPROFILE").map(|h| PathBuf::from(h).join(".local/bin"));
     let path = std::env::var_os("PATH").unwrap_or_default();
     own.into_iter()
         .chain(std::env::split_paths(&path))
-        .flat_map(|folder| ["claude.exe", "claude.cmd"].map(|name| folder.join(name)))
+        .flat_map(|folder| ["exe", "cmd"].map(|kind| folder.join(format!("{name}.{kind}"))))
         .find(|file| file.is_file())
 }
 

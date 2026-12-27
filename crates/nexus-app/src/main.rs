@@ -3,6 +3,7 @@
 #![windows_subsystem = "windows"]
 
 mod ai;
+mod ask;
 mod autostart;
 mod bar;
 mod discover;
@@ -140,7 +141,7 @@ async fn start(options: Options) -> Outcome<()> {
     tracing_subscriber::fmt().with_target(false).init();
     let port = options.port;
     let host = Host {
-        ai: Box::new(mcp::claude),
+        ai: Box::new(mcp::link),
         ..Host::default()
     };
     let engine = Engine::open(options, host).await?;

@@ -1,5 +1,6 @@
 //! Nexus as a program: tray icon and Studio window.
 
+use crate::ask;
 use crate::autostart;
 use crate::engine::{Engine, Options, Outcome, PORT, home, own_config};
 use crate::updates::Updates;
@@ -28,17 +29,24 @@ pub fn run(hidden: bool) -> Outcome<()> {
         .device_event_filter(tauri::DeviceEventFilter::Always)
         // A second start opens the Studio of the one already running.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| studio(app)))
+        .manage(ask::Asking::default())
+        .invoke_handler(tauri::generate_handler![
+            ask::ask_state,
+            ask::ask_shape,
+            ask::ask_answer
+        ])
         .setup(move |app| {
             // After the check above: a second start must not touch the log of the first.
             log_file();
-            let handle = app.handle().clone();
+            let (handle, asker) = (app.handle().clone(), app.handle().clone());
             let updates = Updates::default();
             let asked = updates.clone();
             let host = Host {
                 update: Box::new(move |ask| asked.ask(ask)),
                 autostart: Box::new(autostart::set),
                 restart: Box::new(move || restart(&handle)),
-                ai: Box::new(crate::mcp::claude),
+                ai: Box::new(crate::mcp::link),
+                ask: Box::new(move |question| ask::ask(&asker, question)),
                 installed: true,
                 ..Host::default()
             };

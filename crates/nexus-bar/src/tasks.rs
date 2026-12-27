@@ -171,6 +171,24 @@ pub fn watch(mut changed: impl FnMut(Vec<Task>) + Send + 'static) {
     });
 }
 
+/// Shows a window of Nexus above the others, without taking the keyboard from who has it. `at`: x, y,
+/// width and height.
+pub fn show_above(window: isize, [x, y, w, h]: [i32; 4]) {
+    // SAFETY: no pointers; Windows also accepts windows already closed.
+    let _ = unsafe {
+        let flags = SWP_NOACTIVATE | SWP_SHOWWINDOW;
+        SetWindowPos(
+            HWND(window as *mut _),
+            Some(HWND_TOPMOST),
+            x,
+            y,
+            w,
+            h,
+            flags,
+        )
+    };
+}
+
 /// The open windows now, for who doesn't follow them. It blocks.
 pub fn list() -> Vec<Task> {
     // SAFETY: no pointers. If the thread is already set up another way that's fine too.

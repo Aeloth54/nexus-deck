@@ -15,7 +15,7 @@
     obs: { link: Link; host: string | null; password: boolean }
     phone: { link: Link; host: string | null; password: boolean; here: string[]; app: boolean }
     calendars: Connected[]
-    ai: { on: boolean; acts: boolean }
+    ai: { on: boolean; acts: boolean; edits: boolean }
   }
   interface Field { key: string; label: string; now: string | null; secret?: boolean; saved?: boolean; hint?: string }
   interface Service { id: Id; name: string; icon: string; link: Link; on: boolean; about: string; fields: Field[]; steps: string[] }

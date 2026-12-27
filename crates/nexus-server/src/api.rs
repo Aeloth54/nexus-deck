@@ -528,31 +528,32 @@ struct IconOf {
 
 /// Extracts a program's icon and puts it among Nexus' own.
 async fn program_icon(State(app): Shared, Json(IconOf { path }): Json<IconOf>) -> Answer {
-    blocking(move || {
-        if !path.is_file() {
-            return Err(oops(tr!("Program not found")));
-        }
-        let (w, h, points) =
-            menu::icon(&path).ok_or_else(|| oops(tr!("This program has no icon")))?;
-        let picture =
-            image::RgbaImage::from_raw(w, h, points).ok_or_else(|| oops(tr!("Invalid icon")))?;
-        let stem = path
-            .file_stem()
-            .map(|s| s.to_string_lossy().to_lowercase())
-            .unwrap_or_default();
-        let stem: String = stem
-            .chars()
-            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-            .collect();
-        // Many different programs are called "launcher.exe": where they are counts in the name too.
-        let place = path.to_string_lossy().to_lowercase();
-        let name = format!("{stem}-{}.png", nexus_config::store::revision(&place));
-        let folder = app.desk.folder("icons").join("apps");
-        std::fs::create_dir_all(&folder).map_err(oops)?;
-        picture.save(folder.join(&name)).map_err(oops)?;
-        Ok(Json(json!({ "icon": format!("/user-icons/apps/{name}") })))
-    })
-    .await?
+    let icon = blocking(move || icon_of(&app, &path)).await??;
+    Ok(Json(json!({ "icon": icon })))
+}
+
+pub(crate) fn icon_of(app: &App, path: &Path) -> Result<String, Oops> {
+    if !path.is_file() {
+        return Err(oops(tr!("Program not found")));
+    }
+    let (w, h, points) = menu::icon(path).ok_or_else(|| oops(tr!("This program has no icon")))?;
+    let picture =
+        image::RgbaImage::from_raw(w, h, points).ok_or_else(|| oops(tr!("Invalid icon")))?;
+    let stem = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    let stem: String = stem
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    // Many different programs are called "launcher.exe": where they are counts in the name too.
+    let place = path.to_string_lossy().to_lowercase();
+    let name = format!("{stem}-{}.png", nexus_config::store::revision(&place));
+    let folder = app.desk.folder("icons").join("apps");
+    std::fs::create_dir_all(&folder).map_err(oops)?;
+    picture.save(folder.join(&name)).map_err(oops)?;
+    Ok(format!("/user-icons/apps/{name}"))
 }
 
 async fn screens(State(app): Shared) -> Json<Value> {

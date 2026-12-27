@@ -60,6 +60,8 @@ pub struct Ai {
     pub on: bool,
     /// They can also open apps and change volumes, music, windows and brightness.
     pub acts: bool,
+    /// They can also propose changes to Nexus and to the home: the user says yes or no each time.
+    pub edits: bool,
 }
 
 fn yes() -> bool {

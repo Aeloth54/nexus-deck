@@ -433,6 +433,32 @@ impl Desk {
         self.change(|s| s.widgets = widgets::tidy(new, &s.widgets))
     }
 
+    /// Each widget as it was and as it becomes; `None` where there is none. If one is no longer as
+    /// it was, nothing changes.
+    pub fn change_widgets(
+        &self,
+        pairs: &[(Option<Widget>, Option<Widget>)],
+    ) -> Result<(), ConfigError> {
+        self.try_change(|s| {
+            let mut all = s.widgets.clone();
+            for (before, after) in pairs {
+                let id = before.as_ref().or(after.as_ref()).map(|w| &w.id);
+                let at = all.iter().position(|w| Some(&w.id) == id);
+                if at.map(|i| &all[i]) != before.as_ref() {
+                    return Err(ConfigError::Stale);
+                }
+                match (at, after) {
+                    (Some(i), Some(new)) => all[i] = new.clone(),
+                    (Some(i), None) => drop(all.remove(i)),
+                    (None, Some(new)) => all.push(new.clone()),
+                    (None, None) => {}
+                }
+            }
+            s.widgets = widgets::tidy(all, &[]);
+            Ok(())
+        })
+    }
+
     /// What a note says.
     pub fn write_note(&self, id: &str, text: &str) -> Result<(), ConfigError> {
         self.try_change(|s| match widgets::write(&mut s.widgets, id, text) {
