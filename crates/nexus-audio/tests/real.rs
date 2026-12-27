@@ -2,7 +2,7 @@
 //! them by hand: `cargo test -p nexus-audio -- --ignored`.
 #![allow(clippy::unwrap_used)]
 
-use nexus_audio::{Audio, Channel, State, Target};
+use nexus_audio::{Audio, Channel, Habits, State, Target};
 use std::{collections::HashMap, time::Duration};
 use tokio::{sync::watch, time::timeout};
 use windows::Win32::Media::Audio::*;
@@ -62,7 +62,7 @@ async fn the_volume_of_an_app_follows_the_channel() {
     let exe = exe.file_name().unwrap().to_str().unwrap().to_lowercase();
     let audio = Audio::start();
     let targets = [("prova".to_owned(), Target::Apps(vec![exe]))].into();
-    audio.configure(targets, HashMap::new());
+    audio.configure(targets, HashMap::new(), Habits::default());
     let mut state = audio.subscribe();
 
     // The value chosen with the app closed holds when it opens.

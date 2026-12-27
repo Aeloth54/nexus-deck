@@ -4,6 +4,7 @@
   import Icon from '../Icon.svelte'
   import { mute, pc, toast } from '../link.svelte'
   import { openMenu, type Entry } from './context.svelte'
+  import Habits from './Habits.svelte'
   import IconPicker from './IconPicker.svelte'
   import Level from './Level.svelte'
   import ProgramPicker, { type Program } from './ProgramPicker.svelte'
@@ -152,6 +153,7 @@
     {/each}
   </ol>
   <button onclick={create}><i class="fa-solid fa-plus"></i> {tr('New group')}</button>
+  <Habits />
 {/if}
 
 {#if adding && open}<ProgramPicker onclose={() => (adding = false)} onpick={(p) => p.exe && setApps(open, [...members(open), p.exe])} />{/if}

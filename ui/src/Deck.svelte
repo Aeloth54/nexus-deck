@@ -13,10 +13,14 @@
   import Tiles from './Tiles.svelte'
   import Dictation from './Dictation.svelte'
   import { dictation } from './dictate.svelte'
+  import Touchpad from './Touchpad.svelte'
+  import { pad } from './pad.svelte'
+  import { tint } from './tint.svelte'
   import Voice from './Voice.svelte'
   import { closeVoice, voice } from './speech.svelte'
 
   connect()
+  tint(() => pc.tint)
 
   /** The Mixer isn't a page of the configuration: none can have this name. */
   const MIXER = '\0mixer'
@@ -115,7 +119,7 @@
   }
 </script>
 
-<svelte:window oncontextmenu={(e) => e.preventDefault()} onkeydown={(e) => e.key === 'Escape' && (closeVoice(), (open = pc.picker = null))} onpointermove={move} onpointerup={up} onpointercancel={up} />
+<svelte:window oncontextmenu={(e) => e.preventDefault()} onkeydown={(e) => e.key === 'Escape' && (closeVoice(), (pad.open = false), (open = pc.picker = null))} onpointermove={move} onpointerup={up} onpointercancel={up} />
 
 <header>
   <nav>
@@ -175,6 +179,7 @@
   </main>
   {#if pc.panelFor}<Home />{/if}
   {#if voice.open}<Voice />{/if}
+  {#if pad.open}<Touchpad />{/if}
   {#if dictation.open}<Dictation />{/if}
   {#if pc.cameraFor}
     <div class="cam" role="dialog" aria-label={tr('Camera')}>
@@ -213,6 +218,11 @@
 {/snippet}
 
 <style>
+  :global(html.tint body) {
+    background:
+      radial-gradient(90% 110% at 0% 100%, color-mix(in srgb, var(--gold) 26%, transparent), transparent 70%),
+      radial-gradient(90% 110% at 100% 0%, color-mix(in srgb, var(--glow) 22%, transparent), transparent 70%), var(--bg);
+  }
   header { height: var(--bar); display: flex; align-items: center; gap: 14px; padding: 0 14px; }
   nav { display: flex; gap: 4px; flex: 1; min-width: 0; }
   nav button { height: var(--bar); padding: 0 12px; color: var(--dim); font-weight: 500; position: relative; }

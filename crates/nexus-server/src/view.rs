@@ -105,6 +105,9 @@ pub struct Extra {
     /// Executable of the app: the button shows whether it's running.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub app: Option<String>,
+    /// The scene it starts: the button shows whether it's the last one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scene: Option<String>,
     /// Home Assistant entity or OBS command whose state is shown.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub entity: Option<String>,
@@ -187,6 +190,9 @@ fn extra(b: &Button) -> Extra {
         alt,
         hold: b.app().is_some() || other("holdAction"),
         app: b.app(),
+        scene: (b.element_type == "button" && b.action_type == "scene")
+            .then(|| b.action_value.trim().to_owned())
+            .filter(|s| !s.is_empty()),
     }
 }
 

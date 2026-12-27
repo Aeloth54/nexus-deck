@@ -2,7 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
-pub const KINDS: [&str; 6] = ["clock", "note", "sound", "voice", "stats", "agenda"];
+pub const KINDS: [&str; 7] = [
+    "clock", "note", "sound", "voice", "stats", "agenda", "lyrics",
+];
 /// How many there can be, on all the screens.
 const MOST: usize = 40;
 const TEXT_MOST: usize = 20_000;
@@ -64,6 +66,8 @@ pub struct Look {
     pub gain: Option<i32>,
     /// From the top down.
     pub flip: Option<bool>,
+    /// The accent is the color of the music.
+    pub tint: Option<bool>,
 }
 
 impl Look {

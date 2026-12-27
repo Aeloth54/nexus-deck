@@ -1,4 +1,5 @@
 // The game profiles: what happens when a game starts and when it closes.
+import { pc } from '../link.svelte'
 import { locale, tr } from '../tr'
 import { actions, systems } from './catalog'
 import { house, refresh } from './home.svelte'
@@ -118,7 +119,7 @@ export function names() {
 const icons: Record<string, string> = {
   exe: 'window-maximize', url: 'globe', open_folder: 'folder', keys: 'keyboard', game_keys: 'gamepad', type_text: 'pen', system: 'desktop',
   wallpapers: 'image', change_page: 'table-cells-large', home_assistant: 'house', obs: 'video', cycle_audio_device: 'headphones', cmd: 'terminal', powershell: 'terminal',
-  sequence: 'list-ol', action_chain: 'list-ol',
+  scene: 'clapperboard', sequence: 'list-ol', action_chain: 'list-ol',
 }
 export const iconOf = (s: Step) => `fa-solid fa-${icons[s.type] ?? 'bolt'}`
 export function describe(s: Step): string {
@@ -135,6 +136,7 @@ export function describe(s: Step): string {
   if (s.type === 'system') return systems.find(([k]) => k === v)?.[1] ?? v
   if (s.type === 'change_page') return tr('Go to {0}', v)
   if (s.type === 'wallpapers') return v === 'next' ? tr('Wallpapers: next pictures') : tr('Wallpapers: {0}', walls.sets.find((w) => w.id === v)?.name ?? tr('a group'))
+  if (s.type === 'scene') return tr('Scene: {0}', pc.scenes.list.find((n) => n.id === v)?.name ?? tr('one that no longer exists'))
   if (s.type === 'home_assistant') return house.list.find((e) => e.id === v)?.name ?? v
   return `${plain}: ${v}`
 }

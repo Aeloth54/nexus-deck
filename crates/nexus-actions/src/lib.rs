@@ -1,6 +1,7 @@
 //! What a button does. `plan` decides (without effects, so it's easy to test), `run` carries it
 //! out.
 
+pub mod hand;
 mod keyboard;
 
 pub use keyboard::{Combo, Scan};
@@ -63,6 +64,12 @@ pub enum Action {
     MonitorOff,
     /// The PC stays awake, or can sleep again.
     KeepAwake,
+    /// Starts a scene, by its id.
+    Scene(String),
+    /// Copies the text inside a piece of the screen.
+    ScreenText,
+    /// Copies a color of the screen.
+    ScreenColor,
     ToggleWifi,
     ToggleBluetooth,
     Chain(Vec<Step>),
@@ -223,6 +230,7 @@ pub fn plan(button: &Button) -> Result<Action, ActionError> {
         "open_folder" => Err(ActionError::NoFolder),
         "wallpapers" if value == "next" => Ok(Action::NextWallpaper),
         "wallpapers" => Ok(Action::Wallpapers(value.into())),
+        "scene" => Ok(Action::Scene(value.into())),
         "keys" => keyboard::combos(value).map(Action::Keys),
         "game_keys" | "stratagem" | "directinput" | "scancode_key" => Ok(Action::GameKeys {
             scans: keyboard::scans(value)?,
@@ -261,6 +269,8 @@ pub fn plan(button: &Button) -> Result<Action, ActionError> {
             "empty_recycle_bin" => Ok(Action::EmptyBin),
             "monitor_off" => Ok(Action::MonitorOff),
             "keep_awake" => Ok(Action::KeepAwake),
+            "screen_text" => Ok(Action::ScreenText),
+            "screen_color" => Ok(Action::ScreenColor),
             "toggle_wifi" => Ok(Action::ToggleWifi),
             "toggle_bluetooth" => Ok(Action::ToggleBluetooth),
             "screenshot" => keyboard::combos("win+shift+s").map(Action::Keys),
@@ -336,6 +346,9 @@ pub fn run(action: &Action) -> Result<(), ActionError> {
         | Action::Wallpapers(_)
         | Action::PhoneScreen(_)
         | Action::KeepAwake
+        | Action::Scene(_)
+        | Action::ScreenText
+        | Action::ScreenColor
         | Action::Chain(_)
         | Action::ToggleMicMute
         | Action::NextOutput

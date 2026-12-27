@@ -25,6 +25,8 @@ pub struct Media {
     pub cover: Option<String>,
     /// Dominant color of the cover, readable on dark.
     pub accent: Option<String>,
+    /// The one that goes with it.
+    pub second: Option<String>,
     pub time: Option<Timeline>,
 }
 
@@ -244,13 +246,14 @@ fn read(session: &Session, app: &str, covers: &mut Covers, images: &Images) -> W
     let title = properties.Title()?.to_string_lossy();
     let artist = properties.Artist()?.to_string_lossy();
     let playing = playing(session);
-    let (cover, accent) = covers.of(&format!("{app}\n{title}\n{artist}"), &properties, images);
+    let (cover, colors) = covers.of(&format!("{app}\n{title}\n{artist}"), &properties, images);
     Ok(Media {
         title,
         artist,
         playing,
         cover,
-        accent,
+        accent: colors.as_ref().map(|(first, _)| first.clone()),
+        second: colors.map(|(_, second)| second),
         time: timeline(session, playing).ok().flatten(),
     })
 }
@@ -280,7 +283,8 @@ fn now() -> i64 {
         .map_or(0, |d| d.as_millis() as i64)
 }
 
-type Cover = (Option<String>, Option<String>);
+type Colors = (String, String);
+type Cover = (Option<String>, Option<Colors>);
 
 /// The covers of the latest tracks: going back doesn't read them again.
 #[derive(Default)]
@@ -305,7 +309,7 @@ impl Covers {
         if let Some(image) = thumbnail(properties) {
             let image = without_bars(image);
             if let Some(id) = images.put(&image, COVER_SIDE) {
-                let cover = (Some(id), accent(&image));
+                let cover = (Some(id), colors(&image));
                 self.known.push_back((song.into(), cover.clone()));
                 if self.known.len() > 12 {
                     self.known.pop_front();
@@ -362,8 +366,9 @@ fn without_bars(image: DynamicImage) -> DynamicImage {
     }
 }
 
-/// The most present vivid color, lightened as needed. `None` if the cover is gray.
-fn accent(image: &DynamicImage) -> Option<String> {
+/// The most present vivid color, lightened as needed, and another one: the second of the cover, or
+/// one close to the first. `None` if the cover is gray.
+fn colors(image: &DynamicImage) -> Option<Colors> {
     let mut hues = [(0f32, 0f32, 0f32); 24];
     for pixel in image.thumbnail(48, 48).into_rgb8().pixels() {
         let [r, g, b] = pixel.0.map(|c| f32::from(c) / 255.0);
@@ -387,22 +392,35 @@ fn accent(image: &DynamicImage) -> Option<String> {
             slot.2 + weight * delta / max,
         );
     }
-    let (weight, hue, saturation) = hues.into_iter().max_by(|a, b| a.0.total_cmp(&b.0))?;
+    let most = |a: &(usize, _), b: &(usize, _)| {
+        let of = |i: usize| hues[i].0;
+        of(a.0).total_cmp(&of(b.0))
+    };
+    let (at, (weight, hue, saturation)) = hues.into_iter().enumerate().max_by(most)?;
     if weight < 8.0 {
         return None;
     }
-    let (hue, saturation, value) = (hue / weight, (saturation / weight).min(0.62), 0.92);
+    // Far enough to be seen as another color.
+    let far = |i: usize| i.abs_diff(at).min(24 - i.abs_diff(at)) >= 3;
+    let other = hues.into_iter().enumerate().filter(|(i, _)| far(*i));
+    let other = other.max_by(most).map(|(_, slot)| slot);
+    let first = (hue / weight, saturation / weight);
+    let second = match other {
+        Some((w, hue, saturation)) if w >= weight * 0.2 && w >= 8.0 => (hue / w, saturation / w),
+        _ => (first.0 + 0.8, first.1),
+    };
+    Some((hex(first), hex(second)))
+}
+
+fn hex((hue, saturation): (f32, f32)) -> String {
+    let (saturation, value) = (saturation.min(0.62), 0.92);
     let channel = |n: f32| {
         let k = (n + hue).rem_euclid(6.0);
         let c = value - value * saturation * k.min(4.0 - k).clamp(0.0, 1.0);
         (c * 255.0).round() as u8
     };
-    Some(format!(
-        "#{:02x}{:02x}{:02x}",
-        channel(5.0),
-        channel(3.0),
-        channel(1.0)
-    ))
+    let [r, g, b] = [5.0, 3.0, 1.0].map(channel);
+    format!("#{r:02x}{g:02x}{b:02x}")
 }
 
 #[cfg(test)]
@@ -442,12 +460,26 @@ mod tests {
         });
         let cover = without_bars(cover.into());
         assert_eq!(cover.dimensions(), (60, 60));
-        let color = accent(&cover).unwrap();
+        let (color, second) = colors(&cover).unwrap();
+        assert_ne!(color, second);
         let red = u8::from_str_radix(&color[1..3], 16).unwrap();
         let green = u8::from_str_radix(&color[3..5], 16).unwrap();
         assert!(red > 220 && green < 120, "{color}");
         let gray = RgbImage::from_pixel(60, 60, Rgb([90, 90, 90]));
-        assert_eq!(accent(&gray.into()), None);
+        assert_eq!(colors(&gray.into()), None);
+        let two = RgbImage::from_fn(60, 60, |x, _| {
+            if x < 40 {
+                Rgb([30, 60, 200])
+            } else {
+                Rgb([230, 200, 20])
+            }
+        });
+        let (blue, yellow) = colors(&two.into()).unwrap();
+        let part = |c: &str, at: usize| u8::from_str_radix(&c[at..at + 2], 16).unwrap();
+        assert!(
+            part(&blue, 5) > 220 && part(&yellow, 5) < 120,
+            "{blue} {yellow}"
+        );
     }
 
     #[test]

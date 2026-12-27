@@ -145,7 +145,7 @@ fn inside(r: RECT, p: POINT, more: i32) -> bool {
 }
 
 /// What can be seen of a window: Windows counts the shadow at its sides too.
-fn seen(window: HWND) -> Option<RECT> {
+pub(crate) fn seen(window: HWND) -> Option<RECT> {
     let mut r = RECT::default();
     let size = size_of::<RECT>() as u32;
     // SAFETY: a pointer valid for the call, with its size.
@@ -166,7 +166,7 @@ fn whole(window: HWND) -> Option<RECT> {
     unsafe { GetWindowRect(window, &mut r) }.ok().map(|()| r)
 }
 
-fn size(r: RECT) -> (i32, i32) {
+pub(crate) fn size(r: RECT) -> (i32, i32) {
     (r.right - r.left, r.bottom - r.top)
 }
 

@@ -164,7 +164,7 @@ fn input(key: u16, scan: u16, flags: KEYBD_EVENT_FLAGS) -> INPUT {
     }
 }
 
-fn send(inputs: &[INPUT]) -> Result<(), ActionError> {
+pub(crate) fn send(inputs: &[INPUT]) -> Result<(), ActionError> {
     // SAFETY: the declared size is the size of the structure.
     let sent = unsafe { SendInput(inputs, size_of::<INPUT>() as i32) };
     if sent as usize == inputs.len() {

@@ -6,4 +6,8 @@
         <item name="android:colorAccent">#6fb4f8</item>
         <item name="android:windowLayoutInDisplayCutoutMode">always</item>
     </style>
+    <style name="Sheet" parent="android:Theme.Material.Dialog.NoActionBar">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:colorAccent">#6fb4f8</item>
+    </style>
 </resources>

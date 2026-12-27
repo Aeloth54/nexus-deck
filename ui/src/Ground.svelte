@@ -2,7 +2,7 @@
 <script lang="ts">
   import { connect, pc } from './link.svelte'
   import { ground, lift, shape, start, waves } from './widgets/ground.svelte'
-  import { fitting, full } from './widgets/look'
+  import { fitting, full, tinted } from './widgets/look'
   import Widget from './widgets/Widget.svelte'
   import type { Widget as Item } from './widgets/widgets'
 
@@ -17,7 +17,7 @@
     const canvas = places[item.id]?.querySelector('canvas')
     // Below another widget it stays in the page: the ones of Nexus are above everything.
     if ((item.kind !== 'sound' && item.kind !== 'voice') || !canvas || ground.widgets.slice(index + 1).some((other) => over(item, other))) return []
-    const look = full(item)
+    const look = tinted(full(item), pc.media)
     const px = (n: number) => Math.round(n * devicePixelRatio)
     const box = places[item.id].getBoundingClientRect(), inside = canvas.getBoundingClientRect()
     const [left, top] = [px(box.left + look.border), px(box.top + look.border)]

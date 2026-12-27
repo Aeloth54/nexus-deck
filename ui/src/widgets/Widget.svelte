@@ -8,14 +8,15 @@
   import Bars from './Bars.svelte'
   import Clock from './Clock.svelte'
   import { ground } from './ground.svelte'
-  import { full } from './look'
+  import { full, tinted } from './look'
   import Note from './Note.svelte'
   import Stats from './Stats.svelte'
   import type { Widget } from './widgets'
+  import Words from '../Words.svelte'
 
   /** `sample`: only to look at, in the Studio. */
   let { widget, sample = false }: { widget: Widget; sample?: boolean } = $props()
-  const look = $derived(full(widget))
+  const look = $derived(tinted(full(widget), pc.media))
   const events = $derived(widget.kind === 'agenda' ? coming(pc.events, clock.now).slice(0, 12) : [])
 </script>
 
@@ -29,6 +30,7 @@
     <Note id={widget.id} text={widget.text} size={(15 * look.size) / 100} {sample} />
   {:else if widget.kind === 'sound' || widget.kind === 'voice'}<Bars wave={widget.kind} {look} {sample} elsewhere={!sample && ground.drawn.includes(widget.id)} />
   {:else if widget.kind === 'stats'}<Stats {look} {sample} />
+  {:else if widget.kind === 'lyrics'}<div class="lyrics" style:font-size="{(22 * look.size) / 100}px"><Words {sample} one={look.style === 'one'} /></div>
   {:else if widget.kind === 'agenda'}
     <div class="events" style:zoom={look.size / 100}>{#if events.length}<Events {events} opens={!sample} />{:else}<p>{tr('Nothing planned')}</p>{/if}</div>
   {/if}
@@ -49,6 +51,7 @@
   .soft :global(:is(canvas, svg)) { filter: drop-shadow(0 1px 4px rgb(0 0 0 / 0.45)); }
   .glow { text-shadow: 0 0 0.5em color-mix(in srgb, var(--accent) 75%, transparent); }
   .glow :global(:is(canvas, svg)) { filter: drop-shadow(0 0 6px var(--accent)); }
+  .lyrics { height: 100%; --sung: var(--accent); }
   .events { height: 100%; overflow-y: auto; scrollbar-width: none; }
   .events p { color: var(--dim); }
 </style>

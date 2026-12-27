@@ -5,7 +5,10 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.ActivityManager
 import android.app.AlertDialog
+import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -14,6 +17,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -37,13 +41,13 @@ import android.widget.Switch
 import android.widget.TextClock
 import android.widget.TextView
 import android.widget.Toast
-import org.json.JSONArray
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
+import org.json.JSONArray
 
 /**
  * The dashboard is the PC's web page, unchanged. Here is only what a page can't do: finding the
@@ -368,6 +372,13 @@ class MainActivity : Activity() {
         fun enter(nonce: String): String {
             val key = current?.key ?: return ""
             return if (NONCE.matches(nonce)) sign(key, "enter:$nonce") else ""
+        }
+
+        /** A text, a link or a file from the PC. */
+        @JavascriptInterface
+        fun take(what: String) = runOnUiThread {
+            val from = loaded ?: return@runOnUiThread
+            Gift.read(what)?.let { got(from, it) }
         }
 
         /** The PC approved the phone. */
@@ -769,6 +780,7 @@ class MainActivity : Activity() {
     }
 
     private fun openPanel() {
+        gifts.clear()
         panel.removeAllViews()
         val names = LinearLayout(this)
         pcs.forEachIndexed { i, pc ->
@@ -852,6 +864,78 @@ class MainActivity : Activity() {
         panel.animate().translationY(0f).setDuration(160).start()
     }
 
+    // What the PC gives
+
+    private class Got(val gift: Gift) {
+        var file: Uri? = null
+        var failed = false
+    }
+
+    private val gifts = ArrayDeque<Got>()
+
+    private fun got(from: String, gift: Gift) {
+        if (gifts.any { it.gift.id == gift.id }) return
+        val got = Got(gift)
+        gifts.addLast(got)
+        while (gifts.size > 4) gifts.removeFirst()
+        if (gift.kind == "text") copy(gift.text)
+        if (gift.kind == "file") work.execute {
+            try {
+                got.file = Give(applicationContext, me).take(from, gift)
+            } catch (e: Exception) {
+                android.util.Log.w("nexus", "a file from the PC", e)
+                got.failed = true
+            }
+            runOnUiThread { if (!isDestroyed && got in gifts) showGifts() }
+        }
+        showGifts()
+    }
+
+    private fun copy(words: String) =
+        getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Nexus", words))
+
+    private fun showGifts() {
+        panel.removeAllViews()
+        val bar = root.rootWindowInsets?.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars())?.top ?: 0
+        panel.setPadding(dp(28), bar + dp(12), dp(28), dp(16))
+        gifts.forEach { got ->
+            val gift = got.gift
+            val words = when {
+                gift.kind == "text" -> getString(R.string.gift_copied, gift.text.replace('\n', ' ').take(120))
+                gift.kind == "link" -> gift.text.take(120)
+                got.failed -> getString(R.string.gift_failed, gift.name)
+                got.file == null -> getString(R.string.gift_coming, gift.name)
+                else -> getString(R.string.gift_file, gift.name)
+            }
+            val said = text(words).apply {
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
+            }
+            panel.addView(LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                minimumHeight = dp(56)
+                put(said, weight = 1f)
+                if (gift.kind == "link") put(button(getString(R.string.gift_copy)) { copy(gift.text) }, left = 12)
+                val open = if (gift.kind == "link") Uri.parse(gift.text) else got.file
+                if (open != null) put(button(getString(R.string.open), main = true) { show(open) }, left = 8)
+            }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        }
+        panel.addView(line(button(getString(R.string.close), tap = ::closePanel)))
+        panel.visibility = View.VISIBLE
+    }
+
+    private fun show(what: Uri) {
+        closePanel()
+        pause()
+        val open = Intent(Intent.ACTION_VIEW)
+        if (what.scheme == "content") open.setDataAndType(what, contentResolver.getType(what)) else open.data = what
+        try {
+            startActivity(open.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, getString(R.string.gift_no_app), Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun showSettings() {
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -920,6 +1004,7 @@ class MainActivity : Activity() {
 
     private fun closePanel() {
         panel.visibility = View.GONE
+        gifts.clear()
     }
 
     /** From 1 to 100, only for this app. 0: the phone's own. */

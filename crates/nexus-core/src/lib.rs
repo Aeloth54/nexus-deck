@@ -2,17 +2,19 @@
 
 mod rules;
 mod runner;
+mod scenes;
 
 pub use nexus_apps::now_ms;
 use nexus_text::tr;
 pub use rules::Rules;
 pub use runner::Runner;
+pub use scenes::{Run, Stage};
 
 use nexus_actions::{Action, ActionError};
 use nexus_apps::{Apps, Exe, Playing};
-use nexus_audio::{APP, Audio, MASTER, MIC, Target, Targets};
+use nexus_audio::{APP, Audio, Habits, Hush, MASTER, MIC, Target, Targets};
 use nexus_config::{
-    ALWAYS, Button, Config, ConfigError, FADERS_MAX, Settings, Widget, store, widgets,
+    ALWAYS, Button, Config, ConfigError, FADERS_MAX, Settings, Volumes, Widget, store, widgets,
 };
 use nexus_extras::{Extras, Needs, Radio, sensors};
 use nexus_faders::Faders;
@@ -197,6 +199,7 @@ impl Desk {
                 screens: screens.clone(),
                 use_set: Arc::new(use_set),
                 awake: Arc::new(awake),
+                scenes: scenes::Scenes::new(settings.clone()),
                 chains: Arc::default(),
             },
             links,
@@ -484,6 +487,22 @@ impl Desk {
         self.change(|s| s.deck_rests = on)
     }
 
+    pub fn set_hours(&self, on: bool) -> Result<(), ConfigError> {
+        self.change(|s| s.hours = on)
+    }
+
+    pub fn set_tint(&self, on: bool) -> Result<(), ConfigError> {
+        self.change(|s| s.tint = on)
+    }
+
+    pub fn set_sound(&self, sound: Volumes) -> Result<(), ConfigError> {
+        self.change(|s| s.sound = sound)
+    }
+
+    pub fn set_share(&self, on: bool) -> Result<(), ConfigError> {
+        self.change(|s| s.share = on)
+    }
+
     /// Whether that screen is covered in black instead of being turned off.
     pub fn set_black(&self, screen: &str, on: bool) -> Result<(), ConfigError> {
         self.change(|s| {
@@ -562,6 +581,44 @@ impl Desk {
 
     pub fn set_pins(&self, pins: Vec<nexus_config::Pin>) -> Result<(), ConfigError> {
         self.change(|s| s.bar.pins = pins)
+    }
+
+    /// The user takes the text of a piece of the screen, or a color: what to tell them.
+    pub async fn take(&self, color: bool) -> Result<Option<String>, ActionError> {
+        self.runner.taken(color).await
+    }
+
+    pub fn set_texts(&self, texts: Vec<nexus_config::Ready>) -> Result<(), ConfigError> {
+        self.change(|s| s.texts = nexus_config::Ready::tidy(texts))
+    }
+
+    pub fn set_scenes(&self, scenes: Vec<nexus_config::Scene>) -> Result<(), ConfigError> {
+        self.change(|s| s.scenes = nexus_config::Scene::tidy(scenes))
+    }
+
+    /// How the PC is now, to make a scene of it.
+    pub async fn scene_now(&self) -> Result<nexus_config::Scene, ActionError> {
+        self.runner.scene_now().await
+    }
+
+    /// `only`: one step of the last scene, again.
+    pub async fn start_scene(&self, id: &str, only: Option<usize>) -> Result<(), ActionError> {
+        self.runner.scene(id, only).await
+    }
+
+    /// The PC as it was before the last scene.
+    pub async fn scene_back(&self) -> Result<(), ActionError> {
+        self.runner.scene_back().await
+    }
+
+    /// The last scene started and how it's going.
+    pub fn scene_run(&self) -> watch::Receiver<Run> {
+        self.runner.scenes.run.subscribe()
+    }
+
+    /// The pages the scenes ask the decks for, with how many there have been.
+    pub fn scene_page(&self) -> watch::Receiver<(u64, String)> {
+        self.runner.scenes.page.subscribe()
     }
 
     /// The icons next to the clock that are always visible.
@@ -796,6 +853,10 @@ impl Desk {
                 };
                 return Ok(Pressed::Said(said));
             }
+            Action::ScreenText | Action::ScreenColor => {
+                let said = self.runner.taken(action == Action::ScreenColor).await?;
+                return Ok(said.map_or(Pressed::Done, Pressed::Said));
+            }
             Action::KeepAwake => {
                 return (self.runner.awake)().map(|on| {
                     Pressed::Said(match on {
@@ -943,8 +1004,31 @@ impl Desk {
         self.extras.configure(needs(config));
         self.links
             .configure(link_needs(config, &self.settings.borrow()));
-        self.audio
-            .configure(targets(config, &self.settings.borrow(), &games), aliases);
+        let settings = self.settings.borrow();
+        let targets = targets(config, &settings, &games);
+        let habits = habits(&settings.sound, &targets, self.folder("volumes.json"));
+        drop(settings);
+        self.audio.configure(targets, aliases, habits);
+    }
+}
+
+/// What the volumes do by themselves. A voice never lowers itself.
+fn habits(sound: &Volumes, targets: &Targets, file: PathBuf) -> Habits {
+    let apps = |id: &String| match targets.get(id) {
+        Some(Target::Apps(apps)) => apps.clone(),
+        _ => Vec::new(),
+    };
+    let voices = apps(&sound.voices);
+    let mut quiet: Vec<String> = sound.quiet.iter().flat_map(apps).collect();
+    quiet.retain(|app| !voices.contains(app));
+    Habits {
+        file,
+        remember: sound.remember,
+        hush: (sound.hush && !voices.is_empty()).then_some(Hush {
+            voices,
+            quiet,
+            to: sound.to.min(100),
+        }),
     }
 }
 
@@ -1000,6 +1084,8 @@ fn link_needs(config: &Config, settings: &Settings) -> nexus_links::Needs {
     if bar.on && bar.has("weather") && !bar.city.is_empty() {
         found.cities.insert(bar.city.clone());
     }
+    found.lyrics = (bar.on && bar.words && bar.has("media"))
+        || settings.widgets.iter().any(|w| w.kind == "lyrics");
     let mut bars: Vec<&Value> = config.extra.get("top_bar").into_iter().collect();
     let pages = config.pages().unwrap_or_default();
     for (_, page) in &pages {
@@ -1013,6 +1099,7 @@ fn link_needs(config: &Config, settings: &Settings) -> nexus_links::Needs {
                 "printer" if !data.trim().is_empty() => {
                     found.printers.extend([data.trim().to_owned()])
                 }
+                "lyrics" => found.lyrics = true,
                 "category_volume" => found.entities.extend(slider(data)),
                 _ => {}
             }
@@ -1163,20 +1250,8 @@ mod tests {
         let found = targets(
             &config,
             &Settings {
-                language: None,
                 faders,
-                lan: false,
-                use_faders: false,
-                auto_update: false,
-                screens: Default::default(),
-                bar: Default::default(),
-                widgets: Default::default(),
-                awake: None,
-                deck_rests: false,
-                black: Default::default(),
-                ai: nexus_config::Ai::default(),
-                ask: nexus_config::Ask::default(),
-                extra: Default::default(),
+                ..Settings::load(std::path::Path::new("there is no such file"), &config).unwrap()
             },
             &["cs2.exe".to_owned(), "tidal.exe".to_owned()].into(),
         );
@@ -1187,6 +1262,14 @@ mod tests {
             "not the Python app's empty category"
         );
         assert_eq!(found["music"], apps(&["spotify.exe", "tidal.exe"]));
+        let sound = Volumes {
+            hush: true,
+            voices: "app:tidal.exe".into(),
+            quiet: vec!["music".into(), "gone".into(), "master".into()],
+            ..Volumes::default()
+        };
+        let hush = habits(&sound, &found, PathBuf::new()).hush.unwrap();
+        assert_eq!(hush.quiet, ["spotify.exe"], "a voice never lowers itself");
         assert_eq!(found["vlc.exe, mpv.exe"], apps(&["vlc.exe", "mpv.exe"]));
         assert_eq!(found["app:tidal.exe"], apps(&["tidal.exe"]));
         assert!(
@@ -1226,5 +1309,13 @@ mod tests {
         assert_eq!(all(&needs.cities), "Milano Roma Torino");
         assert_eq!(all(&needs.printers), "192.168.1.30");
         assert_eq!(all(&needs.obs_inputs), "Mic/Aux");
+
+        // The words are asked for only by who shows them.
+        assert!(!needs.lyrics);
+        settings.bar.center = vec!["media".into()];
+        settings.bar.words = true;
+        assert!(link_needs(&config, &settings).lyrics);
+        settings.bar.on = false;
+        assert!(!link_needs(&config, &settings).lyrics);
     }
 }

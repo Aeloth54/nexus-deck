@@ -29,6 +29,8 @@ export interface Look {
   gain: number
   /** From the top down. */
   flip: boolean
+  /** The accent is the color of the music. */
+  tint: boolean
 }
 /** Only what was chosen: the PC writes `null` for the rest. */
 export type Chosen = { [K in keyof Look]?: Look[K] | null }
@@ -36,7 +38,7 @@ export type Chosen = { [K in keyof Look]?: Look[K] | null }
 const COMMON: Look = {
   style: '', font: 'Segoe UI Variable Display', weight: 400, size: 100, spacing: 0, align: 'center',
   color: '#ffffff', accent: '#dcb86f', second: '', back: '#0f1218', fill: 0, round: 20, border: 0, shadow: 'soft', opacity: 100,
-  seconds: false, twelve: false, date: true, bars: 48, thick: 55, gain: 100, flip: false,
+  seconds: false, twelve: false, date: true, bars: 48, thick: 55, gain: 100, flip: false, tint: false,
 }
 const OWN: Record<Kind, Partial<Look>> = {
   clock: { style: 'big', weight: 300, spacing: -2 },
@@ -45,6 +47,7 @@ const OWN: Record<Kind, Partial<Look>> = {
   voice: { style: 'line', accent: '#6fb4f8' },
   stats: { style: 'rings', weight: 500 },
   agenda: { fill: 72, align: 'left' },
+  lyrics: { style: 'lines', weight: 600 },
 }
 /** The drawings of each kind. */
 export const STYLES: Partial<Record<Kind, string[]>> = {
@@ -52,6 +55,7 @@ export const STYLES: Partial<Record<Kind, string[]>> = {
   sound: ['bars', 'rise', 'blocks', 'line', 'ring'],
   voice: ['bars', 'rise', 'blocks', 'line', 'ring'],
   stats: ['rings', 'bars', 'numbers'],
+  lyrics: ['lines', 'one'],
 }
 
 export function full(widget: Pick<Widget, 'kind' | 'look'>): Look {
@@ -61,6 +65,10 @@ export function full(widget: Pick<Widget, 'kind' | 'look'>): Look {
   if (styles && !styles.includes(look.style)) look.style = styles[0]
   return look
 }
+
+/** With the colors of what is playing, if it was asked. */
+export const tinted = (look: Look, media: { accent: string | null; second: string | null } | null): Look =>
+  look.tint && media?.accent ? { ...look, accent: media.accent, second: look.second && (media.second ?? media.accent) } : look
 
 /** These grow until they fill their place, so their size can only go down. */
 export const fills = (kind: Kind, style: string) => kind === 'clock' || (kind === 'stats' && style !== 'bars')

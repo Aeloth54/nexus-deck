@@ -15,7 +15,7 @@ interface View {
   edge: Edge; look: Look
   /** The Start menu is only a search, in the middle of the screen. */
   search: boolean
-  start: string[]; center: string[]; end: string[]; pins: Pin[]; icons: string[]; city: string; tongue: string; tasks: Task[]
+  start: string[]; center: string[]; end: string[]; pins: Pin[]; icons: string[]; city: string; tongue: string; tint?: boolean; words?: boolean; tasks: Task[]
   /** Whether the Start menu is on this bar. */
   menu: boolean
   /** It goes away until the mouse reaches its edge. */
@@ -37,7 +37,7 @@ export interface Using { name: string; path: string; microphone: boolean; camera
 export interface Speed { stage: 'never' | 'ping' | 'down' | 'up' | 'done' | 'busy' | 'failed'; ping: number | null; down: number | null; up: number | null; when: number }
 export interface Found { name: string; path: string; folder: boolean }
 export type Power = 'lock' | 'sleep' | 'restart' | 'shutdown' | 'signout'
-type Do = { t: 'toggle' | 'minimize' | 'close'; id: number } | { t: 'launch' | 'reveal' | 'uninstall'; path: string } | { t: 'shot'; film: boolean } | { t: 'back' | 'studio' | 'dim' } | { t: 'dictate'; on: boolean } | { t: 'mine'; place: [number, number, number, number] | null }
+type Do = { t: 'toggle' | 'minimize' | 'close'; id: number } | { t: 'launch' | 'reveal' | 'uninstall'; path: string } | { t: 'shot'; film: boolean } | { t: 'take'; color: boolean } | { t: 'back' | 'studio' | 'dim' } | { t: 'dictate'; on: boolean } | { t: 'mine'; place: [number, number, number, number] | null }
   | { t: 'hover'; id: number; on: boolean } | { t: 'show' | 'switched'; id: number } | { t: 'run'; text: string; admin: boolean }
   | { t: 'dismiss' | 'forget'; id: number | null } | { t: 'paste'; id: number } | { t: 'replace'; text: string }
   | { t: 'desk' | 'closedesk'; at: number } | { t: 'newdesk' } | { t: 'send'; id: number; at: number } | { t: 'power'; what: Power }

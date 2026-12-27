@@ -4,10 +4,14 @@
 //! polling: Windows tells when something changes.
 
 mod engine;
+mod hush;
+mod memory;
 mod wanted;
 pub mod wave;
 
+pub use hush::Hush;
 use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
 use std::sync::mpsc::{self, Sender};
 use std::time::Duration;
 use tokio::sync::watch;
@@ -44,6 +48,19 @@ pub struct State {
     /// Name of the output and of the microphone in use, already with the names chosen by the user.
     pub output: Option<String>,
     pub mic: Option<String>,
+    /// The id of the output in use, and every output: id and name.
+    pub output_id: Option<String>,
+    pub outputs: Vec<(String, String)>,
+}
+
+/// What it does by itself.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Habits {
+    /// Where the volumes are written down.
+    pub file: PathBuf,
+    /// Each app keeps its volume, on any output and after a restart.
+    pub remember: bool,
+    pub hush: Option<Hush>,
 }
 
 #[derive(Debug, Clone)]
@@ -52,11 +69,16 @@ pub(crate) enum Event {
     ToggleMute(String),
     Mute(String, bool),
     NextOutput,
-    Configure(Targets, HashMap<String, String>),
+    UseOutput(String),
+    Configure(Targets, HashMap<String, String>, Habits),
     /// Outputs or inputs connected, removed or changed.
     Devices,
     /// An app has started or stopped using audio.
     Sessions,
+    /// An app has started or stopped making sound.
+    Playing,
+    /// Nexus is closing: nothing may stay lowered.
+    Rest(Sender<()>),
     /// Volume changed from outside; for an app, its executable.
     Changed(Option<String>),
 }
@@ -113,7 +135,7 @@ impl Audio {
         std::thread::spawn(move || {
             for event in inbox {
                 publish.send_modify(|s| match event {
-                    Event::Configure(targets, _) => {
+                    Event::Configure(targets, ..) => {
                         let fresh = Channel {
                             level: Some(40),
                             muted: false,
@@ -140,7 +162,9 @@ impl Audio {
                         }
                     }
                     Event::NextOutput => s.output = Some("Speakers".into()),
-                    Event::Devices | Event::Sessions | Event::Changed(_) => {}
+                    Event::UseOutput(id) => s.output_id = Some(id),
+                    Event::Devices | Event::Sessions | Event::Playing | Event::Changed(_) => {}
+                    Event::Rest(done) => drop(done.send(())),
                 });
             }
         });
@@ -148,8 +172,15 @@ impl Audio {
     }
 
     /// Channels to follow and names chosen for the devices (by id or by Windows name).
-    pub fn configure(&self, targets: Targets, aliases: HashMap<String, String>) {
-        self.send(Event::Configure(targets, aliases));
+    pub fn configure(&self, targets: Targets, aliases: HashMap<String, String>, habits: Habits) {
+        self.send(Event::Configure(targets, aliases, habits));
+    }
+
+    /// Before closing: what is lowered goes back to its volume.
+    pub fn rest(&self) {
+        let (done, wait) = mpsc::channel();
+        self.send(Event::Rest(done));
+        let _ = wait.recv_timeout(Duration::from_millis(500));
     }
 
     /// An unknown channel is ignored.
@@ -169,6 +200,11 @@ impl Audio {
     /// Moves to the next audio output, in a circle.
     pub fn next_output(&self) {
         self.send(Event::NextOutput);
+    }
+
+    /// Moves to an output, by its id. One that is gone changes nothing.
+    pub fn use_output(&self, id: &str) {
+        self.send(Event::UseOutput(id.into()));
     }
 
     /// Listeners always get the latest state: a slow phone skips the old ones.

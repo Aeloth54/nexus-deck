@@ -2,15 +2,19 @@
 //!
 //! Windows' notifications arrive on other threads: they only queue an event.
 
+use crate::hush::{Ear, Hush};
+use crate::memory::Memory;
 use crate::wanted::Wanted;
-use crate::{Channel, Event, State, Target, Targets};
+use crate::{Channel, Event, Habits, State, Target, Targets};
 use std::collections::{HashMap, HashSet};
-use std::sync::mpsc::{Receiver, Sender};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
+use std::time::{Duration, Instant};
 use tokio::sync::watch;
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
 use windows::Win32::Foundation::{CloseHandle, PROPERTYKEY};
 use windows::Win32::Media::Audio::Endpoints::{
     IAudioEndpointVolume, IAudioEndpointVolumeCallback, IAudioEndpointVolumeCallback_Impl,
+    IAudioMeterInformation,
 };
 use windows::Win32::Media::Audio::*;
 use windows::Win32::System::Com::{
@@ -71,14 +75,37 @@ pub(crate) fn run(
         aliases: HashMap::new(),
         master: None,
         mic: None,
+        outputs: Vec::new(),
         managers: Vec::new(),
         sessions: Vec::new(),
         known: HashSet::new(),
         wanted: Wanted::default(),
+        remember: false,
+        memory: Memory::default(),
+        hush: None,
+        ear: Ear::default(),
+        lowered: HashMap::new(),
     };
     engine.open_devices();
 
-    while let Ok(first) = inbox.recv() {
+    loop {
+        let first = match engine.wait() {
+            Some(wait) => match inbox.recv_timeout(wait) {
+                Ok(event) => Some(event),
+                Err(RecvTimeoutError::Timeout) => None,
+                Err(RecvTimeoutError::Disconnected) => break,
+            },
+            None => match inbox.recv() {
+                Ok(event) => Some(event),
+                Err(_) => break,
+            },
+        };
+        engine.listen();
+        if engine.memory.wait(Instant::now()) == Some(Duration::ZERO) {
+            engine.memory.write();
+        }
+        // What is shown doesn't change by itself.
+        let Some(first) = first else { continue };
         // Whatever is already queued is done in one go, and for a fader the last value counts.
         let batch: Vec<Event> = std::iter::once(first).chain(inbox.try_iter()).collect();
         let (mut reopen, mut rescan) = (false, false);
@@ -95,12 +122,22 @@ pub(crate) fn run(
                 Event::ToggleMute(id) => engine.mute(id, None),
                 Event::Mute(id, muted) => engine.mute(id, Some(*muted)),
                 Event::NextOutput => engine.next_output(),
-                Event::Configure(targets, aliases) => {
+                Event::UseOutput(id) => engine.use_output(id),
+                Event::Configure(targets, aliases, habits) => {
                     engine.wanted.keep(targets);
                     engine.targets.clone_from(targets);
                     engine.aliases.clone_from(aliases);
+                    engine.set_habits(habits);
                     Ok(())
                 }
+                Event::Rest(done) => {
+                    engine.release();
+                    engine.hush = None;
+                    engine.memory.write();
+                    let _ = done.send(());
+                    Ok(())
+                }
+                Event::Playing => Ok(()),
                 Event::Devices => {
                     reopen = true;
                     Ok(())
@@ -114,6 +151,7 @@ pub(crate) fn run(
                     // holds.
                     if let Some(app) = app {
                         engine.wanted.forget(&engine.targets, app);
+                        engine.changed(app);
                     }
                     Ok(())
                 }
@@ -150,10 +188,18 @@ struct Engine {
     aliases: HashMap<String, String>,
     master: Option<Endpoint>,
     mic: Option<Endpoint>,
+    /// Id and name.
+    outputs: Vec<(String, String)>,
     managers: Vec<Manager>,
     sessions: Vec<Session>,
     known: HashSet<String>,
     wanted: Wanted,
+    remember: bool,
+    memory: Memory,
+    hush: Option<Hush>,
+    ear: Ear,
+    /// The sessions lowered now, with their own volume.
+    lowered: HashMap<String, f32>,
 }
 
 impl Engine {
@@ -163,9 +209,13 @@ impl Engine {
         // All the outputs, not only the default one: an app may be bound to another.
         self.sessions.clear();
         self.managers.clear();
+        self.outputs.clear();
         match active(&self.devices, eRender) {
             Ok(found) => {
                 for device in found {
+                    if let (Ok(id), Ok(name)) = (device_id(&device), device_name(&device)) {
+                        self.outputs.push((id, name));
+                    }
                     match Manager::open(&device, &self.notify) {
                         Ok(manager) => self.managers.push(manager),
                         Err(e) => tracing::warn!("can't read the apps of an output: {e}"),
@@ -199,10 +249,152 @@ impl Engine {
             }
             let app = std::slice::from_ref(&session.app);
             let wanted = self.wanted.of(&self.targets, app);
-            let _ = wanted.level.map(|l| session.set(l));
+            let notes = &mut self.memory.notes;
+            // It closed while it was lowered: Windows gave it that volume again.
+            let before = notes.lowered.remove(&session.app);
+            let kept = notes.levels.get(&session.app).copied();
+            let level = wanted.level.or(kept).or(before);
+            if let Some(level) = level {
+                let _ = session.set(level);
+                if self.remember {
+                    notes.levels.insert(session.app.clone(), level);
+                }
+            }
             let _ = wanted.muted.map(|m| session.mute(m));
         }
         self.known = self.sessions.iter().map(|s| s.id.clone()).collect();
+        self.lowered.retain(|id, _| self.known.contains(id));
+    }
+
+    /// How long it can sleep; `None`: until something happens.
+    fn wait(&mut self) -> Option<Duration> {
+        let ear = if self.ear.is_moving() {
+            Some(Duration::from_millis(50))
+        } else {
+            (self.ear.is_down() || self.is_in_call()).then_some(Duration::from_millis(100))
+        };
+        let memory = self.memory.wait(Instant::now());
+        ear.into_iter().chain(memory).min()
+    }
+
+    fn is_in_call(&self) -> bool {
+        let Some(hush) = &self.hush else { return false };
+        self.of(&hush.voices).any(Session::is_playing)
+    }
+
+    fn set_habits(&mut self, habits: &Habits) {
+        if self.hush != habits.hush {
+            self.release();
+            self.hush.clone_from(&habits.hush);
+        }
+        if !self.memory.is(&habits.file) {
+            self.memory = Memory::open(&habits.file);
+            // Nexus closed while these were lowered.
+            let lowered = std::mem::take(&mut self.memory.notes.lowered);
+            for session in &self.sessions {
+                if let Some(level) = lowered.get(&session.app) {
+                    let _ = session.set(*level);
+                }
+            }
+            let open = |app: &str| self.sessions.iter().any(|s| s.app == app);
+            let later = lowered.into_iter().filter(|(app, _)| !open(app));
+            self.memory.notes.lowered = later.collect();
+        }
+        self.remember = habits.remember;
+        if !self.remember {
+            self.memory.notes.levels.clear();
+        }
+    }
+
+    /// Lowers the music while someone talks. It costs nothing outside calls.
+    fn listen(&mut self) {
+        let Some(hush) = &self.hush else { return };
+        if !self.ear.is_down() && !self.is_in_call() {
+            return;
+        }
+        let voices = self.of(&hush.voices).filter(|s| s.is_playing());
+        let peak = voices.map(Session::peak).fold(0.0, f32::max);
+        let moved = self.ear.listen(peak, Instant::now());
+        if !self.ear.is_down() {
+            if moved {
+                self.release();
+            }
+            return;
+        }
+        let part = self.ear.part(hush.to);
+        for session in &self.sessions {
+            if !hush.quiet.contains(&session.app) {
+                continue;
+            }
+            let own = match self.lowered.get(&session.id) {
+                Some(_) if !moved => continue,
+                Some(own) => *own,
+                None => {
+                    let Ok(own) = session.level() else { continue };
+                    self.lowered.insert(session.id.clone(), own);
+                    let notes = &mut self.memory.notes.lowered;
+                    notes.insert(session.app.clone(), percent(own));
+                    own
+                }
+            };
+            let _ = session.set_exactly(own * part);
+        }
+    }
+
+    /// Everything back to its own volume, at once.
+    fn release(&mut self) {
+        for (id, own) in self.lowered.drain() {
+            if let Some(session) = self.sessions.iter().find(|s| s.id == id) {
+                let _ = session.set_exactly(own);
+                self.memory.notes.lowered.remove(&session.app);
+            }
+        }
+        self.ear = Ear::default();
+    }
+
+    /// The volume of a session as the user chose it, even while it is lowered.
+    fn read(&self, session: &Session) -> WinResult<(u8, bool)> {
+        let (level, muted) = session.read()?;
+        let own = self.lowered.get(&session.id).map(|own| percent(*own));
+        Ok((own.unwrap_or(level), muted))
+    }
+
+    /// An app was adjusted elsewhere: that is its volume now.
+    fn changed(&mut self, app: &str) {
+        for session in self.sessions.iter().filter(|s| s.app == app) {
+            let Ok(level) = session.level() else { continue };
+            if let Some(own) = self.lowered.get_mut(&session.id) {
+                *own = level;
+                let notes = &mut self.memory.notes.lowered;
+                notes.insert(app.to_owned(), percent(level));
+            }
+            if self.remember {
+                let notes = &mut self.memory.notes.levels;
+                notes.insert(app.to_owned(), percent(level));
+            }
+        }
+    }
+
+    fn set_apps(&mut self, apps: &[String], level: u8) -> WinResult<()> {
+        let mut done = Ok(());
+        for session in self.sessions.iter().filter(|s| apps.contains(&s.app)) {
+            let own = f32::from(level) / 100.0;
+            let now = match (self.lowered.get_mut(&session.id), &self.hush) {
+                (Some(old), Some(hush)) => {
+                    *old = own;
+                    let notes = &mut self.memory.notes.lowered;
+                    notes.insert(session.app.clone(), level);
+                    own * self.ear.part(hush.to)
+                }
+                _ => own,
+            };
+            done = done.and(session.set_exactly(now));
+            if self.remember {
+                let notes = &mut self.memory.notes.levels;
+                notes.insert(session.app.clone(), level);
+            }
+        }
+        done
     }
 
     fn of<'a>(&'a self, apps: &'a [String]) -> impl Iterator<Item = &'a Session> {
@@ -214,7 +406,7 @@ impl Engine {
             Some(Target::Master) => self.master.as_ref().map_or(Ok(()), |e| e.set(level)),
             Some(Target::Mic) => self.mic.as_ref().map_or(Ok(()), |e| e.set(level)),
             Some(Target::Apps(apps)) => {
-                let done = each(self.of(apps), |s| s.set(level));
+                let done = self.set_apps(&apps.clone(), level);
                 self.wanted.set_level(&self.targets, id, level);
                 done
             }
@@ -250,9 +442,17 @@ impl Engine {
         // The new state arrives with Windows' notification.
     }
 
+    fn use_output(&mut self, id: &str) -> WinResult<()> {
+        let known = self.outputs.iter().any(|(o, _)| o == id);
+        if known && self.master.as_ref().is_none_or(|e| e.id != id) {
+            make_default(id)?;
+        }
+        Ok(())
+    }
+
     fn apps_channel(&self, apps: &[String]) -> Channel {
         let wanted = self.wanted.of(&self.targets, apps);
-        let read: Vec<(u8, bool)> = self.of(apps).filter_map(|s| s.read().ok()).collect();
+        let read: Vec<(u8, bool)> = self.of(apps).filter_map(|s| self.read(s).ok()).collect();
         if read.is_empty() {
             return Channel {
                 level: wanted.level,
@@ -301,6 +501,15 @@ impl Engine {
             channels,
             output: name(&self.master),
             mic: name(&self.mic),
+            output_id: self.master.as_ref().map(|e| e.id.clone()),
+            outputs: self
+                .outputs
+                .iter()
+                .map(|(id, name)| {
+                    let alias = self.aliases.get(id).or_else(|| self.aliases.get(name));
+                    (id.clone(), alias.unwrap_or(name).clone())
+                })
+                .collect(),
         }
     }
 }
@@ -336,6 +545,14 @@ fn active(devices: &IMMDeviceEnumerator, flow: EDataFlow) -> WinResult<Vec<IMMDe
     }
 }
 
+fn device_name(device: &IMMDevice) -> WinResult<String> {
+    // SAFETY: COM calls on valid objects of this thread.
+    unsafe {
+        let properties = device.OpenPropertyStore(STGM_READ)?;
+        Ok(properties.GetValue(&PKEY_Device_FriendlyName)?.to_string())
+    }
+}
+
 /// Default output for every use: normal, multimedia and communications.
 fn make_default(id: &str) -> WinResult<()> {
     let id = HSTRING::from(id);
@@ -362,8 +579,7 @@ impl Endpoint {
         let id = device_id(device)?;
         // SAFETY: COM calls on valid objects of this thread.
         unsafe {
-            let properties = device.OpenPropertyStore(STGM_READ)?;
-            let name = properties.GetValue(&PKEY_Device_FriendlyName)?.to_string();
+            let name = device_name(device)?;
             let volume: IAudioEndpointVolume = device.Activate(CLSCTX_ALL, None)?;
             let callback: IAudioEndpointVolumeCallback = EndpointWatcher(notify.clone()).into();
             volume.RegisterControlChangeNotify(&callback)?;
@@ -458,6 +674,7 @@ struct Session {
     app: String,
     control: IAudioSessionControl2,
     volume: ISimpleAudioVolume,
+    meter: Option<IAudioMeterInformation>,
     callback: IAudioSessionEvents,
 }
 
@@ -478,6 +695,7 @@ impl Session {
             Some(Self {
                 id,
                 app,
+                meter: control.cast().ok(),
                 control,
                 volume,
                 callback,
@@ -495,7 +713,27 @@ impl Session {
     }
 
     fn set(&self, level: u8) -> WinResult<()> {
-        unsafe { self.volume.SetMasterVolume(f32::from(level) / 100.0, &OURS) }
+        self.set_exactly(f32::from(level) / 100.0)
+    }
+
+    fn set_exactly(&self, level: f32) -> WinResult<()> {
+        unsafe { self.volume.SetMasterVolume(level.clamp(0.0, 1.0), &OURS) }
+    }
+
+    fn level(&self) -> WinResult<f32> {
+        unsafe { self.volume.GetMasterVolume() }
+    }
+
+    fn is_playing(&self) -> bool {
+        // SAFETY: COM call on a valid object of this thread.
+        unsafe { self.control.GetState() }.is_ok_and(|s| s == AudioSessionStateActive)
+    }
+
+    /// How loud it is now, from 0 to 1.
+    fn peak(&self) -> f32 {
+        // SAFETY: as above.
+        let peak = |m: &IAudioMeterInformation| unsafe { m.GetPeakValue() }.ok();
+        self.meter.as_ref().and_then(peak).unwrap_or(0.0)
     }
 
     fn mute(&self, muted: bool) -> WinResult<()> {
@@ -573,9 +811,11 @@ impl IAudioSessionEvents_Impl for SessionWatcher_Impl {
         Ok(())
     }
     fn OnStateChanged(&self, state: AudioSessionState) -> WinResult<()> {
-        if state == AudioSessionStateExpired {
-            let _ = self.notify.send(Event::Sessions);
-        }
+        let _ = self.notify.send(if state == AudioSessionStateExpired {
+            Event::Sessions
+        } else {
+            Event::Playing
+        });
         Ok(())
     }
     fn OnSessionDisconnected(&self, _: AudioSessionDisconnectReason) -> WinResult<()> {

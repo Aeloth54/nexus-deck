@@ -5,10 +5,11 @@
   import type { HomeEntity } from './home.svelte'
   import HomeAction from './HomeAction.svelte'
   import ProgramPicker, { type Program } from './ProgramPicker.svelte'
+  import { pc, type SceneName } from '../link.svelte'
   import { api, attempt, commit, pageNames } from './store.svelte'
 
   // `target`: the button itself, or an action inside the button, which uses shorter names.
-  let { target, inner = false, deep = false, onapp, onhome }: { target: any; inner?: boolean; deep?: boolean; onapp?: (p: Program) => void; onhome?: (e: HomeEntity) => void } = $props()
+  let { target, inner = false, deep = false, onapp, onhome, onscene }: { target: any; inner?: boolean; deep?: boolean; onapp?: (p: Program) => void; onhome?: (e: HomeEntity) => void; onscene?: (s: SceneName) => void } = $props()
   const [T, V] = $derived(inner ? ['type', 'value'] : ['actionType', 'actionValue'])
   const id = $props.id()
   const kind = $derived<string>(target[T] ?? '')
@@ -94,6 +95,14 @@
     <option value="">{tr('Choose…')}</option>
     {#each pageNames() as p (p)}<option value={p}>{p}</option>{/each}
   </select>
+{:else if kind === 'scene'}
+  <label for="{id}v">{tr('Scene')}</label>
+  <select id="{id}v" {value} onchange={(e) => { set(e.currentTarget.value); const s = pc.scenes.list.find((s) => s.id === value); if (s) onscene?.(s) }}>
+    <option value="">{tr('Choose…')}</option>
+    {#each pc.scenes.list as s (s.id)}<option value={s.id}>{s.name}</option>{/each}
+    {#if value && !pc.scenes.list.some((s) => s.id === value)}<option {value}>{tr('Scene that no longer exists')}</option>{/if}
+  </select>
+  <p>{tr('They are saved in Scenes.')}</p>
 {:else if kind === 'wallpapers'}
   <label for="{id}v">{tr('Wallpapers')}</label>
   <select id="{id}v" {value} onchange={(e) => set(e.currentTarget.value)}>

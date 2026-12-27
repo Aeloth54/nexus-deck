@@ -46,4 +46,21 @@
     <string name="admin_ask">Serve solo a spegnere subito lo schermo. Prima di disinstallare Nexus va tolto.</string>
     <string name="listening">Nexus in ascolto</string>
     <string name="connected">Nexus è collegato al PC</string>
+    <string name="share_no_pc">Prima apri Nexus su questo telefono e collegalo a un PC</string>
+    <string name="share_nothing">Qui non c’è niente che si possa inviare</string>
+    <string name="share_where">Invia a</string>
+    <string name="share_sending">Invio a %1$s…</string>
+    <string name="share_many">Invio %1$d di %2$d a %3$s…</string>
+    <string name="share_done">Inviato</string>
+    <string name="share_off">Sul PC, accendi “Condividi tra telefono e PC” nello Studio, in Sistema, Telefono</string>
+    <string name="share_stranger">%1$s non riconosce più questo telefono: apri Nexus e collegalo di nuovo</string>
+    <string name="share_long">Il testo è troppo lungo: condividilo come file</string>
+    <string name="share_failed">%1$s non risponde. Controlla che sia acceso e che il telefono sia sul Wi‑Fi di casa</string>
+    <string name="again">Riprova</string>
+    <string name="gift_copied">Copiato dal PC: %1$s</string>
+    <string name="gift_copy">Copia</string>
+    <string name="gift_coming">%1$s sta arrivando dal PC…</string>
+    <string name="gift_file">%1$s, in Download</string>
+    <string name="gift_failed">%1$s non è arrivato: invialo di nuovo dal PC</string>
+    <string name="gift_no_app">Nessuna app su questo telefono lo apre</string>
 </resources>

@@ -4,6 +4,7 @@
 use crate::engine::home;
 use base64::prelude::{BASE64_STANDARD, Engine as _};
 use minisign_verify::{PublicKey, Signature};
+use nexus_apps::front::idle;
 use nexus_server::{App, Ask, News, Update};
 use nexus_text::tr;
 use serde::Deserialize;
@@ -13,9 +14,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::System::Threading::CREATE_NO_WINDOW;
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 
 /// Those who build their own version put their repository here, and their key in
 /// `updates.pub`.
@@ -330,21 +329,6 @@ impl Updates {
 
 fn tried() -> Option<PathBuf> {
     Some(home().ok()?.join("update.txt"))
-}
-
-/// How long since anyone touched mouse and keyboard.
-fn idle() -> Duration {
-    let mut last = LASTINPUTINFO {
-        cbSize: size_of::<LASTINPUTINFO>() as u32,
-        dwTime: 0,
-    };
-    // SAFETY: the structure declares its size and lives for the whole call.
-    if !unsafe { GetLastInputInfo(&mut last) }.as_bool() {
-        return Duration::ZERO;
-    }
-    // SAFETY: no pointers.
-    let now = unsafe { GetTickCount() };
-    Duration::from_millis(now.wrapping_sub(last.dwTime).into())
 }
 
 #[cfg(test)]

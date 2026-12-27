@@ -100,6 +100,8 @@ struct View<'a> {
     city: &'a str,
     /// The language to dictate in.
     tongue: &'a str,
+    tint: bool,
+    words: bool,
     tasks: Vec<&'a Task>,
     /// Whether the Start menu is on this bar.
     menu: bool,
@@ -192,6 +194,10 @@ enum Do {
     Mine {
         place: Option<[f64; 4]>,
     },
+    /// The text of a piece of the screen, or a color.
+    Take {
+        color: bool,
+    },
     /// Turns off all the screens.
     Dim,
     /// Gives the keyboard back to the window that had it.
@@ -238,6 +244,8 @@ impl Now {
             icons: &self.bar.icons,
             city: &self.bar.city,
             tongue: self.tongue(),
+            tint: self.bar.tint,
+            words: self.bar.words,
             tasks: self.tasks.iter().filter(mine).collect(),
             menu: self.menu(label),
             hide: self.bar.hide,
@@ -436,6 +444,13 @@ fn bar_do(app: AppHandle, window: WebviewWindow, shared: tauri::State<'_, Shared
                 }),
                 None => press::leave(handle),
             }
+        }
+        Do::Take { color } => {
+            std::thread::spawn(move || {
+                // The panel that was open would be in the picture.
+                std::thread::sleep(Duration::from_millis(150));
+                take(&window, color);
+            });
         }
         Do::Dim => {
             std::thread::spawn(|| {
@@ -736,7 +751,12 @@ fn services(app: &AppHandle, bar: &Bar) {
     } else {
         clips::stop();
     }
-    if bar.clips || bar.ask || bar.alt_tab || bar.win_key && (bar.has("start") || bar.has("apps")) {
+    if bar.clips
+        || bar.ask
+        || bar.take
+        || bar.alt_tab
+        || bar.win_key && (bar.has("start") || bar.has("apps"))
+    {
         let app = app.clone();
         win::start(move |wanted| summon(&app, wanted));
     } else {
@@ -919,6 +939,14 @@ fn tell_switch(app: &AppHandle, now: &Switch) {
 
 /// The Win key: opens the menu on the screen with the mouse, or does what the other keys ask. `false`
 /// leaves it to Windows. The keyboard waits for this answer, so the work is done elsewhere.
+/// The text of a piece of the screen, or a color. It waits for the user, then the bar tells them.
+fn take(window: &tauri::WebviewWindow, color: bool) {
+    let said = nexus_bar::taken(color).unwrap_or_else(Some);
+    if let Some(said) = said {
+        let _ = window.eval(format!("window.nexusSay?.({})", serde_json::json!(said)));
+    }
+}
+
 fn summon(app: &AppHandle, wanted: Wanted) -> bool {
     match wanted {
         Wanted::Switch { back } => {
@@ -953,6 +981,7 @@ fn summon(app: &AppHandle, wanted: Wanted) -> bool {
             }
             Wanted::Clips => now.bar.clips,
             Wanted::Ask | Wanted::Look => now.bar.ask,
+            Wanted::Text | Wanted::Color => now.bar.take,
             Wanted::App(_) => now.bar.win_key && now.bar.has("apps"),
             Wanted::Switch { .. } | Wanted::Switched | Wanted::Stay => false,
         };
@@ -978,6 +1007,9 @@ fn summon(app: &AppHandle, wanted: Wanted) -> bool {
                 menu::come_back(handle);
                 let _ = window.eval(format!("window.nexusApp?.({at})"));
                 return;
+            }
+            if matches!(wanted, Wanted::Text | Wanted::Color) {
+                return take(&window, wanted == Wanted::Color);
             }
             // Before the bar comes to the front. On the bar itself there is nothing to read.
             let about = (wanted == Wanted::Ask && !nexus_bar::has_keyboard(handle))
@@ -1340,6 +1372,22 @@ pub async fn keep(app: Arc<nexus_server::App>) {
 /// The taskbar of Windows comes back whenever the bar isn't there.
 async fn put_back() {
     let _ = tokio::task::spawn_blocking(restore).await;
+}
+
+/// The ready texts work without the bar too. Never ends.
+pub async fn follow_texts(app: Arc<nexus_server::App>) {
+    let mut settings = app.desk.settings();
+    let mut set = Vec::new();
+    loop {
+        let now = settings.borrow_and_update().texts.clone();
+        if now != set {
+            nexus_bar::ready::set(now.clone());
+            set = now;
+        }
+        if settings.changed().await.is_err() {
+            return;
+        }
+    }
 }
 
 fn start() -> Option<(Child, ChildStdin)> {

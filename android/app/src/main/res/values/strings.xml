@@ -46,4 +46,21 @@
     <string name="admin_ask">Only used to turn off the screen at once. Remove it before uninstalling Nexus.</string>
     <string name="listening">Nexus is listening</string>
     <string name="connected">Nexus is connected to the PC</string>
+    <string name="share_no_pc">First open Nexus on this phone and connect it to a PC</string>
+    <string name="share_nothing">There is nothing here that can be sent</string>
+    <string name="share_where">Send to</string>
+    <string name="share_sending">Sending to %1$s…</string>
+    <string name="share_many">Sending %1$d of %2$d to %3$s…</string>
+    <string name="share_done">Sent</string>
+    <string name="share_off">On the PC, turn on “Share between phone and PC” in the Studio, in System, Phone</string>
+    <string name="share_stranger">%1$s doesn’t know this phone any more: open Nexus and connect it again</string>
+    <string name="share_long">The text is too long: share it as a file</string>
+    <string name="share_failed">%1$s isn’t responding. Check that it’s on and that the phone is on the home Wi‑Fi</string>
+    <string name="again">Try again</string>
+    <string name="gift_copied">Copied from the PC: %1$s</string>
+    <string name="gift_copy">Copy</string>
+    <string name="gift_coming">%1$s is arriving from the PC…</string>
+    <string name="gift_file">%1$s, in Downloads</string>
+    <string name="gift_failed">%1$s didn’t arrive: send it again from the PC</string>
+    <string name="gift_no_app">No app on this phone opens it</string>
 </resources>

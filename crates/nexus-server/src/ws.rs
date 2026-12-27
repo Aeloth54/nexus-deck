@@ -1,6 +1,6 @@
 //! One connection: greeting, pages, then taps coming in and state going out.
 
-use crate::{App, access, pairing, view};
+use crate::{App, Hand, Side, access, pairing, view};
 use axum::extract::ws::{Message, WebSocket};
 use nexus_actions::ActionError;
 use nexus_audio::{APP, MIC, State};
@@ -52,6 +52,9 @@ enum FromDeck {
         /// What it's called, to recognize it in the Studio.
         #[serde(default)]
         name: String,
+        /// The app can take texts, links and files.
+        #[serde(default)]
+        takes: bool,
     },
     /// Answer to `Prove`: empty if it has no key.
     Proof {
@@ -126,6 +129,32 @@ enum FromDeck {
     Write {
         text: String,
     },
+    /// A parcel arrived.
+    Got {
+        id: String,
+    },
+    /// The finger on the touchpad: how far it went.
+    Point {
+        x: i32,
+        y: i32,
+    },
+    /// A mouse button; without `down` it's a whole click.
+    Click {
+        side: Finger,
+        #[serde(default)]
+        down: Option<bool>,
+    },
+    Roll {
+        x: i32,
+        y: i32,
+    },
+    /// Letters and keys, from the keyboard of the phone.
+    Letters {
+        text: String,
+    },
+    Keys {
+        keys: String,
+    },
     // From here on only from the Studio, on the PC.
     Assign {
         fader: usize,
@@ -197,6 +226,14 @@ enum Listed {
 
 #[derive(Debug, Clone, Copy, Deserialize)]
 #[serde(rename_all = "lowercase")]
+enum Finger {
+    Left,
+    Right,
+    Middle,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
 enum Player {
     Toggle,
     Next,
@@ -219,6 +256,11 @@ enum ToDeck<'a> {
     /// because it may not know how to come in any more.
     Build {
         build: String,
+    },
+    /// Something for the phone: a text, a link or a file to take at `/parcel/{id}`.
+    Parcel {
+        id: String,
+        what: Value,
     },
     /// Phone already approved: sign this, to show it has the key.
     Prove {
@@ -376,11 +418,26 @@ enum ToDeck<'a> {
     /// The screens of the PC turned off, or on again: the deck goes with them.
     Rest {
         on: bool,
+        /// Takes the colors of the cover.
+        tint: bool,
+    },
+    /// The words of the track that is playing.
+    Lyrics {
+        song: Option<&'a nexus_links::Lyrics>,
+    },
+    /// The time spent at the PC today, if it's measured.
+    Hours {
+        today: Option<crate::hours::Today>,
     },
     /// Until when the PC stays awake, and its screens.
     Power {
         awake: Option<i64>,
         screens: Vec<PowerView<'a>>,
+    },
+    /// Phones get only the scene of now.
+    Scenes {
+        list: Vec<Value>,
+        run: nexus_core::Run,
     },
     Say {
         text: String,
@@ -445,6 +502,7 @@ struct MediaView<'a> {
     playing: bool,
     cover: Option<&'a str>,
     accent: Option<&'a str>,
+    second: Option<&'a str>,
     /// Position now and duration, in milliseconds: then the phone counts by itself.
     time: Option<(i64, i64)>,
 }
@@ -503,14 +561,15 @@ async fn give(socket: &mut WebSocket, message: Message) -> Result<(), axum::Erro
 }
 
 pub async fn run(mut socket: WebSocket, app: Arc<App>, peer: SocketAddr) {
-    let (studio, device, in_app, name) = match timeout(HELLO_WAIT, socket.recv()).await {
+    let (studio, device, in_app, name, takes) = match timeout(HELLO_WAIT, socket.recv()).await {
         Ok(Some(Ok(Message::Text(text)))) => match serde_json::from_str(&text) {
             Ok(FromDeck::Hello {
                 studio,
                 device,
                 app,
                 name,
-            }) => (studio, device, app, name),
+                takes,
+            }) => (studio, device, app, name, takes),
             _ => return,
         },
         _ => return,
@@ -564,7 +623,13 @@ pub async fn run(mut socket: WebSocket, app: Arc<App>, peer: SocketAddr) {
             .links
             .phone_seen(device.as_deref(), &peer.ip().to_canonical().to_string());
     }
+    // Only what has a key: the PC itself isn't a phone.
+    let taker = phone.filter(|_| takes);
+    let _takes = taker.map(|id| app.bridge.taker(id));
     let mut session = Session {
+        taker: taker.map(str::to_owned),
+        points: false,
+        hand: None,
         obs: Vec::new(),
         listed: None,
         panel: None,
@@ -671,6 +736,11 @@ async fn pair(
     }
 }
 
+/// No single message goes across more than a few screens.
+fn near(n: i32) -> i32 {
+    n.clamp(-5000, 5000)
+}
+
 /// Writes what is dictated, until the connection closes and nothing is left.
 fn writer(app: Arc<App>, done: mpsc::UnboundedSender<Outcome>) -> mpsc::UnboundedSender<String> {
     let (writing, mut words) = mpsc::unbounded_channel::<String>();
@@ -684,6 +754,44 @@ fn writer(app: Arc<App>, done: mpsc::UnboundedSender<Outcome>) -> mpsc::Unbounde
         }
     });
     writing
+}
+
+/// Moves the mouse and presses the keys, in order. A button never stays down when the phone leaves.
+fn hand(app: Arc<App>, done: mpsc::UnboundedSender<Outcome>) -> std::sync::mpsc::Sender<Hand> {
+    let (moving, moves) = std::sync::mpsc::channel::<Hand>();
+    std::thread::spawn(move || {
+        let mut held = BTreeSet::new();
+        while let Ok(first) = moves.recv() {
+            let mut next = Some(first);
+            while let Some(mut now) = next.take() {
+                // Late moves become one: the pointer must not lag behind the finger.
+                if let Hand::Move(x, y) = &mut now {
+                    while let Ok(more) = moves.try_recv() {
+                        let Hand::Move(dx, dy) = more else {
+                            next = Some(more);
+                            break;
+                        };
+                        *x = x.saturating_add(dx);
+                        *y = y.saturating_add(dy);
+                    }
+                }
+                if let Hand::Button(side, down) = now {
+                    if down {
+                        held.insert(side);
+                    } else {
+                        held.remove(&side);
+                    }
+                }
+                if let Err(e) = (app.host.hand)(&now) {
+                    let _ = done.send(Outcome::Failed(e));
+                }
+            }
+        }
+        for side in held {
+            let _ = (app.host.hand)(&Hand::Button(side, false));
+        }
+    });
+    moving
 }
 
 /// Only words: no Enter, Tab or other keys. The space at the end divides them from the next ones.
@@ -746,6 +854,12 @@ struct Session<'a> {
     dictates: bool,
     /// Whether one of those keys uses the PC's microphone: without it, it never opens.
     hears: bool,
+    /// Whether the touchpad is on the pages: without it the phone can't move the mouse.
+    points: bool,
+    /// Made at the first touch.
+    hand: Option<std::sync::mpsc::Sender<Hand>>,
+    /// The phone, if its app can take things.
+    taker: Option<String>,
     /// It listens as long as this is here.
     hearing: Option<Box<dyn Send + Sync>>,
     /// What was dictated: one piece at a time, in order.
@@ -783,6 +897,9 @@ impl Session<'_> {
         let mut dark = desk.screens.dark.subscribe();
         let mut chosen = desk.settings();
         let mut power_due = true;
+        let (mut scene, mut page) = (desk.scene_run(), desk.scene_page());
+        let mut scenes_due = true;
+        let mut sent_scenes = String::new();
         let mut sent_power = String::new();
         let mut sent_lights = Levels::default();
         let mut sent_live = Live::default();
@@ -794,8 +911,25 @@ impl Session<'_> {
         let mut sent_links = Links::default();
         let mut beat = interval(BEAT);
         let mut heard = Instant::now();
+        let mut hours = self.app.hours.today();
+        hours.mark_changed();
+        let mut parcels = self.app.bridge.news();
+        parcels.mark_changed();
+        let mut given = BTreeSet::new();
         loop {
             tokio::select! {
+                Ok(()) = parcels.changed(), if self.taker.is_some() => {
+                    let phone = self.taker.clone().unwrap_or_default();
+                    for (id, what) in self.app.bridge.waiting(&phone) {
+                        if given.insert(id.clone()) {
+                            send(socket, &ToDeck::Parcel { id, what }).await?;
+                        }
+                    }
+                }
+                Ok(()) = hours.changed() => {
+                    let today = hours.borrow_and_update().clone();
+                    send(socket, &ToDeck::Hours { today }).await?;
+                }
                 // If the audio or fader thread is missing, `changed` gives an error: it simply
                 // stops being listened to.
                 Ok(()) = audio.changed(), if !audio_due => audio_due = true,
@@ -808,7 +942,17 @@ impl Session<'_> {
                 Ok(()) = screens.changed(), if !screens_due => screens_due = true,
                 Ok(()) = lit.changed(), if !power_due => power_due = true,
                 Ok(()) = dark.changed(), if self.studio && !power_due => power_due = true,
-                Ok(()) = chosen.changed(), if !power_due => power_due = true,
+                Ok(()) = chosen.changed(), if !power_due => {
+                    power_due = true;
+                    scenes_due = true;
+                }
+                Ok(()) = scene.changed(), if !scenes_due => scenes_due = true,
+                Ok(()) = page.changed() => {
+                    let to = page.borrow_and_update().1.clone();
+                    if !self.studio {
+                        send(socket, &ToDeck::Go { page: to }).await?;
+                    }
+                }
                 Ok(()) = lights.changed(), if !lights_due => lights_due = true,
                 Ok(()) = version.changed() => {
                     self.load(socket).await?;
@@ -884,12 +1028,12 @@ impl Session<'_> {
                 () = sleep_until(next), if audio_due || faders_due || live_due || requests_due || now_due || links_due || screens_due || lights_due || power_due => {
                     if std::mem::take(&mut power_due) || (screens_due && self.studio) {
                         lit.mark_unchanged();
-                        let rests = desk.rests();
-                        if !self.studio && rested != Some(rests) {
-                            rested = Some(rests);
-                            send(socket, &ToDeck::Rest { on: rests }).await?;
-                        }
                         let settings = chosen.borrow_and_update().clone();
+                        let now = (desk.rests(), settings.tint);
+                        if !self.studio && rested != Some(now) {
+                            rested = Some(now);
+                            send(socket, &ToDeck::Rest { on: now.0, tint: now.1 }).await?;
+                        }
                         let off = dark.borrow_and_update().clone();
                         if self.studio {
                             let monitors = desk.screens.state().monitors;
@@ -898,6 +1042,22 @@ impl Session<'_> {
                                 give(socket, Message::Text(text.clone().into())).await?;
                                 sent_power = text;
                             }
+                        }
+                    }
+                    if std::mem::take(&mut scenes_due) {
+                        let mut run = scene.borrow_and_update().clone();
+                        let mut list = Vec::new();
+                        if self.studio {
+                            let all = chosen.borrow().scenes.clone();
+                            let one = |s: &nexus_config::Scene| json!({ "id": s.id, "name": s.name, "icon": s.icon });
+                            list = all.iter().map(one).collect();
+                        } else {
+                            run.steps.clear();
+                        }
+                        let text = serde_json::to_string(&ToDeck::Scenes { list, run }).map_err(axum::Error::new)?;
+                        if text != sent_scenes {
+                            give(socket, Message::Text(text.clone().into())).await?;
+                            sent_scenes = text;
                         }
                     }
                     if std::mem::take(&mut screens_due) {
@@ -1022,6 +1182,7 @@ impl Session<'_> {
         self.lights =
             self.studio || faders || all.iter().any(|i| i.target.as_ref().is_some_and(light));
         self.asks = all.iter().any(|i| i.kind == "ask");
+        self.points = all.iter().any(|i| i.kind == "touchpad");
         self.dictates = all.iter().any(|i| i.kind == "dictate");
         self.hears = all.iter().any(|i| i.kind == "dictate" && !i.extra.by_phone);
         if !self.hears {
@@ -1210,6 +1371,10 @@ impl Session<'_> {
         if old.is_none_or(|o| o.events != now.events) {
             send(socket, &ToDeck::Agenda { list: &now.events }).await?;
         }
+        if old.is_none_or(|o| o.lyrics != now.lyrics) {
+            let song = now.lyrics.as_deref();
+            send(socket, &ToDeck::Lyrics { song }).await?;
+        }
         if old.is_none_or(|o| o.printers != now.printers) {
             let list = &now.printers;
             send(socket, &ToDeck::Printers { list }).await?;
@@ -1277,6 +1442,29 @@ impl Session<'_> {
             FromDeck::Write { text } => self.write(&text),
             FromDeck::Hear { n, tongue } => self.hear(n, &tongue),
             FromDeck::Lift => self.hearing = None,
+            FromDeck::Got { id } => {
+                if let Some(phone) = &self.taker {
+                    self.app.bridge.told(phone, &id);
+                }
+            }
+            FromDeck::Point { x, y } => self.touch([Hand::Move(near(x), near(y))]),
+            FromDeck::Roll { x, y } => self.touch([Hand::Roll(near(x), near(y))]),
+            FromDeck::Click { side, down } => {
+                let side = match side {
+                    Finger::Left => Side::Left,
+                    Finger::Right => Side::Right,
+                    Finger::Middle => Side::Middle,
+                };
+                match down {
+                    Some(down) => self.touch([Hand::Button(side, down)]),
+                    None => self.touch([Hand::Button(side, true), Hand::Button(side, false)]),
+                }
+            }
+            FromDeck::Letters { text } => {
+                let text = text.chars().filter(|c| !c.is_control() || *c == '\n');
+                self.touch([Hand::Type(text.take(WRITE_MOST).collect())]);
+            }
+            FromDeck::Keys { keys } => self.touch([Hand::Keys(keys)]),
             FromDeck::List(source) => self.list(source)?,
             FromDeck::Pick { n, queue } => self.pick(n, queue),
             FromDeck::Groups { set, screen } => {
@@ -1317,6 +1505,16 @@ impl Session<'_> {
             }
         }
         Ok(())
+    }
+
+    fn touch<const N: usize>(&mut self, what: [Hand; N]) {
+        if self.points {
+            let made = || hand(self.app.clone(), self.done.clone());
+            let hand = self.hand.get_or_insert_with(made);
+            for what in what {
+                let _ = hand.send(what);
+            }
+        }
     }
 
     fn write(&self, text: &str) {
@@ -1462,9 +1660,16 @@ impl Session<'_> {
                 playing: m.playing,
                 cover: m.cover.as_deref(),
                 accent: m.accent.as_deref(),
+                second: m.second.as_deref(),
                 time: m.time.map(|t| t.now()),
             });
             send(socket, &ToDeck::Media { media }).await?;
+            let song = now.media.as_ref().map(|m| nexus_links::Song {
+                title: m.title.clone(),
+                artist: m.artist.clone(),
+                length: m.time.map(|t| t.now().1),
+            });
+            self.app.desk.links.play(song);
         }
         if old.bin != now.bin {
             send(socket, &ToDeck::Bin { n: now.bin }).await?;

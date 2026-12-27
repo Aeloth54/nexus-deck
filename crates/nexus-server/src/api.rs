@@ -8,7 +8,7 @@ use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use nexus_apps::menu;
-use nexus_config::{Button, ConfigError, Page};
+use nexus_config::{Button, ConfigError, Page, Volumes};
 use nexus_core::Pressed;
 use nexus_links::{Board, Command, Link, LinkError, Listed, Secret, Service};
 use nexus_screens::MouseState;
@@ -58,6 +58,12 @@ pub fn router() -> Router<Arc<App>> {
         .route("/api/screens/preview", get(preview))
         .route("/api/screens/show", post(show_photo))
         .route("/api/bar", get(bar).put(set_bar))
+        .route("/api/take", post(take))
+        .route("/api/texts", get(texts).put(set_texts))
+        .route("/api/scenes", get(scenes).put(set_scenes))
+        .route("/api/scenes/now", get(scene_now))
+        .route("/api/scenes/start", post(start_scene))
+        .route("/api/scenes/back", post(scene_back))
         .route("/api/widgets", get(widgets).put(set_widgets))
         .route("/api/fonts", get(fonts))
         .route("/api/widgets/{id}/text", put(write_note))
@@ -70,8 +76,18 @@ pub fn router() -> Router<Arc<App>> {
         .route("/api/system", put(system).get(system_now))
         .route("/api/system/restart", post(restart))
         .route("/api/system/folder", post(open_folder))
+        .route(
+            "/api/hours",
+            get(crate::hours::look)
+                .put(crate::hours::set)
+                .delete(crate::hours::clear),
+        )
+        .route("/api/hours/icon", get(crate::hours::icon))
+        .route("/api/sound", get(sound).put(set_sound))
         .route("/api/phone/qr.svg", get(phone_code))
         .route("/api/phone/forget", post(forget_phones))
+        .route("/api/phone/send", post(crate::bridge::send))
+        .route("/api/phone/share", get(share_now).post(open_received))
         .layer(axum::middleware::from_fn(only_here))
         // A configuration with many pages would exceed the usual 2 MB limit only by mistake.
         .layer(axum::extract::DefaultBodyLimit::max(8 << 20))
@@ -117,8 +133,8 @@ pub(crate) fn oops(text: impl ToString) -> Oops {
     Oops(StatusCode::BAD_REQUEST, text.to_string())
 }
 
-type Answer = Result<Json<Value>, Oops>;
-type Shared = State<Arc<App>>;
+pub(crate) type Answer = Result<Json<Value>, Oops>;
+pub(crate) type Shared = State<Arc<App>>;
 
 /// Work that waits for the disk or the user.
 pub(crate) async fn blocking<T: Send + 'static>(
@@ -295,6 +311,11 @@ async fn dialog(
         ask(dialog)
     })
     .await
+}
+
+pub(crate) async fn choose_files() -> Result<Option<Vec<PathBuf>>, Oops> {
+    let title = tr!("Choose what to send to the phone").to_owned();
+    blocking(move || rfd::FileDialog::new().set_title(title).pick_files()).await
 }
 
 type Kind = (&'static str, &'static [&'static str]);
@@ -667,6 +688,65 @@ async fn set_icons(State(app): Shared, Json(new): Json<Vec<String>>) -> Answer {
     .await?
 }
 
+#[derive(Deserialize)]
+struct Take {
+    color: bool,
+}
+
+async fn take(State(app): Shared, Json(what): Json<Take>) -> Answer {
+    let text = app.desk.take(what.color).await.map_err(oops)?;
+    Ok(Json(json!({ "text": text })))
+}
+
+async fn texts(State(app): Shared) -> Answer {
+    Ok(Json(json!(app.desk.settings().borrow().texts)))
+}
+
+async fn set_texts(State(app): Shared, Json(new): Json<Vec<nexus_config::Ready>>) -> Answer {
+    blocking(move || {
+        app.desk.set_texts(new)?;
+        Ok(Json(json!(app.desk.settings().borrow().texts)))
+    })
+    .await?
+}
+
+/// The scenes, with what can be chosen for them.
+async fn scenes(State(app): Shared) -> Answer {
+    let scenes = app.desk.settings().borrow().scenes.clone();
+    let outputs = app.desk.audio.subscribe().borrow().outputs.clone();
+    Ok(Json(json!({ "scenes": scenes, "outputs": outputs })))
+}
+
+async fn set_scenes(State(app): Shared, Json(new): Json<Vec<nexus_config::Scene>>) -> Answer {
+    blocking(move || {
+        app.desk.set_scenes(new)?;
+        Ok(Json(json!({})))
+    })
+    .await?
+}
+
+async fn scene_now(State(app): Shared) -> Answer {
+    Ok(Json(json!(app.desk.scene_now().await.map_err(oops)?)))
+}
+
+#[derive(Deserialize)]
+struct StartScene {
+    id: String,
+    /// One step of the last one, again.
+    only: Option<usize>,
+}
+
+async fn start_scene(State(app): Shared, Json(what): Json<StartScene>) -> Answer {
+    let done = app.desk.start_scene(&what.id, what.only).await;
+    done.map_err(oops)?;
+    Ok(Json(json!({})))
+}
+
+async fn scene_back(State(app): Shared) -> Answer {
+    app.desk.scene_back().await.map_err(oops)?;
+    Ok(Json(json!({})))
+}
+
 async fn set_pins(State(app): Shared, Json(new): Json<Vec<nexus_config::Pin>>) -> Answer {
     blocking(move || {
         app.desk.set_pins(new)?;
@@ -978,6 +1058,34 @@ async fn forget_phones(State(app): Shared, Json(which): Json<Forget>) -> Answer 
     Ok(Json(json!({ "phones": app.phone_list() })))
 }
 
+/// For the bar: whether phones can share, and which ones there are.
+async fn share_now(State(app): Shared) -> Json<Value> {
+    let on = app.desk.settings().borrow().share;
+    let phones: Vec<_> = app
+        .phone_list()
+        .into_iter()
+        .map(|mut p| {
+            p["takes"] = p["id"]
+                .as_str()
+                .is_some_and(|id| app.bridge.takes(id))
+                .into();
+            p
+        })
+        .collect();
+    Json(json!({ "on": on, "phones": phones }))
+}
+
+/// Opens the folder with what came from the phones.
+async fn open_received(State(app): Shared) -> Answer {
+    let folder = (app.host.received)().ok_or_else(|| oops("No folder"))?;
+    blocking(move || {
+        std::fs::create_dir_all(&folder).map_err(oops)?;
+        nexus_actions::run(&nexus_actions::Action::Open(folder.display().to_string())).map_err(oops)
+    })
+    .await??;
+    Ok(Json(json!({})))
+}
+
 async fn restart(State(app): Shared) -> Json<Value> {
     (app.host.restart)();
     Json(json!({}))
@@ -988,6 +1096,15 @@ async fn open_folder(State(app): Shared) -> Answer {
     blocking(move || nexus_actions::run(&folder))
         .await?
         .map_err(oops)?;
+    Ok(Json(json!({})))
+}
+
+async fn sound(State(app): Shared) -> Json<Volumes> {
+    Json(app.desk.settings().borrow().sound.clone())
+}
+
+async fn set_sound(State(app): Shared, Json(new): Json<Volumes>) -> Answer {
+    app.desk.set_sound(new)?;
     Ok(Json(json!({})))
 }
 
@@ -1004,6 +1121,8 @@ async fn system_now(State(app): Shared) -> Json<Value> {
         "installed": app.host.installed,
         "auto": settings.auto_update,
         "rests": settings.deck_rests,
+        "share": settings.share,
+        "tint": settings.tint,
         "language": settings.language,
         "update": (app.host.update)(Ask::Show),
     }))
@@ -1017,6 +1136,10 @@ struct System {
     auto: bool,
     #[serde(default)]
     rests: bool,
+    #[serde(default)]
+    share: bool,
+    #[serde(default)]
+    tint: bool,
     /// `None`: the language of Windows.
     language: Option<String>,
 }
@@ -1040,6 +1163,13 @@ async fn system(State(app): Shared, Json(new): Json<System>) -> Answer {
     }
     if old.deck_rests != new.rests {
         app.desk.set_deck_rests(new.rests)?;
+    }
+    if old.tint != new.tint {
+        app.desk.set_tint(new.tint)?;
+    }
+    if old.share != new.share {
+        app.desk.set_share(new.share)?;
+        (app.host.sharing)(new.share);
     }
     if old.language != new.language {
         if new

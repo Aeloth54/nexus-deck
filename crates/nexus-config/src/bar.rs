@@ -4,9 +4,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// What can be on the bar.
-pub const MODULES: [&str; 18] = [
+pub const MODULES: [&str; 20] = [
     "start", "desks", "apps", "media", "tray", "stats", "ai", "net", "volume", "notices", "clock",
-    "using", "weather", "battery", "light", "shot", "awake", "dictate",
+    "using", "weather", "battery", "light", "shot", "awake", "dictate", "scenes", "phone",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -59,10 +59,16 @@ pub struct Bar {
     pub clips: bool,
     /// Win+Q asks an AI about the selected text, and Win+Shift+Q about a piece of the screen.
     pub ask: bool,
+    /// Win+Shift+T copies the text of a piece of the screen, and Win+Shift+C a color.
+    pub take: bool,
     /// Alt+Tab shows the windows as the bar does.
     pub alt_tab: bool,
     /// It goes away until the mouse reaches its edge.
     pub hide: bool,
+    /// It takes the colors of the music.
+    pub tint: bool,
+    /// The music panel has the words too: title and artist go to the service of the lyrics.
+    pub words: bool,
     /// Hides the taskbar of Windows while the bar is there.
     pub alone: bool,
     /// With a bar that floats the windows also keep off the edges and off each other.
@@ -105,8 +111,11 @@ impl Default for Bar {
             win_key: true,
             clips: false,
             ask: false,
+            take: false,
             alt_tab: false,
             hide: false,
+            tint: false,
+            words: false,
             alone: false,
             gaps: true,
             snap: true,

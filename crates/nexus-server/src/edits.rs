@@ -293,7 +293,7 @@ struct Moved {
     h: Option<u32>,
 }
 
-pub(crate) const ITEMS: [&str; 17] = [
+pub(crate) const ITEMS: [&str; 19] = [
     "app",
     "website",
     "page",
@@ -302,11 +302,13 @@ pub(crate) const ITEMS: [&str; 17] = [
     "volume",
     "brightness",
     "music",
+    "lyrics",
     "pc_load",
     "batteries",
     "weather",
     "calendar",
     "game",
+    "pc_time",
     "timer",
     "stopwatch",
     "audio_output",
@@ -706,10 +708,12 @@ async fn make(
         other => {
             let (kind, name, icon, size) = match other {
                 "music" => ("media", tr!("Music"), "music", (3, 2)),
+                "lyrics" => ("lyrics", tr!("Lyrics"), "align-center", (3, 2)),
                 "batteries" => ("battery", tr!("Batteries"), "battery-half", (2, 2)),
                 "weather" => ("weather", tr!("Weather"), "cloud-sun", (2, 1)),
                 "calendar" => ("calendar", tr!("Calendar"), "calendar", (3, 3)),
                 "game" => ("game_session", tr!("Game session"), "gamepad", (3, 2)),
+                "pc_time" => ("hours", tr!("Time at the PC"), "hourglass-end", (3, 2)),
                 "stopwatch" => ("stopwatch", tr!("Stopwatch"), "stopwatch", (2, 1)),
                 "audio_output" => ("audio_output", tr!("Audio output"), "headphones", (1, 1)),
                 "microphone" => ("audio_input", tr!("Microphone"), "microphone", (1, 1)),

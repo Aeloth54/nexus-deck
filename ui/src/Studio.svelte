@@ -9,9 +9,11 @@
   import Menu from './studio/Menu.svelte'
   import Links from './studio/Links.svelte'
   import Pages from './studio/Pages.svelte'
+  import Scenes from './studio/Scenes.svelte'
   import Screens from './studio/Screens.svelte'
   import { load, redo, refresh, studio, undo } from './studio/store.svelte'
   import System from './studio/System.svelte'
+  import Tools from './studio/Tools.svelte'
   import Widgets from './studio/Widgets.svelte'
 
   connect(true)
@@ -23,6 +25,8 @@
     ['screens', tr('Screens'), 'fa-display', Screens],
     ['bar', tr('Bar'), 'fa-window-maximize', BarView],
     ['widgets', tr('Widgets'), 'fa-shapes', Widgets],
+    ['scenes', tr('Scenes'), 'fa-clapperboard', Scenes],
+    ['tools', tr('Tools'), 'fa-toolbox', Tools],
     ['games', tr('Games and apps'), 'fa-gamepad', Games],
     ['links', tr('Connections'), 'fa-link', Links],
     ['system', tr('System'), 'fa-gear', System],

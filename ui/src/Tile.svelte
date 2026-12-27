@@ -6,6 +6,7 @@
   import { clock } from './clock.svelte'
   import Events from './Events.svelte'
   import Game from './Game.svelte'
+  import Hours from './Hours.svelte'
   import Icon from './Icon.svelte'
   import Meter from './Meter.svelte'
   import Player from './Player.svelte'
@@ -14,8 +15,10 @@
   import Timer from './Timer.svelte'
   import Volume from './Volume.svelte'
   import { dictate, lift } from './dictate.svelte'
+  import { pad } from './pad.svelte'
   import { openVoice } from './speech.svelte'
   import Weather from './Weather.svelte'
+  import Words from './Words.svelte'
 
   let { item, page, folder, onfolder }: {
     item: Item
@@ -105,6 +108,8 @@
     }
     if (item.obs && pc.obs.includes(item.obs))
       return { ...plain, icon: item.onIcon ?? item.icon, name: item.onName ?? item.name, on: true }
+    if (item.scene && pc.scenes.run.id === item.scene)
+      return { ...plain, icon: item.onIcon ?? item.icon, name: item.onName ?? item.name, on: true }
     if (item.app && pc.running.includes(item.app))
       return { ...plain, icon: item.onIcon ?? item.icon, name: item.onName ?? item.name, on: true }
     return plain
@@ -178,6 +183,11 @@
       <span class="icon"><Icon icon={item.icon} /></span>
       {#if item.label}<span class="label">{item.name}</span>{/if}
     </button>
+  {:else if item.kind === 'touchpad'}
+    <button class="key" onclick={() => (pad.open = true)} aria-label={item.name || 'Touchpad'}>
+      <span class="icon"><Icon icon={item.icon} /></span>
+      {#if item.label}<span class="label">{item.name}</span>{/if}
+    </button>
   {:else if item.kind === 'dictate'}
     <!-- The finger may move while speaking: the page must not. -->
     <button
@@ -211,6 +221,10 @@
     >
       <Player />
     </div>
+  {:else if item.kind === 'hours'}
+    <Hours />
+  {:else if item.kind === 'lyrics'}
+    <div class="lyrics" style:--sung={pc.media?.accent}><Words /></div>
   {:else if item.kind === 'battery'}
     <div class="list">
       {#each batteries as b (b.id)}
@@ -274,6 +288,7 @@
 </div>
 
 <style>
+  .lyrics { height: 100%; padding: 4px 14px; font-size: 17px; font-weight: 600; text-align: center; }
   .tile { background: var(--s1); border-radius: var(--r); overflow: hidden; min-width: 0; min-height: 0; contain: strict; }
   .hold { height: 100%; }
   .tile:has(> .key:active, > .wall:active) { transform: scale(0.95); }

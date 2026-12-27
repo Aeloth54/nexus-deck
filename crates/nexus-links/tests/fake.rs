@@ -917,3 +917,46 @@ async fn questions_to_an_ai() {
     assert!(minds[0].ready && minds[3].ready);
     assert_eq!(minds[3].models[0], ("a:latest".to_owned(), "a".to_owned()));
 }
+
+#[tokio::test]
+async fn lyrics_only_when_shown() {
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let seen = asked.clone();
+    let router = Router::new().route(
+        "/search",
+        get(async move |Query(q): Query<HashMap<String, String>>| {
+            seen.lock().unwrap().push(q["track_name"].clone());
+            Json(
+                json!([{"duration": 100.0, "syncedLyrics": "[00:01.00]one", "plainLyrics": "one"}]),
+            )
+        }),
+    );
+    let address = serve(router).await;
+    let services = Services {
+        lyrics: format!("http://{address}/search"),
+        ..Services::default()
+    };
+    let links = links("lyrics", services);
+    let song = |title: &str| {
+        Some(nexus_links::Song {
+            title: title.into(),
+            artist: "The Band".into(),
+            length: Some(100_000),
+        })
+    };
+    links.play(song("First"));
+    tokio::time::sleep(Duration::from_millis(1600)).await;
+    assert!(asked.lock().unwrap().is_empty(), "nobody shows them");
+    links.configure(Needs {
+        lyrics: true,
+        ..Needs::default()
+    });
+    // A track skipped at once is not asked for.
+    links.play(song("Skipped"));
+    links.play(song("Second"));
+    let state = until(&links, |s| s.lyrics.is_some()).await;
+    let found = state.lyrics.unwrap();
+    assert_eq!((found.title.as_str(), found.timed), ("Second", true));
+    assert_eq!(found.lines, [(1000, "one".to_owned())]);
+    assert_eq!(*asked.lock().unwrap(), ["Second"]);
+}

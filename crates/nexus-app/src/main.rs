@@ -9,6 +9,7 @@ mod bar;
 mod discover;
 mod engine;
 mod mcp;
+mod phone;
 mod speed;
 mod tray;
 mod updates;
@@ -64,6 +65,7 @@ fn main() -> ExitCode {
         }
         Some((c, [])) if c == "forget-autostart" => {
             autostart::set(Some(false));
+            nexus_bar::post::send_to(false);
             Ok(())
         }
         Some((c, [on])) if c == "windows-snap-bar" => {
@@ -77,6 +79,11 @@ fn main() -> ExitCode {
         Some((c, [])) if c == "bar" => bar::run(PORT),
         Some((c, [flag, port])) if c == "bar" && flag == "--port" => {
             port.parse().map_err(Into::into).and_then(bar::run)
+        }
+        // From "Send to" of Explorer.
+        Some((c, files)) if c == "send" => {
+            phone::send(files);
+            Ok(())
         }
         Some((c, [])) if c == "mcp" => mcp::run(PORT),
         Some((c, [flag, port])) if c == "mcp" && flag == "--port" => {
@@ -159,6 +166,9 @@ async fn start(options: Options) -> Outcome<()> {
         ai: Box::new(mcp::link),
         hear: Box::new(hear),
         write: Box::new(write),
+        hand: Box::new(phone::hand),
+        received: Box::new(nexus_bar::post::folder),
+        arrived: Box::new(phone::arrived),
         ..Host::default()
     };
     let engine = Engine::open(options, host).await?;

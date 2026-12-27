@@ -92,4 +92,24 @@ class PcTest {
         assertArrayEquals(byteArrayOf(192.toByte(), 168.toByte(), 51, -1), broadcast(ip, 23))
         assertArrayEquals(byteArrayOf(192.toByte(), 168.toByte(), 50, 15), broadcast(ip, 28))
     }
+
+    @Test
+    fun `what the PC gives is checked`() {
+        val id = "0a".repeat(16)
+        fun read(kind: String, text: String) = Gift.read("""{"id":"$id","kind":"$kind","text":"$text"}""")
+        assertEquals("ciao", read("text", "ciao")?.text)
+        assertEquals("https://example.com", read("link", "https://example.com")?.text)
+        assertNull(read("link", "intent://x"))
+        assertNull(read("other", "x"))
+        assertNull(Gift.read("""{"id":"../a","kind":"file","name":"a.txt"}"""))
+        assertEquals("b.txt", Gift.read("""{"id":"$id","kind":"file","name":"../b.txt"}""")?.name)
+    }
+
+    @Test
+    fun `files keep a name Windows understands`() {
+        assertEquals("a.jpg", Give.named("a.jpg", "png"))
+        assertEquals("1000012.png", Give.named("image/1000012", "png"))
+        assertEquals("file.pdf", Give.named(null, "pdf"))
+        assertEquals("notes", Give.named("notes", null))
+    }
 }

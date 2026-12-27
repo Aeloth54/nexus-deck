@@ -28,6 +28,8 @@ export interface Item {
   folder?: Grid
   /** Executable of the app tied to the button. */
   app?: string
+  /** The scene it starts. */
+  scene?: string
   /** Home Assistant entity or OBS command whose state is shown. */
   entity?: string
   /** Without the state text. */
@@ -127,8 +129,16 @@ export interface Media {
   playing: boolean
   cover: string | null
   accent: string | null
+  second: string | null
   /** Position and duration in milliseconds. */
   time: [number, number] | null
+}
+export interface Lyrics {
+  title: string
+  artist: string
+  /** When each line starts, in milliseconds. */
+  lines: [number, string][]
+  timed: boolean
 }
 export interface Battery {
   id: string
@@ -201,11 +211,15 @@ type FromPc =
   | ({ t: 'list'; items: ListItem[] } & Exclude<Source, { from: 'groups' | 'agenda' }>)
   | ({ t: 'groups' } & Groups)
   | { t: 'openspotify' }
+  | { t: 'parcel'; id: string; what: { kind: 'text' | 'link'; text: string } | { kind: 'file'; name: string; size: number } }
   | { t: 'heard'; n: number }
   | ({ t: 'answer'; n: number } & Reply)
   | { t: 'screen'; on: boolean }
-  | { t: 'rest'; on: boolean }
+  | { t: 'rest'; on: boolean; tint: boolean }
+  | { t: 'lyrics'; song: Lyrics | null }
+  | { t: 'hours'; today: { minutes: number; top: [string, number][] } | null }
   | ({ t: 'power' } & Power)
+  | { t: 'scenes'; list: SceneName[]; run: Run }
   | { t: 'say'; text: string }
   | { t: 'error'; text: string }
   | { t: 'build'; build: string }
@@ -218,6 +232,13 @@ type FromPc =
 /** A piece of the answer of an AI, or how it ended. */
 export interface Reply { text?: string; doing?: 'web' | 'pc'; error?: string; done?: boolean }
 
+export interface SceneName { id: string; name: string; icon: string }
+/** The last scene started. On the phone without its steps. */
+export interface Run extends SceneName {
+  steps: { kind: 'window' | 'audio' | 'lights' | 'walls' | 'page' | 'home'; name: string; path: string; stage: 'waiting' | 'opening' | 'done' | 'missing' | 'stuck' | 'failed' }[]
+  busy: boolean
+  back: boolean
+}
 export interface Power {
   /** Until when the PC stays awake, in milliseconds since 1970; 0: always. */
   awake: number | null
@@ -252,6 +273,11 @@ export const pc = $state({
   media: null as Media | null,
   /** When the position of the track arrived, by the phone's clock. */
   mediaAt: 0,
+  lyrics: null as Lyrics | null,
+  /** The time spent at the PC today, if it's measured. */
+  hours: null as { minutes: number; top: [string, number][] } | null,
+  /** The deck takes the colors of the music. */
+  tint: false,
   batteries: [] as Battery[],
   walls: {} as Record<string, Wall>,
   desktop: null as Desktop | null,
@@ -294,6 +320,7 @@ export const pc = $state({
   sure: null as { id: string; v: number } | null,
   /** Only in the Studio and on the bar. */
   power: { awake: null, screens: [] } as Power,
+  scenes: { list: [], run: { id: '', name: '', icon: '', steps: [], busy: false, back: false } } as { list: SceneName[]; run: Run },
   /** The screens of the PC are off, and this one is dark with them. */
   resting: false,
   toast: '',
@@ -315,6 +342,8 @@ interface PhoneApp {
   hush?(enough: boolean): void
   // From 0.13.
   dictate?(language: string): void
+  // From 0.14.
+  take?(what: string): void
 }
 export const phoneApp = (window as { NexusApp?: PhoneApp }).NexusApp
 
@@ -370,7 +399,7 @@ export function connect(studio = false) {
   const ws = new WebSocket(`ws://${location.host}/ws`)
   socket = ws
   ws.onopen = () => {
-    ws.send(JSON.stringify({ t: 'hello', studio, device: device(), app: !!phoneApp, name: phoneApp?.name?.() ?? 'Browser' }))
+    ws.send(JSON.stringify({ t: 'hello', studio, device: device(), app: !!phoneApp, takes: !!phoneApp?.take, name: phoneApp?.name?.() ?? 'Browser' }))
     heard()
   }
   ws.onmessage = (event) => {
@@ -432,6 +461,9 @@ export function connect(studio = false) {
       pc.confirm = tapId(m.page, m.i, m.sub)
       clearTimeout(confirmTimer)
       confirmTimer = window.setTimeout(() => (pc.confirm = ''), 3000)
+    } else if (m.t === 'parcel') {
+      phoneApp?.take?.(JSON.stringify({ ...m.what, id: m.id }))
+      send({ t: 'got', id: m.id })
     } else if (m.t === 'go') {
       pc.go = { page: m.page, n: pc.go.n + 1 }
     } else if (m.t === 'home') {
@@ -461,7 +493,14 @@ export function connect(studio = false) {
       phoneApp?.screen(m.on)
     } else if (m.t === 'power') {
       pc.power = m
+    } else if (m.t === 'scenes') {
+      pc.scenes = m
+    } else if (m.t === 'hours') {
+      pc.hours = m.today
+    } else if (m.t === 'lyrics') {
+      pc.lyrics = m.song
     } else if (m.t === 'rest') {
+      pc.tint = m.tint
       if (phoneApp?.rest) phoneApp.rest(m.on)
       else pc.resting = m.on
     } else if (m.t === 'answer') {

@@ -1,5 +1,6 @@
 //! Runs the actions. Macros run on their own and can be canceled.
 
+use crate::scenes::Scenes;
 use nexus_actions::{Action, ActionError, Step};
 use nexus_apps::{Apps, CloseError};
 use nexus_audio::{Audio, MASTER, MIC};
@@ -28,6 +29,7 @@ pub struct Runner {
     pub(crate) use_set: UseSet,
     /// Keeps the PC awake, or lets it sleep; it says which one.
     pub(crate) awake: Awake,
+    pub(crate) scenes: Scenes,
     pub(crate) chains: Arc<Mutex<HashMap<String, AbortHandle>>>,
 }
 
@@ -140,6 +142,10 @@ impl Runner {
             }
             Action::NextWallpaper => self.screens.next_wallpaper(),
             Action::KeepAwake => return (self.awake)().map(drop),
+            Action::ScreenText | Action::ScreenColor => {
+                return self.taken(action == Action::ScreenColor).await.map(drop);
+            }
+            Action::Scene(id) => return self.scene(&id, None).await,
             Action::Wallpapers(set) => return (self.use_set)(&set),
             Action::PhoneScreen(on) => return self.links.phone_screen(on).await.map_err(link),
             Action::ToggleWifi => return self.radio(Radio::Wifi).await,
@@ -157,6 +163,16 @@ impl Runner {
             }
         }
         Ok(())
+    }
+
+    /// The user takes the text of a piece of the screen, or a color: what to tell them.
+    pub(crate) async fn taken(&self, color: bool) -> Result<Option<String>, ActionError> {
+        if self.apps.is_fake() {
+            return Err(ActionError::Failed("prova".into()));
+        }
+        blocking(move || nexus_bar::taken(color))
+            .await?
+            .map_err(ActionError::Link)
     }
 
     /// In tests the fake state counts.
@@ -236,7 +252,11 @@ mod tests {
     #[tokio::test]
     async fn a_canceled_macro_restores_the_microphone() {
         let audio = Audio::fake();
-        audio.configure([(MIC.to_owned(), Target::Mic)].into(), HashMap::new());
+        audio.configure(
+            [(MIC.to_owned(), Target::Mic)].into(),
+            HashMap::new(),
+            Default::default(),
+        );
         let runner = Runner {
             audio: audio.clone(),
             extras: Extras::fake(Default::default()),
@@ -245,6 +265,13 @@ mod tests {
             screens: Screens::fake(Default::default()),
             use_set: Arc::new(|_| Ok(())),
             awake: Arc::new(|| Ok(true)),
+            scenes: Scenes::new(Arc::new(tokio::sync::watch::Sender::new(
+                nexus_config::Settings::load(
+                    std::path::Path::new("none"),
+                    &serde_json::from_str("{}").unwrap(),
+                )
+                .unwrap(),
+            ))),
             chains: Arc::default(),
         };
         let mut state = audio.subscribe();

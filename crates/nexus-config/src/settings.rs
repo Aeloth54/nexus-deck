@@ -1,6 +1,6 @@
 //! Settings of the new Nexus, in a file of its own: the Python app's `config.json` isn't touched.
 
-use crate::{Bar, Config, ConfigError, Screens, Widget};
+use crate::{Bar, Config, ConfigError, Ready, Scene, Screens, Widget};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::BTreeSet;
@@ -43,6 +43,18 @@ pub struct Settings {
     /// The deck goes dark when Windows turns the screens off.
     #[serde(default)]
     pub deck_rests: bool,
+    /// The deck takes the colors of the music.
+    #[serde(default)]
+    pub tint: bool,
+    /// Phone and PC can give each other texts, links and files.
+    #[serde(default)]
+    pub share: bool,
+    /// The time spent in each app is measured.
+    #[serde(default)]
+    pub hours: bool,
+    /// What the volumes do by themselves.
+    #[serde(default)]
+    pub sound: Volumes,
     /// Screens to cover in black instead of turning them off.
     #[serde(default)]
     pub black: BTreeSet<String>,
@@ -52,6 +64,11 @@ pub struct Settings {
     /// Who answers the questions written in the search.
     #[serde(default)]
     pub ask: Ask,
+    /// Short words that become longer texts.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub texts: Vec<Ready>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub scenes: Vec<Scene>,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -79,6 +96,31 @@ pub struct Ask {
 
 fn yes() -> bool {
     true
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Volumes {
+    /// Each app keeps its volume, on any output and after a restart.
+    pub remember: bool,
+    /// While someone talks in the apps of `voices`, those of `quiet` go down to `to` percent of
+    /// their volume. They are ids of audio categories.
+    pub hush: bool,
+    pub voices: String,
+    pub quiet: Vec<String>,
+    pub to: u8,
+}
+
+impl Default for Volumes {
+    fn default() -> Self {
+        Self {
+            remember: false,
+            hush: false,
+            voices: "chat".into(),
+            quiet: vec!["music".into()],
+            to: 30,
+        }
+    }
 }
 
 impl Settings {
@@ -126,9 +168,15 @@ impl Settings {
             widgets: Vec::new(),
             awake: None,
             deck_rests: false,
+            tint: false,
+            share: false,
+            hours: false,
+            sound: Volumes::default(),
             black: BTreeSet::new(),
             ai: Ai::default(),
             ask: Ask::default(),
+            texts: Vec::new(),
+            scenes: Vec::new(),
             extra: Map::new(),
         };
         settings.resize(settings.faders.len().max(FADERS));

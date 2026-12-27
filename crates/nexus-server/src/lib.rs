@@ -3,9 +3,11 @@
 mod access;
 mod api;
 mod ask;
+mod bridge;
 mod edits;
 mod gate;
 mod groups;
+mod hours;
 mod mcp;
 pub use mcp::APP as AI_APP;
 mod pairing;
@@ -13,6 +15,8 @@ mod phones;
 mod view;
 mod ws;
 
+pub use bridge::Arrived;
+pub use nexus_actions::hand::{Hand, Side};
 pub use pairing::Pairing;
 pub use phones::{Phones, valid as valid_phone};
 
@@ -25,8 +29,9 @@ use axum::{
     http::{HeaderMap, StatusCode, Uri, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{get, post},
 };
+use bridge::Bridge;
 use nexus_core::Desk;
 use nexus_extras::dictation::{Heard, Tell};
 use nexus_links::Entity;
@@ -35,6 +40,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, HashSet},
     net::{IpAddr, SocketAddr},
+    path::PathBuf,
     sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError},
 };
 use subtle::ConstantTimeEq;
@@ -60,6 +66,8 @@ pub struct App {
     asking: tokio::sync::Mutex<()>,
     /// What the AI apps changed, oldest first.
     changes: Mutex<Vec<edits::Change>>,
+    bridge: Bridge,
+    hours: hours::Hours,
 }
 
 /// A connected phone, for as long as this value exists.
@@ -130,6 +138,8 @@ pub struct Question {
 
 pub type Answered = std::pin::Pin<Box<dyn Future<Output = Option<bool>> + Send>>;
 
+type Received = dyn Fn(bridge::Arrived) -> Result<(), String> + Send + Sync;
+type Point = dyn Fn(&Hand) -> Result<(), String> + Send + Sync;
 type Hear = dyn Fn(&str, Tell) -> Box<dyn Send + Sync> + Send + Sync;
 type Write = dyn Fn(&str) -> Result<(), String> + Send + Sync;
 
@@ -157,6 +167,14 @@ pub struct Host {
     pub hear: Box<Hear>,
     /// Types where the cursor is. It blocks until it's written.
     pub write: Box<Write>,
+    /// Moves the mouse or presses keys, from the phone.
+    pub hand: Box<Point>,
+    /// Where the files from the phones go.
+    pub received: Box<dyn Fn() -> Option<PathBuf> + Send + Sync>,
+    /// Sharing with the phones was turned on or off.
+    pub sharing: Box<dyn Fn(bool) + Send + Sync>,
+    /// Something came from a phone.
+    pub arrived: Box<Received>,
     /// With the tray icon, not started by hand.
     pub installed: bool,
 }
@@ -177,6 +195,10 @@ impl Default for Host {
                 Box::new(())
             }),
             write: Box::new(|_| Ok(())),
+            hand: Box::new(|_| Ok(())),
+            received: Box::new(|| None),
+            sharing: Box::new(|_| {}),
+            arrived: Box::new(|_| Ok(())),
             installed: false,
         }
     }
@@ -185,6 +207,7 @@ impl Default for Host {
 impl App {
     pub fn new(desk: Desk, known: Arc<Phones>, port: u16, host: Host) -> Self {
         Self {
+            hours: hours::Hours::open(desk.folder("hours.json")),
             desk,
             known,
             pairing: Pairing::default(),
@@ -196,6 +219,7 @@ impl App {
             phones: Mutex::default(),
             asking: Default::default(),
             changes: Mutex::default(),
+            bridge: Bridge::default(),
         }
     }
 
@@ -292,6 +316,9 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/mdi/{name}", get(mdi))
         .route("/camera/{secret}/{entity}/photo", get(camera_photo))
         .route("/camera/{secret}/{entity}/video", get(camera_video))
+        .route("/give", post(bridge::begin))
+        .route("/give/{nonce}", post(bridge::give))
+        .route("/parcel/{id}", get(bridge::parcel))
         .merge(api::router())
         .fallback(page)
         .layer(middleware::from_fn(guard))
@@ -307,6 +334,7 @@ pub async fn serve(listener: TcpListener, app: Arc<App>) -> std::io::Result<()> 
     tokio::spawn(async move { follow.desk.follow_likes().await });
     let follow = app.clone();
     tokio::spawn(async move { follow.desk.follow_awake().await });
+    tokio::spawn(hours::follow(app.clone()));
     axum::serve(
         gate::Gate::new(listener),
         router(app).into_make_service_with_connect_info::<gate::Peer>(),

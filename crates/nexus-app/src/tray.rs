@@ -49,6 +49,10 @@ pub fn run(hidden: bool) -> Outcome<()> {
                 ask: Box::new(move |question| ask::ask(&asker, question)),
                 hear: Box::new(crate::hear),
                 write: Box::new(crate::write),
+                hand: Box::new(crate::phone::hand),
+                received: Box::new(nexus_bar::post::folder),
+                sharing: Box::new(nexus_bar::post::send_to),
+                arrived: Box::new(crate::phone::arrived),
                 installed: true,
                 ..Host::default()
             };
@@ -70,6 +74,7 @@ pub fn run(hidden: bool) -> Outcome<()> {
             app.manage(engine.app.clone());
             updates.watch(engine.app.clone());
             tauri::async_runtime::spawn(crate::bar::keep(engine.app.clone()));
+            tauri::async_runtime::spawn(crate::bar::follow_texts(engine.app.clone()));
             tauri::async_runtime::spawn(async move {
                 if let Err(e) = engine.run().await {
                     tracing::error!("server stopped: {e}");
@@ -84,9 +89,12 @@ pub fn run(hidden: bool) -> Outcome<()> {
             Ok(())
         })
         .build(context())?;
-    app.run(|_, event| {
+    app.run(|app, event| {
         if let RunEvent::Exit = event {
             crate::bar::close();
+            if let Some(nexus) = app.try_state::<nexus_server::App>() {
+                nexus.desk.audio.rest();
+            }
         }
         // Closing the Studio doesn't turn off the deck.
         if let RunEvent::ExitRequested {

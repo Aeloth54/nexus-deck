@@ -10,7 +10,7 @@ use nexus_extras::dictation::{Heard, Tell};
 use nexus_extras::{Battery, Extras, Live, Media, Stats};
 use nexus_links::{Entity, Links, State as Outside, Weather};
 use nexus_screens::{Area, Monitor, Screens, Shown, State as ScreenState};
-use nexus_server::{App, Host};
+use nexus_server::{App, Arrived, Hand, Host, Side};
 use serde_json::{Value, json};
 use std::{
     path::PathBuf,
@@ -1013,6 +1013,69 @@ async fn the_bar_keeps_its_pins() {
 }
 
 #[tokio::test]
+async fn a_scene_starts_and_goes_back() {
+    let audio = Audio::fake();
+    let (address, _, _, _, app) = start_app("scenes", Host::default(), audio).await;
+    let http = reqwest::Client::new();
+    let url = format!("http://{address}/api/scenes");
+    let open = async |studio: bool| {
+        let (mut deck, _) = connect_async(format!("ws://{address}/ws")).await.unwrap();
+        say(&mut deck, json!({"t": "hello", "studio": studio})).await;
+        deck
+    };
+    let (mut studio, mut deck) = (open(true).await, open(false).await);
+    assert_eq!(next(&mut studio, "scenes").await["list"], json!([]));
+    let level = || {
+        app.desk.audio.subscribe().borrow().channels["master"]
+            .level
+            .unwrap()
+    };
+    let now: Value = http
+        .get(format!("{url}/now"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(now["audio"]["levels"]["master"], level());
+
+    let all =
+        json!([{"id": "a", "name": "Work", "page": "P", "audio": {"levels": {"master": 12}}}]);
+    let saved = http.put(&url).json(&all).send().await.unwrap();
+    assert_eq!(saved.status(), 200);
+    assert_eq!(next(&mut studio, "scenes").await["list"][0]["name"], "Work");
+    let call = async |what: &str, body: Value| {
+        let sent = http.post(format!("{url}/{what}")).json(&body).send().await;
+        sent.unwrap().status()
+    };
+    assert_eq!(call("start", json!({"id": "none"})).await, 400);
+    assert_eq!(level(), 40);
+    assert_eq!(call("start", json!({"id": "a"})).await, 200);
+    assert_eq!(next(&mut deck, "go").await["page"], "P");
+    timeout(Duration::from_secs(5), async {
+        while next(&mut studio, "scenes").await["run"]["busy"] != false || level() != 12 {}
+    })
+    .await
+    .unwrap();
+    // The phone doesn't get what is on the PC.
+    app.desk.set_deck_rests(true).unwrap();
+    let told = next(&mut open(false).await, "scenes").await;
+    assert_eq!(
+        (&told["run"]["id"], &told["run"]["steps"]),
+        (&json!("a"), &json!([]))
+    );
+    assert_eq!(call("back", json!({})).await, 200);
+    timeout(Duration::from_secs(5), async {
+        while level() != 40 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
 async fn the_deck_sleeps_with_the_screens() {
     let audio = Audio::fake();
     let (address, _, _, _, app) = start_app("rest", Host::default(), audio).await;
@@ -1707,4 +1770,201 @@ async fn the_deck_dictates_to_the_pc() {
     let end = next(&mut deck, "heard").await;
     assert_eq!((&end["n"], &end["done"]), (&json!(7), &json!(true)));
     assert_eq!(*seen.lock().unwrap(), ["open it-IT", "closed"]);
+}
+
+/// What a phone gives arrives whole, with its name, and only if it's one of ours.
+#[tokio::test]
+async fn phone_and_pc_share() {
+    let folder = std::env::temp_dir().join(format!("nexus-ponte-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let seen: Arc<Mutex<Vec<Arrived>>> = Arc::default();
+    let (to, at) = (seen.clone(), folder.clone());
+    let host = Host {
+        received: Box::new(move || Some(at.clone())),
+        arrived: Box::new(move |what| {
+            to.lock().unwrap().push(what);
+            Ok(())
+        }),
+        ..Host::default()
+    };
+    let (address, _, _, _, app) = start_app("ponte", host, Audio::fake()).await;
+    let web = reqwest::Client::new();
+    let me = "a".repeat(32);
+    let begin = async || {
+        let ask = web.post(format!("http://{address}/give"));
+        let answer = ask.json(&json!({ "device": me })).send().await.unwrap();
+        answer.json::<Value>().await.unwrap()
+    };
+    assert_eq!(begin().await["error"], "stranger");
+    app.known.approve(&me, "Mio").unwrap();
+    assert_eq!(begin().await["error"], "off");
+    app.desk.set_share(true).unwrap();
+
+    let sign = |text: String| app.known.sign(&me, &text).unwrap();
+    let give = async |nonce: &str, query: &[(&str, &str)], body: &str| {
+        let to = reqwest::Url::parse_with_params(&format!("http://{address}/give/{nonce}"), query);
+        let sent = web.post(to.unwrap()).body(body.to_owned()).send().await;
+        sent.unwrap().status().as_u16()
+    };
+    for text in ["https://example.com/a", " two\nlines "] {
+        let nonce = begin().await["nonce"].as_str().unwrap().to_owned();
+        let mac = sign(format!("give:{nonce}:text:{text}"));
+        let query = [("kind", "text"), ("mac", mac.as_str())];
+        assert_eq!(give(&nonce, &query, text).await, 200);
+        assert_eq!(give(&nonce, &query, text).await, 403, "used twice");
+    }
+    let nonce = begin().await["nonce"].as_str().unwrap().to_owned();
+    let mac = sign(format!("give:{nonce}:text:one"));
+    let changed = [("kind", "text"), ("mac", mac.as_str())];
+    assert_eq!(
+        give(&nonce, &changed, "two").await,
+        403,
+        "changed on the way"
+    );
+    for (body, answer) in [("ciao", 200), ("ciao", 200), ("ci", 400), ("ciao!", 400)] {
+        let nonce = begin().await["nonce"].as_str().unwrap().to_owned();
+        let mac = sign(format!("give:{nonce}:file:4:../foto è.jpg"));
+        let query = [
+            ("kind", "file"),
+            ("name", "../foto è.jpg"),
+            ("size", "4"),
+            ("mac", &mac),
+        ];
+        assert_eq!(give(&nonce, &query, body).await, answer);
+    }
+    let files = [folder.join("foto è.jpg"), folder.join("foto è (2).jpg")];
+    assert_eq!(
+        *seen.lock().unwrap(),
+        [
+            Arrived::Link("https://example.com/a".into()),
+            Arrived::Text("two\nlines".into()),
+            Arrived::File(files[0].clone()),
+            Arrived::File(files[1].clone()),
+        ]
+    );
+    assert_eq!(std::fs::read_to_string(&files[1]).unwrap(), "ciao");
+    assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 2, "leftovers");
+
+    // The other way round. It isn't connected: it waits.
+    let send = web.post(format!("http://{address}/api/phone/send"));
+    let what = json!({ "text": "https://example.com/b", "files": [files[0]] });
+    let said = send.json(&what).send().await.unwrap().text().await.unwrap();
+    assert!(said.contains("Mio"), "{said}");
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// A phone that comes in gets what was waiting, once, and takes the file.
+#[tokio::test]
+async fn the_phone_takes_what_is_for_it() {
+    let host = Host {
+        trust_local: false,
+        ..Host::default()
+    };
+    let (address, proof, _, _, app) = start_app("pacchi", host, Audio::fake()).await;
+    let me = "b".repeat(32);
+    let key = app.known.approve(&me, "Mio").unwrap();
+    assert!(!key.is_empty());
+    app.desk.set_share(true).unwrap();
+    let file = proof.with_file_name("a b.txt");
+    std::fs::write(&file, "x".repeat(200_000)).unwrap();
+    let web = reqwest::Client::new();
+    let send = web.post(format!("http://{address}/api/phone/send"));
+    let sent = send
+        .json(&json!({ "text": "ciao", "files": [file] }))
+        .send();
+    assert_eq!(sent.await.unwrap().status(), 200);
+    let enter = async || {
+        let (mut deck, _) = connect_async(format!("ws://{address}/ws")).await.unwrap();
+        say(
+            &mut deck,
+            json!({ "t": "hello", "device": me, "app": true, "takes": true }),
+        )
+        .await;
+        let nonce = next(&mut deck, "prove").await["nonce"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let mac = app.known.sign(&me, &format!("enter:{nonce}"));
+        say(&mut deck, json!({ "t": "proof", "mac": mac })).await;
+        deck
+    };
+    let mut deck = enter().await;
+    let text = next(&mut deck, "parcel").await;
+    assert_eq!(text["what"], json!({ "kind": "text", "text": "ciao" }));
+    let what = next(&mut deck, "parcel").await;
+    assert_eq!(
+        what["what"],
+        json!({ "kind": "file", "name": "a b.txt", "size": 200_000 })
+    );
+    say(&mut deck, json!({ "t": "got", "id": text["id"] })).await;
+    say(&mut deck, json!({ "t": "got", "id": what["id"] })).await;
+    let take = async |id: &str| {
+        let got = reqwest::get(format!("http://{address}/parcel/{id}")).await;
+        got.unwrap()
+    };
+    let got = take(what["id"].as_str().unwrap()).await;
+    assert_eq!(got.headers()["content-length"], "200000");
+    assert_eq!(got.text().await.unwrap().len(), 200_000);
+    assert_eq!(take(text["id"].as_str().unwrap()).await.status(), 404);
+    app.known.forget(None).unwrap();
+    assert_eq!(take(what["id"].as_str().unwrap()).await.status(), 404);
+}
+
+/// The mouse moves only with the touchpad on the pages, and no button stays down.
+#[tokio::test]
+async fn the_deck_is_a_touchpad() {
+    let moved: Arc<Mutex<Vec<Hand>>> = Arc::default();
+    let to = moved.clone();
+    let host = Host {
+        hand: Box::new(move |hand| {
+            to.lock().unwrap().push(hand.clone());
+            Ok(())
+        }),
+        ..Host::default()
+    };
+    let (address, proof, ..) = start_app("touchpad", host, Audio::fake()).await;
+    let enter = async || {
+        let (mut deck, _) = connect_async(format!("ws://{address}/ws")).await.unwrap();
+        say(&mut deck, json!({ "t": "hello" })).await;
+        next(&mut deck, "layout").await;
+        deck
+    };
+    let mut deck = enter().await;
+    say(&mut deck, json!({ "t": "click", "side": "left" })).await;
+    say(&mut deck, json!({ "t": "keys", "keys": "enter" })).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(moved.lock().unwrap().is_empty(), "moved without its key");
+
+    let path = proof.with_file_name("config.json");
+    let mut config: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    config["pages"]["Partita"]["buttons"] = json!([{ "name": "T", "elementType": "touchpad" }]);
+    std::fs::write(&path, config.to_string()).unwrap();
+    let mut deck = enter().await;
+    for message in [
+        json!({ "t": "click", "side": "right" }),
+        json!({ "t": "letters", "text": "a\u{7}\nb" }),
+        json!({ "t": "keys", "keys": "ctrl+c" }),
+        json!({ "t": "roll", "x": 0, "y": 999999 }),
+        json!({ "t": "click", "side": "left", "down": true }),
+    ] {
+        say(&mut deck, message).await;
+    }
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    drop(deck);
+    let all = [
+        Hand::Button(Side::Right, true),
+        Hand::Button(Side::Right, false),
+        Hand::Type("a\nb".into()),
+        Hand::Keys("ctrl+c".into()),
+        Hand::Roll(0, 5000),
+        Hand::Button(Side::Left, true),
+        Hand::Button(Side::Left, false),
+    ];
+    for _ in 0..60 {
+        if moved.lock().unwrap().len() >= all.len() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(*moved.lock().unwrap(), all);
 }

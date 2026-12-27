@@ -1,6 +1,7 @@
 //! Apps and games running on the PC: which run, which is in the foreground, bringing to front and
 //! closing.
 
+pub mod front;
 pub mod menu;
 mod processes;
 mod steam;

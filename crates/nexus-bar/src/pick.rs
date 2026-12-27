@@ -58,19 +58,56 @@ pub fn selected() -> Option<String> {
 /// The user cuts a piece of the screen. As an address the page can show; `None` if they gave up. The
 /// picture stays on the clipboard, as always with that tool.
 pub fn pictured() -> Option<String> {
-    static BUSY: AtomicBool = AtomicBool::new(false);
-    if BUSY.swap(true, Ordering::Relaxed) {
-        return None;
-    }
-    let cut = cut();
-    BUSY.store(false, Ordering::Relaxed);
-    let picture = image::load_from_memory_with_format(&cut?, image::ImageFormat::Png).ok()?;
+    let picture = piece()?;
     let (w, h, points) = (picture.width(), picture.height(), picture.into_rgba8());
     // As much as the AIs look at. A photo can still be too heavy to send.
     [1568, 1000, 600]
         .into_iter()
         .filter_map(|side| crate::tasks::png(w, h, points.to_vec(), side))
         .find(|png| png.len() < 4 << 20)
+}
+
+/// The same, as it is on the screen.
+pub(crate) fn piece() -> Option<image::DynamicImage> {
+    static BUSY: AtomicBool = AtomicBool::new(false);
+    if BUSY.swap(true, Ordering::Relaxed) {
+        return None;
+    }
+    let cut = cut();
+    BUSY.store(false, Ordering::Relaxed);
+    image::load_from_memory_with_format(&cut?, image::ImageFormat::Png).ok()
+}
+
+/// Puts a text on the clipboard.
+pub fn copy(text: &str) -> bool {
+    Owner::new().is_some_and(|o| put(&o, vec![(u32::from(CF_UNICODETEXT.0), wide(text))], false))
+}
+
+/// As Windows keeps it on the clipboard.
+fn wide(text: &str) -> Vec<u8> {
+    let text = text.replace("\r\n", "\n").replace('\n', "\r\n");
+    let units = text.encode_utf16().chain([0]);
+    units.flat_map(u16::to_le_bytes).collect()
+}
+
+/// Pastes a text where the cursor is, then the clipboard goes back as it was.
+pub(crate) fn insert(text: &str) {
+    let_go();
+    let Some(owner) = Owner::new() else { return };
+    let before = Open::new(Some(owner.0)).and_then(|open| (!secret(&open)).then(|| whole(&open)));
+    if !put(
+        &owner,
+        vec![(u32::from(CF_UNICODETEXT.0), wide(text))],
+        true,
+    ) {
+        return tracing::warn!("the clipboard is busy");
+    }
+    crate::win::press(&[VK_CONTROL, VK_V]);
+    // The app reads it when it gets to those keys.
+    std::thread::sleep(Duration::from_millis(500));
+    if let Some(before) = before {
+        put(&owner, before, true);
+    }
 }
 
 fn cut() -> Option<Vec<u8>> {
@@ -130,10 +167,7 @@ fn count() -> u32 {
 
 /// Writes over the selection, that is still there in that window. The text stays on the clipboard.
 pub fn replace(text: &str, window: Option<i64>) {
-    let wide = text.replace("\r\n", "\n").replace('\n', "\r\n");
-    let wide = wide.encode_utf16().chain([0]).flat_map(u16::to_le_bytes);
-    let formats = vec![(u32::from(CF_UNICODETEXT.0), wide.collect())];
-    if !Owner::new().is_some_and(|o| put(&o, formats, false)) {
+    if !copy(text) {
         return tracing::warn!("the clipboard is busy");
     }
     let Some(window) = window else {

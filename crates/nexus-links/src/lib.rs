@@ -12,6 +12,7 @@ mod controls;
 mod follow;
 mod home;
 mod ics;
+mod lyrics;
 mod obs;
 mod phone;
 mod printer;
@@ -26,6 +27,7 @@ pub use commands::Command;
 pub use controls::Control;
 pub use follow::refresh;
 pub use home::{Entity, Listed, named};
+pub use lyrics::{Lyrics, Song};
 use nexus_text::tr;
 pub use obs::Obs;
 pub use printer::{Found, Phase, Printer};
@@ -76,6 +78,8 @@ pub struct State {
     pub printers: BTreeMap<String, Printer>,
     /// Name of the connected Spotify account.
     pub spotify: Option<String>,
+    /// The words of the track playing now. `None`: still looking, or nobody shows them.
+    pub lyrics: Option<Arc<Lyrics>>,
     /// Is the current track among the favorites? `None`: not known.
     pub liked: Option<bool>,
 }
@@ -98,6 +102,8 @@ pub struct Needs {
     pub printers: BTreeSet<String>,
     /// OBS audio inputs whose mute is shown.
     pub obs_inputs: BTreeSet<String>,
+    /// The words of the songs are shown somewhere.
+    pub lyrics: bool,
     /// There is a like button.
     pub likes: bool,
 }
@@ -109,6 +115,7 @@ pub struct Services {
     pub spotify_api: String,
     pub geocoding: String,
     pub forecast: String,
+    pub lyrics: String,
     pub claude: String,
     pub ollama: String,
 }
@@ -120,6 +127,7 @@ impl Default for Services {
             spotify_api: "https://api.spotify.com/v1".into(),
             geocoding: "https://geocoding-api.open-meteo.com/v1/search".into(),
             forecast: "https://api.open-meteo.com/v1/forecast".into(),
+            lyrics: "https://lrclib.net/api/search".into(),
             claude: "https://api.anthropic.com".into(),
             ollama: "http://127.0.0.1:11434".into(),
         }
@@ -132,6 +140,8 @@ pub(crate) struct Shared {
     services: Services,
     state: watch::Sender<State>,
     needs: watch::Sender<Needs>,
+    /// The track playing now.
+    song: watch::Sender<Option<Song>>,
     /// Grows when an address or a password changes.
     changed: watch::Sender<u64>,
     /// Grows when Home Assistant's dashboards may have changed.
@@ -163,6 +173,7 @@ impl Links {
         tokio::spawn(obs::run(links.shared.clone(), inbox));
         tokio::spawn(weather::run(links.shared.clone()));
         tokio::spawn(agenda::run(links.shared.clone()));
+        tokio::spawn(lyrics::run(links.shared.clone()));
         tokio::spawn(printer::run(links.shared.clone()));
         tokio::spawn(phone::keep_awake(links.shared.clone()));
         links
@@ -196,6 +207,7 @@ impl Links {
             services,
             state: watch::Sender::new(state),
             needs: Default::default(),
+            song: Default::default(),
             changed: Default::default(),
             boards: Default::default(),
             phone: Default::default(),
@@ -228,6 +240,17 @@ impl Links {
                 *old = needs;
             }
             changed
+        });
+    }
+
+    /// The track that is playing: its words are looked for only if something shows them.
+    pub fn play(&self, song: Option<Song>) {
+        self.shared.song.send_if_modified(|old| {
+            let different = *old != song;
+            if different {
+                *old = song;
+            }
+            different
         });
     }
 

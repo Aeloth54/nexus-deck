@@ -14,6 +14,8 @@ export const modules: Record<string, [string, string]> = {
   weather: [tr('Weather'), 'fa-cloud-sun'], battery: [tr('Batteries'), 'fa-battery-half'], light: [tr('Displays'), 'fa-display'],
   shot: [tr('Picture of the screen'), 'fa-camera'],
   awake: [tr('Keep the PC awake'), 'fa-mug-hot'],
+  scenes: [tr('Scenes'), 'fa-clapperboard'],
+  phone: [tr('Phone'), 'fa-mobile-screen'],
   dictate: [tr('Dictate'), 'fa-microphone-lines'],
   notices: [tr('Notifications'), 'fa-bell'], clock: [tr('Clock'), 'fa-clock'],
 }

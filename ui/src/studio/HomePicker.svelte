@@ -4,11 +4,11 @@
   import Modal from './Modal.svelte'
 
   // `levels`: only what is adjusted with a slider.
-  let { onpick, onclose, levels = false }: { onpick: (e: HomeEntity) => void; onclose: () => void; levels?: boolean } = $props()
+  let { onpick, onclose, levels = false, only }: { onpick: (e: HomeEntity) => void; onclose: () => void; levels?: boolean; /** Only the items with such an id. */ only?: RegExp } = $props()
   refresh()
   let query = $state('')
   let group = $state('')
-  const all = $derived(house.list.filter((e) => (levels ? e.level !== null : usable(e.id))))
+  const all = $derived(house.list.filter((e) => (only ? only.test(e.id) : levels ? e.level !== null : usable(e.id))))
   const present = $derived(groups.filter((g) => all.some((e) => groupOf(e.id) === g)))
   const words = $derived(query.toLowerCase().split(/\s+/).filter(Boolean))
   const shown = $derived(

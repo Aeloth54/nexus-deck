@@ -5,7 +5,7 @@
 
   const all = $derived(studio.picked.map((i) => grid()?.buttons[i]).filter((b): b is Btn => !!b))
   /** Only these have an icon and a label to change. */
-  const plain = $derived(all.filter((b) => ['button', 'folder', 'audio_output', 'audio_input', 'ask', 'dictate'].includes(b.elementType)))
+  const plain = $derived(all.filter((b) => ['button', 'folder', 'audio_output', 'audio_input', 'ask', 'dictate', 'touchpad'].includes(b.elementType)))
   const pages = $derived(pageNames().filter((p) => p !== studio.page || studio.folder !== null))
   const colors = ['#6fb4f8', '#dcb868', '#6fcf97', '#ec7f78', '#b99cf5']
 

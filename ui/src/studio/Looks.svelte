@@ -13,7 +13,7 @@
   const wave = $derived(widget.kind === 'sound' || widget.kind === 'voice')
   const names: Record<string, string> = {
     big: tr('Simple'), side: tr('In a row'), stack: tr('Stacked'), day: tr('Day first'), analog: tr('With hands'),
-    bars: tr('Bars'), rise: tr('From the edge'), blocks: tr('Blocks'), line: tr('Line'), ring: tr('Ring'), rings: tr('Rings'), numbers: tr('Numbers'),
+    bars: tr('Bars'), rise: tr('From the edge'), blocks: tr('Blocks'), line: tr('Line'), ring: tr('Ring'), rings: tr('Rings'), numbers: tr('Numbers'), lines: tr('Many lines'), one: tr('One line'),
     clean: tr('Clean'), night: tr('Night'), paper: tr('Light'), glass: tr('Glass'), neon: tr('Neon'), sunset: tr('Sunset'), terminal: tr('Terminal'), sticky: tr('Sticky note'),
   }
   let fonts = $state<string[]>([])
@@ -90,7 +90,8 @@
 <h2>{tr('Colors')}</h2>
 {#if !wave}{@render color('color', tr('Text'))}{/if}
 {#if widget.kind !== 'note' && widget.kind !== 'agenda'}
-  {@render color('accent', wave ? tr('Wave') : tr('Accent'))}
+  <label class="line"><span>{tr('Colors of the music')}</span><input class="sw" type="checkbox" role="switch" checked={look.tint} onchange={(e) => onset({ tint: e.currentTarget.checked }, true)} /></label>
+  {@render color('accent', look.tint ? tr('Without music') : wave ? tr('Wave') : tr('Accent'))}
   <label class="line"><span>{tr('Fades to another color')}</span><input class="sw" type="checkbox" role="switch" checked={!!look.second} onchange={(e) => onset({ second: e.currentTarget.checked ? '#6fb4f8' : '' }, true)} /></label>
   {#if look.second}{@render color('second', tr('Second color'))}{/if}
 {/if}

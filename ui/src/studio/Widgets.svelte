@@ -15,6 +15,7 @@
     ['voice', tr('Wave of the microphone'), 'fa-microphone'],
     ['stats', tr('CPU, GPU and RAM'), 'fa-gauge-high'],
     ['agenda', tr('Appointments'), 'fa-calendar'],
+    ['lyrics', tr('Lyrics'), 'fa-align-center'],
   ]
   const nameOf = (kind: Kind) => kinds.find(([k]) => k === kind)![1]
 
@@ -195,6 +196,7 @@
       </div>
       {#if chosen.kind === 'voice'}<p>{tr('While it can be seen, Windows shows that the microphone is in use. Nothing is recorded.')}</p>{/if}
       {#if chosen.kind === 'note'}<p>{tr('Write in it directly on the desktop.')}</p>{/if}
+      {#if chosen.kind === 'lyrics'}<p>{tr('Title and artist of what plays are sent to lrclib.net, which has the words. Nothing is sent if neither the widgets nor the bar show them.')}</p>{/if}
       {#if chosen.kind === 'agenda'}<p>{tr('It shows the calendars you chose in Connections.')}</p>{/if}
     {:else if !here.length}<p>{tr('This screen has no widgets. Without any, they use no memory at all.')}</p>{/if}
   </div>

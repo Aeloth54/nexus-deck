@@ -76,6 +76,54 @@ If you prefer the microphone of the phone, choose it on the key of the deck: it 
 |---|---|
 | ![The key to dictate held on the phone, while the PC listens](.github/images/dictate-deck.png) | ![The dictated words written in a message on the PC](.github/images/dictate-pc.png) |
 
+## Text and colors from the screen
+
+**Copy text from the screen**: cut a piece of the screen and the text inside is copied, even from a picture or a video. Windows reads it on your PC, with its own text recognition: nothing goes to the internet or to an AI.
+
+**Pick a color**: a lens follows the mouse, a click copies the code of the color, such as `#1A2B3C`.
+
+Both are in the search of the bar, in the right click of its camera, in **Studio → Tools** and among the actions for a button of the deck. **Studio → Bar** can also give them **Win+Shift+T** and **Win+Shift+C**.
+
+## Ready texts
+
+In **Studio → Tools** give a short word to a text you write often: write `;mail` in any app and your address takes its place. The search of the bar finds them too.
+
+To notice the short words Nexus looks at the last 32 letters you type, only while there is at least one ready text and only in memory. They are never saved or sent. In password fields that say so to Windows nothing is replaced. The texts are kept in the settings of Nexus, not encrypted: don't put passwords there.
+
+## Scenes of the PC
+
+In **Studio → Scenes**, set the PC the way you like it, with the apps in their places, then save it as a scene. Starting it opens what's missing and puts every window back where it was; it can also set the volumes, the brightness, the wallpapers, the page of the deck and a scene of Home Assistant. Start it from the Studio, the bar, its search or a key of the deck.
+
+![A scene with its windows on three screens](.github/images/scenes.png)
+
+For a browser you choose which sites to open: Nexus doesn't know the tabs that were open. If a window doesn't go to its place, Nexus says so. “Put it back as it was before” undoes everything; the apps that were opened stay open.
+
+## Between the phone and the PC
+
+Turn on **Studio → System → Share between phone and PC**. On the phone, use Share and then Nexus: photos and files go to Downloads, links open, texts are copied. From the PC, right click on a file, Send to. It needs version 0.14 of the phone app.
+
+**Touchpad and keyboard**: put this widget on a page, and a tap turns the phone into the touchpad and the keyboard of the PC. Without that key on the pages, no phone can move the mouse or press keys.
+
+![The touchpad on the phone, with the keys above it](.github/images/touchpad.png)
+
+## Volumes that look after themselves
+
+In **Studio → Audio and faders**, Nexus can remember the volume of each app, on every output and after a restart, and lower the music while someone talks in a call. Both are off until you turn them on.
+
+## Lyrics and colors of the music
+
+Put the lyrics of what's playing on a page, on the desktop or in the music panel of the bar. They come from [LRCLIB](https://lrclib.net), a free collection: the title and the artist are sent there, only while one of these shows them. The deck, the bar and the widgets can also take the colors of the cover.
+
+| On the phone | In the bar |
+|---|---|
+| ![The words of a song beside its cover, in its colors](.github/images/lyrics-deck.png) | ![The words in the music panel of the bar](.github/images/lyrics-bar.png) |
+
+## Time at the PC
+
+In **Studio → Games and apps → Time**, Nexus can measure how long you use each app and game, day by day, and compare the weeks. It's off until you turn it on. It only notes which program is in front, without titles or sites, in a file of your PC; one button deletes everything. When nobody touches anything it stops, unless a video or a game keeps the screen on.
+
+![A week at the PC, by day and by app](.github/images/hours.png)
+
 ## Your calendars
 
 In **Studio → Connections → Calendars**, choose those of Home Assistant or paste the iCal link of Google, Outlook, Apple or any other calendar: the steps are written there. The appointments appear in the Calendar widget of the deck and under the clock of the bar: open one to read where it is and its notes. Nexus only reads them.
@@ -120,7 +168,7 @@ It holds the open and pinned apps, music, the icons next to the clock with their
 
 **Displays**: every monitor with its brightness and its switch. Turn off a single one and leave the others on. The windows stay where they are. If a monitor doesn't accept the command, Nexus covers it in black; you can also choose that for a monitor that moves its windows elsewhere when it's off. A click on the black turns it on again. Add both from **Studio → Bar**.
 
-**Pictures of the screen**: a click starts the Snipping Tool of Windows, a right click offers a video or the folder of the pictures. Add it from **Studio → Bar**.
+**Pictures of the screen**: a click starts the Snipping Tool of Windows, a right click offers a video, the two tools below and the folder of the pictures. Add it from **Studio → Bar**.
 
 **Out of the way**: the bar can hide by itself and come back when the mouse reaches its edge.
 
@@ -208,7 +256,7 @@ Updates install by themselves, and only if they are signed by the publisher of N
 
 ## Where things are stored
 
-Files are in `%APPDATA%\Nexus`. The list of file names for the search is in `%LOCALAPPDATA%\it.nexus.deck\files`: it is made only if you use the bar with its menu, and never leaves the PC. Service credentials are in `secrets.bin`, encrypted by Windows for your user. Nexus only contacts GitHub for updates and the services you connect: Spotify, Home Assistant, your calendars, Open-Meteo, micropython.org. The speed test of the bar uses Cloudflare, only when you start it.
+Files are in `%APPDATA%\Nexus`. The list of file names for the search is in `%LOCALAPPDATA%\it.nexus.deck\files`: it is made only if you use the bar with its menu, and never leaves the PC. Service credentials are in `secrets.bin`, encrypted by Windows for your user. Nexus only contacts GitHub for updates and the services you connect: Spotify, Home Assistant, your calendars, Open-Meteo, micropython.org, LRCLIB for the lyrics. The speed test of the bar uses Cloudflare, only when you start it.
 
 ## Build
 

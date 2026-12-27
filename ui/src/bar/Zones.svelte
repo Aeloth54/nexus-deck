@@ -1,5 +1,5 @@
 <script module lang="ts">
-  export type Open = { what: 'start'; run?: boolean; about?: string; picture?: string } | { what: 'media' | 'tray' | 'stats' | 'volume' | 'notices' | 'clock' | 'ai' | 'net' | 'using' | 'desks' | 'weather' | 'battery' | 'light' | 'shot' | 'awake' | 'dictate' | 'clips' | 'switch' | 'blank' } | { what: 'windows' | 'menu'; path: string; /** Opened by the mouse passing by. */ peek?: boolean }
+  export type Open = { what: 'start'; run?: boolean; about?: string; picture?: string } | { what: 'media' | 'tray' | 'stats' | 'volume' | 'notices' | 'clock' | 'ai' | 'net' | 'using' | 'desks' | 'weather' | 'battery' | 'light' | 'shot' | 'awake' | 'dictate' | 'scenes' | 'phone' | 'clips' | 'switch' | 'said' | 'blank' } | { what: 'windows' | 'menu'; path: string; /** Opened by the mouse passing by. */ peek?: boolean }
   export interface On { show(e: Event, next: Open): void; menu(e: MouseEvent, next: Open): void; icon(e: MouseEvent, icon: TrayIcon, touch: Touch): void; shut(): void; /** Starts to dictate, or stops. */ dictate(e: Event, on: boolean): void; /** The mouse on an app, or away from it. */ hover(el: Element | null, app?: App): void }
 </script>
 
@@ -203,9 +203,17 @@
     {const all = $derived(pc.volumes['light:*']?.level)}
     <button class={['key', 'cup', { lit: pc.power.screens.some((s) => s.off) }]} title={all == null ? tr('Displays') : tr('Displays. Brightness: {0}%, the wheel changes it.', all)} aria-label={tr('Displays')} onclick={(e) => on.show(e, { what: 'light' })} onwheel={(e) => all != null && wheel(e, 'light:*')}><i class="fa-solid fa-display"></i></button>
   {:else if id === 'shot'}
-    <button class="key" title={tr('Picture of the screen. Right click: video and folder.')} aria-label={tr('Picture of the screen')} onclick={() => (on.shut(), act({ t: 'shot', film: false }))} oncontextmenu={(e) => on.menu(e, { what: 'shot' })}><i class="fa-solid fa-camera"></i></button>
+    <button class="key" title={tr('Picture of the screen. Right click: video, text, colors and folder.')} aria-label={tr('Picture of the screen')} onclick={() => (on.shut(), act({ t: 'shot', film: false }))} oncontextmenu={(e) => on.menu(e, { what: 'shot' })}><i class="fa-solid fa-camera"></i></button>
   {:else if id === 'awake'}
     <button class={['key', 'cup', { lit: awake, wide: left }]} title={awake ? tr('The PC stays awake') : tr('Keep the PC awake')} aria-label={tr('Keep the PC awake')} aria-pressed={awake} onclick={(e) => on.show(e, { what: 'awake' })}><i class="fa-solid fa-mug-hot"></i>{#if left}<b>{left}</b>{/if}</button>
+  {:else if id === 'scenes'}
+    {const run = $derived(pc.scenes.run)}
+    {const wrong = $derived(!run.busy && run.steps.some((s) => s.stage === 'missing' || s.stage === 'failed'))}
+    <button class="volume scene" title={tr('Scenes')} aria-label={run.name ? tr('Scenes: {0}', run.name) : tr('Scenes')} onclick={(e) => on.show(e, { what: 'scenes' })}>
+      <i class={['fa-solid', run.busy ? 'fa-spinner fa-spin' : wrong ? 'fa-triangle-exclamation' : 'fa-clapperboard']}></i>{#if run.name && !upright}<b>{run.name}</b>{/if}
+    </button>
+  {:else if id === 'phone'}
+    <button class="key" title={tr('Send to the phone')} aria-label={tr('Phone')} onclick={(e) => on.show(e, { what: 'phone' })}><i class="fa-solid fa-mobile-screen"></i></button>
   {:else if id === 'dictate'}
     {const now = $derived(bar.voice.stage)}
     <button class={['key', 'voice', { opening: now === 'opening', hears: now === 'on' }]} {@attach quiet} title={now === 'off' ? tr('Dictate: the PC writes what you say where the cursor is') : tr('Listening: click to stop')} aria-label={tr('Dictate')} aria-pressed={now !== 'off'} onclick={(e) => on.dictate(e, now === 'off')} oncontextmenu={(e) => on.menu(e, { what: 'dictate' })}><i class="fa-solid fa-microphone-lines"></i></button>
@@ -247,6 +255,9 @@
   .apps { overflow: auto; scrollbar-width: none; }
   .floating, .pieces { --off: 6px; }
   .floating, .pieces.arranging { border-radius: 12px; box-shadow: inset 0 0 0 1px var(--s3); overflow: hidden; }
+  :global(html.tint) :is(.bar:not(.pieces), .pieces .zone) {
+    background-image: linear-gradient(90deg, color-mix(in srgb, var(--gold) 20%, transparent), transparent 42% 58%, color-mix(in srgb, var(--glow) 18%, transparent));
+  }
   .moves { transition: transform 0.18s ease-out; }
   .away { transform: translateY(calc(-100% - 8px)); }
   .bottom.away { transform: translateY(calc(100% + 8px)); }

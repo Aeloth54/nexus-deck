@@ -17,6 +17,8 @@
   import { isQuestion } from './rich'
   import { pages } from './settings'
   import Talk from './Talk.svelte'
+  import { pc } from '../link.svelte'
+  import { api, attempt } from '../studio/store.svelte'
 
   /** `center`: only the search, until something is written. `run`: opened to write a command. `about`: the selected text, to do something with it; empty it's the usual search. `cut`: a piece of the screen instead. */
   let { onclose, onmenu, center = false, run = false, about, cut }: { onclose: () => void; onmenu(e: MouseEvent, items: Item[]): void; center?: boolean; run?: boolean; about?: string; cut?: string } = $props()
@@ -24,6 +26,8 @@
   const reading = programs().then((list) => (all = before = list))
   let open = $state.raw<Task[]>([])
   windows().then((list) => (open = list))
+  let texts = $state.raw<{ key: string; text: string }[]>([])
+  api<typeof texts>('texts').then((list) => (texts = list), () => {})
   const times = used()
   const last = commands()
   let text = $state('')
@@ -73,7 +77,7 @@
   }
   type Kind = 'app' | 'window' | 'page' | 'file' | 'folder' | 'web' | 'power' | 'run' | 'sum' | 'ask'
   /** `path` tells the rows of a group apart, and is what opens. */
-  interface Row { path: string; name: string; kind: Kind; power?: Power; note?: string; app?: Program; window?: Task; icon?: string; copy?: string; ask?(): void }
+  interface Row { path: string; name: string; kind: Kind; power?: Power; note?: string; app?: Program; window?: Task; icon?: string; copy?: string; glyph?: string; ask?(): void }
   const rank = <T,>(list: T[], name: (item: T) => string, q: string, much: (item: T) => number = () => 0) =>
     list.map((item) => [score(name(item), q), much(item), item] as const).filter(([s]) => s).sort(([a, x], [b, y]) => b - a || y - x).map(([, , item]) => item)
   const appRow = (app: Program): Row => ({ path: app.path, name: app.name, kind: 'app', app })
@@ -114,6 +118,7 @@
     ['lock', 'fa-lock', tr('Lock#PC')], ['sleep', 'fa-moon', tr('Sleep')], ['signout', 'fa-right-from-bracket', tr('Sign out')],
     ['restart', 'fa-rotate-right', tr('Restart')], ['shutdown', 'fa-power-off', tr('Shut down')],
   ]
+  const tools: [boolean, string, string][] = [[false, 'fa-font', tr('Copy text from the screen')], [true, 'fa-eye-dropper', tr('Pick a color from the screen')]]
   /** The first tap only asks. */
   let sure = $state<Power | null>(null)
   const site = /^(?:localhost|\d{1,3}(?:\.\d{1,3}){3}|(?:[\w-]+\.)+(?:com|org|net|it|eu|io|dev|app|ai|me|tv|gg|co|uk|de|fr|es|ch|info|edu|gov|local))(?::\d+)?(?:\/\S*)?$/i
@@ -154,6 +159,9 @@
       [tr('Apps'), apps.map(appRow)],
       ...(first || !plain ? [] : [command]),
       [tr('Open windows'), rank(open, (t) => `${t.title} ${t.name}`, q).slice(0, 5).map((t) => ({ path: `${t.id}`, name: t.title, kind: 'window', window: t, note: t.name, icon: t.path }))],
+      [tr('Tools'), rank(tools, ([, , name]) => name, q).map(([color, glyph, name]) => ({ path: glyph, name, kind: 'power', ask: () => (onclose(), act({ t: 'take', color })) }))],
+      [tr('Scenes'), rank(pc.scenes.list, (s) => s.name, q).map((s) => ({ path: s.id, name: s.name, kind: 'power', glyph: 'fa-clapperboard', ask: () => (onclose(), attempt(api('scenes/start', 'POST', { id: s.id }))) }))],
+      [tr('Ready texts'), rank(texts, (t) => `${t.key} ${t.text}`, q).slice(0, 4).map((t) => ({ path: t.key, name: t.text.replace(/\s+/g, ' ').slice(0, 120), kind: 'power', icon: undefined, glyph: 'fa-quote-left', note: t.key, ask: () => (onclose(), act({ t: 'replace', text: t.text })) }))],
       [tr('Settings'), rank(pages, ([, name]) => name, q).slice(0, 4).map(([id, name]) => ({ path: `ms-settings:${id}`, name, kind: 'page' }))],
       [tr('PC'), center ? rank(powers, ([, , name]) => name, q).map(([power, glyph, name]) => ({ path: glyph, name: sure === power ? tr('{0}?', name) : name, kind: 'power', power })) : []],
       [tr('Files and folders'), files.map((f) => ({ path: f.path, name: f.name, kind: f.folder ? 'folder' : 'file', note: folderOf(f.path) }))],
@@ -295,7 +303,7 @@
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div class={['row', { on }]} oncontextmenu={(e) => menu(e, p)} {@attach picture(p) ? lazy(picture(p)!) : undefined} {@attach follow(on)}>
         <button class="app" onclick={() => go(p)} title={p.note && !p.window && !p.copy && !p.ask ? p.path : undefined}>
-          {#if icons[picture(p) ?? '']}<img src={icons[picture(p)!]} alt="" draggable="false" />{:else}<i class="fa-solid {glyphs[p.kind] || p.path}"></i>{/if}<span class={{ sum: p.copy }}>{p.name}{#if p.note}<small>{p.note}</small>{/if}</span>
+          {#if icons[picture(p) ?? '']}<img src={icons[picture(p)!]} alt="" draggable="false" />{:else}<i class="fa-solid {p.glyph ?? (glyphs[p.kind] || p.path)}"></i>{/if}<span class={{ sum: p.copy }}>{p.name}{#if p.note}<small>{p.note}</small>{/if}</span>
         </button>
         {#if p.app}
           {const app = $derived(p.app)}

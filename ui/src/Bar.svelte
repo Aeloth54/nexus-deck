@@ -14,6 +14,8 @@
   import Peek from './bar/Peek.svelte'
   import { Arranger } from './bar/arrange.svelte'
   import Net from './bar/Net.svelte'
+  import Phone from './bar/Phone.svelte'
+  import Scenes from './bar/Scenes.svelte'
   import Start, { type Item } from './bar/Start.svelte'
   import Switch from './bar/Switch.svelte'
   import TrayButton from './bar/TrayButton.svelte'
@@ -21,9 +23,12 @@
   import Zones, { type On, type Open } from './bar/Zones.svelte'
   import { api, attempt } from './studio/store.svelte'
   import { nameOf, tongues } from './tongue'
+  import Words from './Words.svelte'
+  import { tint } from './tint.svelte'
 
   connect(true)
 
+  tint(() => !!bar.tint)
   const upright = $derived(bar.edge === 'left' || bar.edge === 'right')
   const list = $derived(apps())
   $effect(() => list.forEach((a) => wantIcon(a.path)))
@@ -188,6 +193,13 @@
       from = box
       open = { what: 'start', picture }
     },
+    /** What happened, for a moment. */
+    nexusSay: (text: string) => {
+      if (open) return
+      said = text
+      from = box
+      open = { what: 'said' }
+    },
     nexusClips: () => {
       if (open?.what === 'clips') {
         shut()
@@ -317,9 +329,15 @@
     const timer = setTimeout(shut, 6000)
     return () => clearTimeout(timer)
   })
-  async function speak(tongue: string) {
+  let said = $state('')
+  $effect(() => {
+    if (open?.what !== 'said' || !said) return
+    const timer = setTimeout(shut, 3500)
+    return () => clearTimeout(timer)
+  })
+  async function change(what: { tongue: string } | { words: boolean }) {
     const now = await attempt(api<{ bar: object }>('bar'))
-    if (now) attempt(api('bar', 'PUT', { ...now.bar, tongue }))
+    if (now) attempt(api('bar', 'PUT', { ...now.bar, ...what }))
   }
   const on: On = { show, menu, icon, shut, dictate, hover }
   function escape() {
@@ -452,9 +470,12 @@
     {:else if open.what === 'ai'}<Ai />
     {:else if open.what === 'clips'}<Clips onclose={shut} {age} />
     {:else if open.what === 'switch' && switching}<Switch tasks={switching.tasks} on={switching.on} {spot} />
+    {:else if open.what === 'said'}<p role="status">{said}</p>
     {:else if open.what === 'shot'}
       <button class="line" onclick={() => pick(() => act({ t: 'shot', film: false }))}><i class="fa-solid fa-camera"></i>{tr('Picture of the screen')}</button>
       <button class="line" onclick={() => pick(() => act({ t: 'shot', film: true }))}><i class="fa-solid fa-video"></i>{tr('Video of the screen')}</button>
+      <button class="line" onclick={() => pick(() => act({ t: 'take', color: false }))}><i class="fa-solid fa-font"></i>{tr('Copy text from the screen')}</button>
+      <button class="line" onclick={() => pick(() => act({ t: 'take', color: true }))}><i class="fa-solid fa-eye-dropper"></i>{tr('Pick a color from the screen')}</button>
       <button class="line" onclick={() => pick(() => act({ t: 'launch', path: 'shell:Screenshots' }))}><i class="fa-solid fa-folder-open"></i>{tr('Open the folder of the pictures')}</button>
     {:else if open.what === 'awake'}
       <header><h2>{tr('Keep the PC awake')}</h2></header>
@@ -463,11 +484,13 @@
         <button class={['line', { on: minutes === 0 && pc.power.awake === 0 }]} onclick={() => pick(() => keepAwake(minutes))}><i class="fa-solid {minutes ? 'fa-hourglass-half' : 'fa-infinity'}"></i>{name}</button>
       {/each}
       {#if pc.power.awake !== null}<button class="line" onclick={() => pick(() => keepAwake(null))}><i class="fa-solid fa-moon"></i>{tr('It can sleep again')}</button>{/if}
+    {:else if open.what === 'scenes'}<Scenes onclose={shut} />
+    {:else if open.what === 'phone'}<Phone onclose={shut} />
     {:else if open.what === 'dictate'}
       {#if trouble}<p role="alert">{trouble}</p>
       {:else}
         <header><h2>{tr('Language you speak')}</h2></header>
-        <select value={bar.tongue} aria-label={tr('Language you speak')} onchange={(e) => (speak(e.currentTarget.value), shut(), act({ t: 'back' }))}>
+        <select value={bar.tongue} aria-label={tr('Language you speak')} onchange={(e) => (change({ tongue: e.currentTarget.value }), shut(), act({ t: 'back' }))}>
           <option value="">{tr('The one of Nexus')}</option>
           {#each tongues as tag (tag)}<option value={tag}>{nameOf(tag, locale)}</option>{/each}
         </select>
@@ -488,7 +511,10 @@
         </div>
       {/each}
       <button class="line" onclick={() => pick(() => act({ t: 'newdesk' }))}><i class="fa-solid fa-plus"></i>{tr('New desktop')}</button>
-    {:else if open.what === 'media'}<Player />
+    {:else if open.what === 'media'}
+      <div class="track"><Player /></div>
+      <button class={['sing', { shown: bar.words }]} aria-pressed={!!bar.words} aria-label={tr('Lyrics')} title={bar.words ? tr('Hide the lyrics') : tr('Show the lyrics: title and artist are sent to lrclib.net')} onclick={() => change({ words: !bar.words })}><i class="fa-solid fa-align-center"></i></button>
+      {#if bar.words}<div class="lines"><Words /></div>{/if}
     {:else if open.what === 'clock'}<Agenda />
     {:else if open.what === 'windows' && chosen}
       <Peek app={chosen} {spot} onpick={shut} />
@@ -537,7 +563,13 @@
   .done { height: 26px; align-self: center; margin-left: 6px; padding: 0 10px; display: flex; align-items: center; justify-content: center; gap: 7px; background: var(--gold); color: #1b1508; font-weight: 600; }
   .panel { position: fixed; width: 260px; max-height: calc(100vh - 56px); overflow-y: auto; scrollbar-width: none; padding: 14px; border-radius: 12px; background: var(--s1); border: 1px solid var(--s3); }
   .volume.panel { width: 330px; }
-  .media.panel { display: block; width: 330px; height: 124px; padding: 4px; }
+  .media.panel { display: block; width: 330px; padding: 4px; }
+  .track { height: 114px; }
+  .track :global(.text > b) { padding-right: 26px; }
+  .sing { position: absolute; top: 10px; right: 10px; width: 28px; height: 28px; border-radius: 7px; font-size: 13px; color: var(--dim); }
+  .sing:hover { background: var(--s2); }
+  .sing.shown { color: var(--gold); }
+  .lines { height: 170px; margin: 2px 9px 9px; border-top: 1px solid var(--s3); text-align: center; font-size: 15px; font-weight: 600; --sung: var(--gold); }
   .clock.panel { width: 300px; }
   .weather.panel { width: 330px; }
   .city { display: flex; gap: 8px; margin: 4px 0 8px; }
@@ -562,6 +594,7 @@
   .panel.switch { width: max-content; max-width: min(1340px, 92vw); max-height: 70vh; padding: 10px; }
   .line.bad, .line.bad i { color: var(--bad); }
   .paper .line:hover { background: var(--s3); }
+  :is(.scenes, .phone).panel { padding: 8px; }
   .awake.panel { padding: 14px 8px 8px; }
   :is(.awake, .light) header { padding: 0 8px; }
   .awake p, .note { display: block; padding: 0 8px 8px; font-size: 12px; line-height: 1.4; color: var(--dim); }

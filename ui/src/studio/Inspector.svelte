@@ -96,7 +96,7 @@
 
       {#if ['button', 'audio_output', 'wallpaper'].includes(b.elementType)}<TryIt target={b} />{/if}
       {#if b.elementType === 'button'}
-        <Action target={b} onapp={app} onhome={thing} />
+        <Action target={b} onapp={app} onhome={thing} onscene={(s) => { if (!b.name || b.name === tr('Scene')) Object.assign(b, { name: s.name, icon: s.icon || b.icon }); commit() }} />
       {:else if b.elementType === 'category_volume'}
         <label for="what">{tr('What it adjusts')}</label>
         <select id="what" value={home ? 'ha:' : data} onchange={(e) => set('widgetData', e.currentTarget.value)}>
@@ -120,6 +120,10 @@
         <label for="what">{tr('City')}</label>
         <input id="what" value={data} onchange={(e) => set('widgetData', e.currentTarget.value.trim())} />
         <p>{tr('The city name is sent to open-meteo.com.')}</p>
+      {:else if b.elementType === 'hours'}
+        <p>{tr('It has to be turned on in Games and apps, Time.')}</p>
+      {:else if b.elementType === 'lyrics'}
+        <p>{tr('Title and artist of what plays are sent to lrclib.net, which has the words. Nothing is sent if neither the widgets nor the bar show them.')}</p>
       {:else if b.elementType === 'printer'}
         <Printers value={data} onpick={printer} />
       {:else if b.elementType === 'timer'}
@@ -151,6 +155,8 @@
         <p>{tr('A tap and the phone listens to your question: the answer arrives there. Who answers is chosen in Connections, AI.')}</p>
         <p>{tr('Your voice becomes text with the speech service of the phone, usually Google’s. The question goes to who answers.')}</p>
         {/if}
+      {:else if b.elementType === 'touchpad'}
+        <p>{tr('A tap and the phone becomes the touchpad and the keyboard of the PC. Without this key on the pages, no phone can move the mouse or press keys.')}</p>
       {:else if b.elementType === 'media'}
         <p>{tr('Hold to choose what to listen to on Spotify.')}</p>
       {:else if b.elementType === 'battery'}
@@ -168,7 +174,7 @@
         </div>
       {/if}
 
-      {#if ['button', 'folder', 'audio_output', 'audio_input', 'ask', 'dictate'].includes(b.elementType)}
+      {#if ['button', 'folder', 'audio_output', 'audio_input', 'ask', 'dictate', 'touchpad'].includes(b.elementType)}
         <label class="check"><input type="checkbox" checked={b.showLabel ?? true} onchange={(e) => set('showLabel', e.currentTarget.checked)} /> {tr('Show the label')}</label>
         {#if b.actionType === 'home_assistant' && !b.actionValue?.startsWith('camera.')}
           <label for="state">{tr('State (open, off, 50%…)')}</label>

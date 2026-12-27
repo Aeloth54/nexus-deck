@@ -2,7 +2,7 @@
 
 import type { Chosen } from './look'
 
-export type Kind = 'clock' | 'note' | 'sound' | 'voice' | 'stats' | 'agenda'
+export type Kind = 'clock' | 'note' | 'sound' | 'voice' | 'stats' | 'agenda' | 'lyrics'
 export interface Widget {
   id: string
   kind: Kind
@@ -29,6 +29,7 @@ export const SIZES: Record<Kind, { start: Size; least: Size }> = {
   voice: { start: { w: 300, h: 100 }, least: { w: 140, h: 50 } },
   stats: { start: { w: 260, h: 130 }, least: { w: 160, h: 110 } },
   agenda: { start: { w: 280, h: 260 }, least: { w: 180, h: 90 } },
+  lyrics: { start: { w: 420, h: 200 }, least: { w: 160, h: 50 } },
 }
 
 export const boxOf = (w: Widget, screen: Size): Box => ({ x: w.x * screen.w, y: w.y * screen.h, w: w.w * screen.w, h: w.h * screen.h })

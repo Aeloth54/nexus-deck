@@ -395,9 +395,11 @@ fn in_front(before: isize, front: isize, is_task: impl Fn(isize) -> bool, pid: u
 
 pub(crate) fn is_task(window: HWND) -> bool {
     // The bars themselves.
-    if pid_of(window) == std::process::id() {
-        return false;
-    }
+    pid_of(window) != std::process::id() && is_app(window)
+}
+
+/// The same, for the windows of this program too.
+pub(crate) fn is_app(window: HWND) -> bool {
     // SAFETY: Windows also accepts windows already closed and answers no; `cloaked` declares its
     // size.
     unsafe {
@@ -519,7 +521,7 @@ pub(crate) unsafe fn text(from: PWSTR) -> Option<String> {
 }
 
 /// What the program says it is, such as "Firefox".
-pub(crate) fn described(exe: &str) -> Option<String> {
+pub fn described(exe: &str) -> Option<String> {
     // SAFETY: as above.
     unsafe {
         let item: IShellItem2 = SHCreateItemFromParsingName(&HSTRING::from(exe), None).ok()?;

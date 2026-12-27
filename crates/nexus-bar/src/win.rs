@@ -1,5 +1,5 @@
 //! The Win key pressed alone, and Ctrl+Esc and Win+S, that do the same; Win+R, for a command; Win+V,
-//! for what was copied; Win+Q, for the selected text, and Win+Shift+Q, for a piece of the screen; Win+1 to Win+9, for the apps on the bar; Alt+Tab. Other keys stay with Windows.
+//! for what was copied; Win+Q, for the selected text, and Win+Shift+Q, for a piece of the screen; Win+Shift+T and Win+Shift+C, for its text and its colors; Win+1 to Win+9, for the apps on the bar; Alt+Tab. Other keys stay with Windows.
 
 use std::sync::Mutex;
 use std::sync::PoisonError;
@@ -8,9 +8,9 @@ use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT,
-    KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY, VK_CONTROL, VK_DOWN, VK_ESCAPE,
-    VK_INSERT, VK_LEFT, VK_LMENU, VK_LWIN, VK_MENU, VK_Q, VK_R, VK_RIGHT, VK_RMENU, VK_RWIN, VK_S,
-    VK_SHIFT, VK_TAB, VK_UP, VK_V,
+    KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, SendInput, VIRTUAL_KEY, VK_C,
+    VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_INSERT, VK_LEFT, VK_LMENU, VK_LWIN, VK_MENU, VK_Q, VK_R,
+    VK_RIGHT, VK_RMENU, VK_RWIN, VK_S, VK_SHIFT, VK_T, VK_TAB, VK_UP, VK_V,
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -25,6 +25,10 @@ pub enum Wanted {
     Ask,
     /// Win+Shift+Q.
     Look,
+    /// Win+Shift+T: the text of a piece of the screen.
+    Text,
+    /// Win+Shift+C: a color of the screen.
+    Color,
     /// Win+1 is 0.
     App(usize),
     /// Alt+Tab, and again while Alt is held.
@@ -44,7 +48,7 @@ static KEY: Mutex<Key> = Mutex::new(Key::new());
 static THREAD: AtomicU32 = AtomicU32::new(0);
 
 /// Marks the keys pressed by `press`.
-const MINE: usize = 0x4E58_5553;
+pub(crate) const MINE: usize = 0x4E58_5553;
 
 /// Whether the key went down and up with nothing in between.
 struct Key {
@@ -134,11 +138,14 @@ unsafe extern "system" fn hear(code: i32, wide: WPARAM, long: LPARAM) -> LRESULT
             }) {
                 return LRESULT(1);
             }
-            let look = is(VK_Q) && only(LOOK) && [WIN, SHIFT].into_iter().all(some);
-            let with_win = match look {
-                true => Some(Wanted::Look),
-                false => with_win(key.vkCode),
-            };
+            let shifted = match VIRTUAL_KEY(key.vkCode as u16) {
+                VK_Q => Some(Wanted::Look),
+                VK_T => Some(Wanted::Text),
+                VK_C => Some(Wanted::Color),
+                _ => None,
+            }
+            .filter(|_| only(LOOK) && [WIN, SHIFT].into_iter().all(some));
+            let with_win = shifted.or_else(|| with_win(key.vkCode));
             if with_win.is_some() || is(VK_ESCAPE) {
                 static HELD: AtomicBool = AtomicBool::new(false);
                 if !down {
@@ -146,7 +153,7 @@ unsafe extern "system" fn hear(code: i32, wide: WPARAM, long: LPARAM) -> LRESULT
                 } else if HELD.load(Ordering::Relaxed) {
                     // Held down it repeats.
                     return LRESULT(1);
-                } else if (look || only(if with_win.is_some() { WIN } else { CTRL }))
+                } else if (shifted.is_some() || only(if with_win.is_some() { WIN } else { CTRL }))
                     && pressed
                         .as_ref()
                         .is_some_and(|p| p(with_win.unwrap_or(Wanted::Menu)))
@@ -266,6 +273,34 @@ pub(crate) fn press(keys: &[VIRTUAL_KEY]) {
     all.extend(keys.iter().rev().map(|k| key(*k, true)));
     // SAFETY: the list lives for the whole call and declares its size.
     unsafe { SendInput(&all, size_of::<INPUT>() as i32) };
+}
+
+/// Writes a line in the window in front, whatever the keyboard.
+pub(crate) fn write(text: &str) {
+    let key = |unit: u16, up: bool| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wScan: unit,
+                dwFlags: match up {
+                    true => KEYEVENTF_UNICODE | KEYEVENTF_KEYUP,
+                    false => KEYEVENTF_UNICODE,
+                },
+                dwExtraInfo: MINE,
+                ..Default::default()
+            },
+        },
+    };
+    let all: Vec<INPUT> = text
+        .encode_utf16()
+        .flat_map(|u| [key(u, false), key(u, true)])
+        .collect();
+    // All at once some apps lose a few.
+    for part in all.chunks(40) {
+        // SAFETY: the list lives for the whole call and declares its size.
+        unsafe { SendInput(part, size_of::<INPUT>() as i32) };
+        std::thread::sleep(std::time::Duration::from_millis(8));
+    }
 }
 
 /// A key that does nothing, in between: for Windows the Win key was no longer alone.
