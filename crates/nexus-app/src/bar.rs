@@ -524,7 +524,7 @@ fn arrange(app: &AppHandle) {
                 form: Form {
                     edge,
                     floats: bar.look != Look::Fixed,
-                    center: bar.start_center || bar.alt_tab || bar.ask,
+                    center: bar.start_center || bar.alt_tab || bar.ask || bar.cuts(),
                     hides: bar.hide,
                 },
                 main: m.primary,
@@ -753,7 +753,9 @@ fn services(app: &AppHandle, bar: &Bar) {
     }
     if bar.clips
         || bar.ask
+        || bar.cuts()
         || bar.take
+        || bar.colors()
         || bar.alt_tab
         || bar.win_key && (bar.has("start") || bar.has("apps"))
     {
@@ -980,8 +982,10 @@ fn summon(app: &AppHandle, wanted: Wanted) -> bool {
                 now.bar.win_key && now.bar.has("start") && now.menu(l)
             }
             Wanted::Clips => now.bar.clips,
-            Wanted::Ask | Wanted::Look => now.bar.ask,
-            Wanted::Text | Wanted::Color => now.bar.take,
+            Wanted::Ask => now.bar.ask,
+            Wanted::Look => now.bar.cuts(),
+            Wanted::Text => now.bar.take,
+            Wanted::Color => now.bar.colors(),
             Wanted::App(_) => now.bar.win_key && now.bar.has("apps"),
             Wanted::Switch { .. } | Wanted::Switched | Wanted::Stay => false,
         };

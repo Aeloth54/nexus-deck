@@ -38,7 +38,7 @@
 </script>
 
 <h3>{tr('In the search')}</h3>
-<p>{tr('Write a question in the search of the Win key and choose “Ask”: the answer arrives there. Nothing is sent before you press Enter on that row.')} {tr('For a selected text there is Win+Q, and for a piece of the screen Win+Shift+Q, to turn on in Bar.')}</p>
+<p>{tr('Write a question in the search of the Win key and choose “Ask”: the answer arrives there. Nothing is sent before you press Enter on that row.')} {tr('For a selected text there is Win+Q, and for a piece of the screen Win+Shift+Q, to turn on in Tools.')}</p>
 {#if now}
   <p>{now.list.some((m) => m.tools) ? tr('Claude can look on the web and use Nexus, as far as the switches below allow: the weather, your appointments, the PC and the home.') : tr('With the first switch below it also knows the weather.')}</p>
   <div class="rows" role="radiogroup" aria-label={tr('Who answers')}>

@@ -22,7 +22,7 @@
     <string name="found">Just found. Approve it once from its Studio</string>
     <string name="connect">Connect</string>
     <string name="odd">It says it’s %1$s, but it can’t prove it. Connect it only if you reinstalled Nexus</string>
-    <string name="searching">Looking for running PCs with Nexus. In the Studio, in System, “Use Nexus from the phone” must be on.</string>
+    <string name="searching">Looking for running PCs with Nexus. In the Studio, the switch of the Phone page must be on.</string>
     <string name="searching_more">Looking for other PCs on the home network. Hold a PC to remove it.</string>
     <string name="remove_pc">Remove %1$s from the list?</string>
     <string name="cancel">Cancel</string>
@@ -52,7 +52,7 @@
     <string name="share_sending">Sending to %1$s…</string>
     <string name="share_many">Sending %1$d of %2$d to %3$s…</string>
     <string name="share_done">Sent</string>
-    <string name="share_off">On the PC, turn on “Share between phone and PC” in the Studio, in System, Phone</string>
+    <string name="share_off">On the PC, turn on “Share between phone and PC” in the Studio, in Phone</string>
     <string name="share_stranger">%1$s doesn’t know this phone any more: open Nexus and connect it again</string>
     <string name="share_long">The text is too long: share it as a file</string>
     <string name="share_failed">%1$s isn’t responding. Check that it’s on and that the phone is on the home Wi‑Fi</string>

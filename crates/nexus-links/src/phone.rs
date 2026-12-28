@@ -25,7 +25,7 @@ pub async fn command(shared: &Shared, name: &str) -> Result<(), LinkError> {
 async fn send(shared: &Shared, name: &str) -> Result<(), LinkError> {
     let Some(password) = shared.secrets.get(Secret::PhonePassword) else {
         return fail(tr!(
-            "The Fully Remote Admin password is missing: enter it in Nexus Studio, Connections"
+            "The Fully Remote Admin password is missing: enter it in Nexus Studio, Phone"
         ));
     };
     let Some(host) = shared.secrets.get(Secret::PhoneHost) else {

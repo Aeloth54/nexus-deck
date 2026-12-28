@@ -531,7 +531,7 @@ pub async fn send(
 ) -> Result<Json<Value>, Oops> {
     if !app.shares() {
         return Err(oops(tr!(
-            "First turn on “Share between phone and PC” in the Studio, in System"
+            "First turn on “Share between phone and PC” in the Studio, in Phone"
         )));
     }
     let (phone, name) = whom(&app, what.phone.as_deref())?;

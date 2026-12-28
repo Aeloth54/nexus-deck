@@ -108,7 +108,7 @@
 </div>
 
 <style>
-  .page { width: 100%; max-width: 1180px; display: grid; grid-template-columns: minmax(0, 1fr) 270px; gap: 18px; align-items: start; }
+  .page { width: 100%; max-width: 1180px; display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 14px; align-items: start; }
   .left { display: grid; gap: 14px; }
   p { margin: 0; }
   .apps { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }

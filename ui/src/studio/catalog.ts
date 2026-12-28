@@ -17,51 +17,88 @@ const widget = (elementType: string, name: string, icon: string, w: number, h: n
   make: { name, icon: `fa-solid fa-${icon}`, elementType, w, h, ...more },
 })
 
-export const library: { title: string; kinds: Kind[] }[] = [
-  {
-    title: tr('Buttons#on the pages'),
-    kinds: [
-      button('app', 'App', 'rocket', 'exe'),
-      button('url', tr('Website'), 'globe', 'url'),
-      button('open_folder', tr('Open folder'), 'folder-open', 'open_folder'),
-      button('keys', tr('Shortcut'), 'keyboard', 'keys'),
-      button('system', 'Windows', 'desktop', 'system', 'lock'),
-      button('wifi', 'Wi-Fi', 'wifi', 'system', 'toggle_wifi'),
-      { id: 'bluetooth', name: 'Bluetooth', icon: 'fa-brands fa-bluetooth-b', make: { name: 'Bluetooth', icon: 'fa-brands fa-bluetooth-b', elementType: 'button', actionType: 'system', actionValue: 'toggle_bluetooth' } },
-      button('home_assistant', tr('Home'), 'lightbulb', 'home_assistant'),
-      button('spotify', 'Spotify', 'heart', 'system', 'spotify_like'),
-      button('wallpapers', tr('Change wallpapers'), 'images', 'wallpapers', 'next'),
-      button('scene', tr('Scene'), 'clapperboard', 'scene'),
-      button('page', tr('Go to page'), 'arrow-right', 'change_page'),
-      button('sequence', tr('Macro'), 'list-check', 'sequence'),
-      { id: 'folder', name: tr('Folder'), icon: 'fa-solid fa-folder', make: { name: tr('Folder'), icon: 'fa-solid fa-folder', elementType: 'folder', folder: { rows: 3, cols: 4, buttons: [] } } },
-    ],
-  },
-  {
-    title: tr('Widgets'),
-    kinds: [
-      widget('category_volume', 'Volume', 'volume-high', 2, 1, { widgetData: 'master' }),
-      { ...widget('category_volume', tr('Brightness'), 'sun', 2, 1, { widgetData: 'light:*' }), id: 'light' },
-      widget('media', tr('Music'), 'music', 3, 2),
-      widget('lyrics', tr('Lyrics'), 'align-center', 3, 2),
-      widget('sys_stat', tr('PC sensors'), 'microchip', 2, 1, { widgetData: 'cpu' }),
-      widget('battery', tr('Batteries'), 'battery-half', 2, 2),
-      widget('weather', tr('Weather'), 'cloud-sun', 2, 1),
-      { id: 'printer', name: tr('3D printer'), icon: 'mdi:printer-3d', make: { name: tr('3D printer'), icon: 'mdi:printer-3d', elementType: 'printer', w: 2, h: 1 } },
-      widget('calendar', tr('Calendar'), 'calendar', 3, 3),
-      widget('game_session', tr('Game session'), 'gamepad', 3, 2),
-      widget('hours', tr('Time at the PC'), 'hourglass-end', 3, 2),
-      widget('wallpaper', tr('PC wallpaper'), 'image', 2, 2),
-      widget('timer', 'Timer', 'hourglass-half', 2, 1, { widgetData: '5' }),
-      widget('stopwatch', tr('Stopwatch'), 'stopwatch', 2, 1),
-      widget('audio_output', tr('Audio output'), 'headphones', 1, 1),
-      widget('audio_input', tr('Microphone'), 'microphone', 1, 1),
-      widget('ask', tr('Ask the AI'), 'wand-magic-sparkles', 1, 1),
-      widget('dictate', tr('Dictate'), 'microphone-lines', 1, 1),
-      widget('touchpad', 'Touchpad', 'computer-mouse', 1, 1),
-      widget('dice', tr('Dice'), 'dice', 1, 1, { widgetData: '6' }),
-    ],
-  },
+interface Group { title: string; kinds: Kind[] }
+const shelf = (title: string, groups: Group[]) => ({ title, groups, kinds: groups.flatMap((g) => g.kinds) })
+
+export const library = [
+  shelf(tr('Buttons#on the pages'), [
+    {
+      title: tr('Apps and sites'),
+      kinds: [
+        button('app', 'App', 'rocket', 'exe'),
+        button('url', tr('Website'), 'globe', 'url'),
+        button('open_folder', tr('Open folder'), 'folder-open', 'open_folder'),
+        button('keys', tr('Shortcut'), 'keyboard', 'keys'),
+      ],
+    },
+    {
+      title: 'PC',
+      kinds: [
+        button('system', 'Windows', 'desktop', 'system', 'lock'),
+        button('wifi', 'Wi-Fi', 'wifi', 'system', 'toggle_wifi'),
+        { id: 'bluetooth', name: 'Bluetooth', icon: 'fa-brands fa-bluetooth-b', make: { name: 'Bluetooth', icon: 'fa-brands fa-bluetooth-b', elementType: 'button', actionType: 'system', actionValue: 'toggle_bluetooth' } },
+        button('wallpapers', tr('Change wallpapers'), 'images', 'wallpapers', 'next'),
+        button('scene', tr('Scene'), 'clapperboard', 'scene'),
+      ],
+    },
+    {
+      title: tr('Home and music'),
+      kinds: [
+        button('home_assistant', tr('Home'), 'lightbulb', 'home_assistant'),
+        button('spotify', 'Spotify', 'heart', 'system', 'spotify_like'),
+      ],
+    },
+    {
+      title: tr('Pages and actions'),
+      kinds: [
+        button('page', tr('Go to page'), 'arrow-right', 'change_page'),
+        { id: 'folder', name: tr('Folder'), icon: 'fa-solid fa-folder', make: { name: tr('Folder'), icon: 'fa-solid fa-folder', elementType: 'folder', folder: { rows: 3, cols: 4, buttons: [] } } },
+        button('sequence', tr('Macro'), 'list-check', 'sequence'),
+      ],
+    },
+  ]),
+  shelf(tr('Widgets'), [
+    {
+      title: tr('Sound'),
+      kinds: [
+        widget('category_volume', 'Volume', 'volume-high', 2, 1, { widgetData: 'master' }),
+        widget('media', tr('Music'), 'music', 3, 2),
+        widget('lyrics', tr('Lyrics'), 'align-center', 3, 2),
+        widget('audio_output', tr('Audio output'), 'headphones', 1, 1),
+        widget('audio_input', tr('Microphone'), 'microphone', 1, 1),
+      ],
+    },
+    {
+      title: 'PC',
+      kinds: [
+        { ...widget('category_volume', tr('Brightness'), 'sun', 2, 1, { widgetData: 'light:*' }), id: 'light' },
+        widget('sys_stat', tr('PC sensors'), 'microchip', 2, 1, { widgetData: 'cpu' }),
+        widget('battery', tr('Batteries'), 'battery-half', 2, 2),
+        widget('wallpaper', tr('PC wallpaper'), 'image', 2, 2),
+        widget('touchpad', 'Touchpad', 'computer-mouse', 1, 1),
+      ],
+    },
+    {
+      title: tr('Day and time'),
+      kinds: [
+        widget('weather', tr('Weather'), 'cloud-sun', 2, 1),
+        widget('calendar', tr('Calendar'), 'calendar', 3, 3),
+        widget('hours', tr('Time at the PC'), 'hourglass-end', 3, 2),
+        widget('timer', 'Timer', 'hourglass-half', 2, 1, { widgetData: '5' }),
+        widget('stopwatch', tr('Stopwatch'), 'stopwatch', 2, 1),
+      ],
+    },
+    {
+      title: tr('More#widgets'),
+      kinds: [
+        widget('ask', tr('Ask the AI'), 'wand-magic-sparkles', 1, 1),
+        widget('dictate', tr('Dictate'), 'microphone-lines', 1, 1),
+        widget('game_session', tr('Game session'), 'gamepad', 3, 2),
+        { id: 'printer', name: tr('3D printer'), icon: 'mdi:printer-3d', make: { name: tr('3D printer'), icon: 'mdi:printer-3d', elementType: 'printer', w: 2, h: 1 } },
+        widget('dice', tr('Dice'), 'dice', 1, 1, { widgetData: '6' }),
+      ],
+    },
+  ]),
 ]
 
 export const actions: [string, string][] = [

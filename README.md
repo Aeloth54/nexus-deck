@@ -54,9 +54,9 @@ Choose who answers in **Studio → Connections → AI**, then write a question i
 
 The key stays on the PC, encrypted by Windows. Nexus keeps no history of the questions. With “AI apps can look” turned on, whoever answers also gets the weather that Nexus shows.
 
-**Win+Q, for the selected text.** Select some text in any app and press Win+Q: the AI summarizes it, translates it, corrects it, or answers what you ask about it. “Replace” writes the result over the selection. The text is read as if you copied it, and what you had copied before stays there. Turn it on in **Studio → Bar**; it’s off until you do.
+**Win+Q, for the selected text.** Select some text in any app and press Win+Q: the AI summarizes it, translates it, corrects it, or answers what you ask about it. “Replace” writes the result over the selection. The text is read as if you copied it, and what you had copied before stays there. Turn it on in **Studio → Tools**; it’s off until you do.
 
-**Win+Shift+Q, for a piece of the screen.** Cut it with the tool of Windows and ask what it means: an error to understand, a text to read or to translate. The same switch of Win+Q turns it on. It works with Claude and ChatGPT, and with the models of Ollama that can see.
+**Win+Shift+Q, for a piece of the screen.** Cut it with the tool of Windows and ask what it means: an error to understand, a text to read or to translate. It has its own switch in **Studio → Tools**. It works with Claude and ChatGPT, and with the models of Ollama that can see.
 
 **A key on the deck, to ask with your voice.** Put “Ask the AI” on a page, in Studio → Pages → Widgets: a tap, you say the question to the phone, and the answer arrives there. The phone turns your voice into text with its own speech service, usually Google’s, and asks for the microphone the first time. The PC only gets the words. It listens in the phone’s language, or in the one you choose in the options of the widget. In a browser, without the app, you write the question.
 
@@ -82,7 +82,7 @@ If you prefer the microphone of the phone, choose it on the key of the deck: it 
 
 **Pick a color**: a lens follows the mouse, a click copies the code of the color, such as `#1A2B3C`.
 
-Both are in the search of the bar, in the right click of its camera, in **Studio → Tools** and among the actions for a button of the deck. **Studio → Bar** can also give them **Win+Shift+T** and **Win+Shift+C**.
+Both are in the search of the bar, in the right click of its camera, in **Studio → Tools** and among the actions for a button of the deck. There you can also give them **Win+Shift+T** and **Win+Shift+C**, together with all the other shortcuts.
 
 ## Ready texts
 
@@ -100,7 +100,7 @@ For a browser you choose which sites to open: Nexus doesn't know the tabs that w
 
 ## Between the phone and the PC
 
-Turn on **Studio → System → Share between phone and PC**. On the phone, use Share and then Nexus: photos and files go to Downloads, links open, texts are copied. From the PC, right click on a file, Send to. It needs version 0.14 of the phone app.
+Turn on **Studio → Phone → Share between phone and PC**. On the phone, use Share and then Nexus: photos and files go to Downloads, links open, texts are copied. From the PC, right click on a file, Send to. It needs version 0.14 of the phone app.
 
 **Touchpad and keyboard**: put this widget on a page, and a tap turns the phone into the touchpad and the keyboard of the PC. Without that key on the pages, no phone can move the mouse or press keys.
 
@@ -144,7 +144,7 @@ They work without the bar too, and without any widget nothing runs. The waves ar
 
 ## The phone sleeps with the PC
 
-Turn on **Studio → System → Go dark with the PC**: when Windows turns the screens off, the phone goes dark too. Touch it and both wake up, as with the mouse.
+Turn on **Studio → Phone → Go dark with the PC**: when Windows turns the screens off, the phone goes dark too. Touch it and both wake up, as with the mouse.
 
 ## The brightness of the monitors
 
@@ -180,7 +180,7 @@ Stop on an app to see its windows, small and moving. **Win+1** to **Win+9** open
 
 ### Alt+Tab
 
-The windows as live previews, in the style of the bar: hold **Alt** and press **Tab** or the arrows, or click one. Turn it on in **Studio → Bar**.
+The windows as live previews, in the style of the bar: hold **Alt** and press **Tab** or the arrows, or click one. Turn it on in **Studio → Tools**.
 
 ### Desktops
 
@@ -192,7 +192,7 @@ The virtual desktops of Windows as numbers: click or turn the wheel to change, r
 
 ![Finding a text and a picture copied before, and pasting them](.github/images/clipboard.gif)
 
-**Win+V** opens the last 60 texts and pictures: write to search, Enter pastes. They stay in memory, never on disk. It's off until you turn it on.
+**Win+V** opens the last 60 texts and pictures: write to search, Enter pastes. They stay in memory, never on disk. It's off until you turn it on in **Studio → Tools**.
 
 ### A search that finds everything
 
@@ -240,7 +240,7 @@ The interface is in English and Italian. The pictures show the real interface wi
 
 1. Download `Nexus_…_x64-setup.exe` from the [releases page](https://github.com/Aeloth54/nexus-deck/releases) and open it. It has no paid code-signing certificate, so Windows SmartScreen may say the publisher is unknown.
 2. Nexus lives next to the clock: click it to open the Studio.
-3. In **System → Phone**, turn on "Use Nexus from the phone" and scan the code with the phone's camera.
+3. In **Studio → Phone**, turn on the switch at the top and scan the code with the phone's camera.
 4. The phone offers to install the Nexus app, straight from the PC: no cable, no developer options. You can also use Nexus in the browser.
 5. The phone shows a number: approve the matching one in the Studio.
 

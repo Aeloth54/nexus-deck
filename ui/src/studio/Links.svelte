@@ -7,13 +7,12 @@
   import Modal from './Modal.svelte'
   import { api, go, pageNames, studio } from './store.svelte'
 
-  type Id = 'home' | 'spotify' | 'phone' | 'obs' | 'calendar' | 'ai'
+  type Id = 'home' | 'spotify' | 'obs' | 'calendar' | 'ai'
   interface Link { state: 'off' | 'connecting' | 'connected' | 'failed'; why?: string }
   interface Status {
     home: { link: Link; url: string | null; token: boolean }
     spotify: { user: string | null; client: string | null; back: string }
     obs: { link: Link; host: string | null; password: boolean }
-    phone: { link: Link; host: string | null; password: boolean; here: string[]; app: boolean }
     calendars: Connected[]
     ai: { on: boolean; acts: boolean; edits: boolean }
   }
@@ -24,17 +23,14 @@
   /** The switches of the AI are changed here: the answer to an earlier question must not undo them. */
   const read = () => api<Status>('links').then((n) => (s = { ...n, ai: s?.ai ?? n.ai }), () => {})
   $effect(() => {
-    read().then(() => {
-      // About the phone something is known only by asking.
-      if (s?.phone.password && s.phone.link.state === 'off') api('links/test', 'POST', { service: 'phone' }).then(read, read)
-    })
+    read()
     const timer = setInterval(read, 2000)
     return () => clearInterval(timer)
   })
 
   const services = $derived.by((): Service[] => {
     if (!s) return []
-    const { home, spotify, phone, obs, calendars, ai } = s
+    const { home, spotify, obs, calendars, ai } = s
     const states = calendars.map((c) => c.link.state)
     const worst = (['failed', 'connecting', 'connected'] as const).find((x) => states.includes(x)) ?? 'off'
     return [
@@ -54,14 +50,6 @@
         steps: [tr('Open the Spotify apps page and create yours, or choose the one you have.'), tr('Add this address to the Redirect URIs:'), tr('Copy the Client ID here, press Connect and sign in in the browser.')],
       },
       {
-        id: 'phone', name: tr('Phone'), icon: 'fa-solid fa-mobile-screen', link: phone.app || phone.password ? phone.link : { state: 'off' }, on: phone.app || phone.password, about: phone.app ? tr('Nexus app connected') : (phone.host ?? tr('Address not known yet')),
-        fields: [
-          { key: 'phone_host', label: tr('Address'), now: phone.host, hint: tr('filled in by the first phone that opens the deck') },
-          { key: 'phone_password', label: tr('Remote Admin password'), now: null, secret: true, saved: phone.password },
-        ],
-        steps: [tr('With the Nexus app on the phone nothing else is needed: open it and it connects by itself.'), tr('With Fully Kiosk, open its settings, then Remote Administration.'), tr('Turn it on, choose a password and enter it here.')],
-      },
-      {
         id: 'obs', name: 'OBS', icon: 'fa-solid fa-video', link: obs.link, on: !!obs.host, about: obs.host ?? '',
         fields: [
           { key: 'obs_host', label: tr('Address'), now: obs.host ?? 'localhost' },
@@ -74,11 +62,10 @@
   let picked = $state<Id>('home')
   const now = $derived(services.find((x) => x.id === picked))
   const dot = (x: Service) => (x.link.state === 'connected' ? 'good' : x.link.state === 'off' && !x.on ? 'off' : 'warn')
-  const say = (x: Service) => ({ off: x.id === 'ai' ? tr('Off#ai') : x.on ? tr('Not tested') : tr('Not connected'), connecting: tr('Connecting…'), connected: x.id === 'ai' ? tr('On#ai') : x.id === 'phone' ? tr('Responding') : tr('Connected'), failed: tr('Not responding') })[x.link.state]
+  const say = (x: Service) => ({ off: x.id === 'ai' ? tr('Off#ai') : x.on ? tr('Not tested') : tr('Not connected'), connecting: tr('Connecting…'), connected: x.id === 'ai' ? tr('On#ai') : tr('Connected'), failed: tr('Not responding') })[x.link.state]
 
   // --- Where it's used
   interface Use { name: string; count: number; page: boolean }
-  const phoneKeys = ['screen_on', 'screen_off']
   /** The actions of a service inside a button, long press and macros included. */
   function uses(value: any, id: Id): boolean {
     if (Array.isArray(value)) return value.some((v) => uses(v, id))
@@ -88,7 +75,6 @@
     const mine = {
       home: kind === 'home_assistant' || (value.elementType === 'category_volume' && String(value.widgetData ?? '').startsWith('ha:')),
       spotify: kind === 'system' && what.startsWith('spotify_'),
-      phone: kind === 'system' && phoneKeys.includes(what),
       obs: kind === 'obs',
       calendar: value.elementType === 'calendar',
       ai: false,
@@ -144,14 +130,13 @@
     if (picked === id) result = answer
     return answer.good
   }
-  const works = (x: Service) => ({ home: tr('Home Assistant is responding.'), spotify: tr('Spotify is responding.'), phone: tr('The phone is responding.'), obs: tr('OBS is responding.'), calendar: '', ai: '' })[x.id]
+  const works = (x: Service) => ({ home: tr('Home Assistant is responding.'), spotify: tr('Spotify is responding.'), obs: tr('OBS is responding.'), calendar: '', ai: '' })[x.id]
   const test = (x: Service) => work(works(x), () => api('links/test', 'POST', { service: x.id }))
-  const screen = (on: boolean) => work(on ? tr('Screen turned on.') : tr('Screen turned off.'), () => api('phone/screen', 'POST', { on }))
   const open = (id: Id) => api('links/open', 'POST', { service: id }).catch((e) => toast(e.message))
 
   async function connect(e: SubmitEvent, x: Service) {
     e.preventDefault()
-    const missing = x.fields.find((f) => !(draft[f.key] ?? f.now ?? '').trim() && !f.saved && !['phone_host', 'obs_password'].includes(f.key))
+    const missing = x.fields.find((f) => !(draft[f.key] ?? f.now ?? '').trim() && !f.saved && f.key !== 'obs_password')
     if (missing) return void (result = { good: false, text: tr('Missing: {0}', missing.label) })
     const values = Object.fromEntries(x.fields.map((f) => [f.key, (draft[f.key] ?? (f.secret ? '' : (f.now ?? ''))).trim()]).filter(([, v]) => v))
     const spotify = x.id === 'spotify'
@@ -166,7 +151,7 @@
   }
   async function cut(x: Service) {
     cutting = false
-    const empty: Record<string, object> = { home: { home_token: '' }, phone: { phone_password: '' }, obs: { obs_host: '', obs_password: '' } }
+    const empty: Record<string, object> = { home: { home_token: '' }, obs: { obs_host: '', obs_password: '' } }
     const good = await work(tr('{0} is disconnected.', x.name), () => (x.id === 'spotify' ? api('spotify', 'DELETE') : api('links', 'PUT', empty[x.id])))
     if (good) editing = false
   }
@@ -183,7 +168,7 @@
 </script>
 
 <section>
-  <h1>{tr('Connections')}</h1>
+  <header><h1>{tr('Connections')}</h1></header>
   <div class="page">
     <div class="list">
       {#each services as x (x.id)}
@@ -213,9 +198,6 @@
                 id={f.key} type={f.secret ? 'password' : 'text'} autocomplete="off" spellcheck="false" value={draft[f.key] ?? (f.secret ? '' : (f.now ?? ''))}
                 placeholder={f.saved ? tr('Saved, type here to change it') : f.hint} oninput={(e) => (draft[f.key] = e.currentTarget.value)}
               />
-              {#if f.key === 'phone_host' && s?.phone.here.length}
-                <p>{tr('The deck is open now on:')} {#each s.phone.here as ip (ip)}<button type="button" class="quiet" onclick={() => (draft.phone_host = ip)}>{ip}</button>{/each}</p>
-              {/if}
             {/each}
             <div class="row end">
               <button class="main" type="submit" disabled={busy}>{busy ? tr('One moment…') : tr('Connect')}</button>
@@ -225,27 +207,16 @@
         {:else}
           <p>{now.about}</p>
           {#if now.link.state === 'failed' && !result}<p class="why" role="status">{now.link.why}</p>{/if}
-          {#if now.id === 'phone'}
-            {#if s?.phone.app}
-              <p>{tr('When the PC is off the screen goes black: a tap turns it on, and so does the PC when it’s back. Change this on the phone: swipe from the top edge and open Settings.')}</p>
-            {:else}
-              <p>{tr('The Fully password goes only to this phone, even if its address changes. To use another one press Edit.')}</p>
-              <p>{tr('Nexus turns on the screen when it starts and when the PC wakes up.')}</p>
-            {/if}
-            <div class="row"><button disabled={busy} onclick={() => screen(true)}>{tr('Turn on the screen')}</button><button disabled={busy} onclick={() => screen(false)}>{tr('Turn off the screen')}</button></div>
-          {/if}
           <h3>{tr('Where you use it')}</h3>
           <div class="uses">
             {#each used as u (u.name)}
               <button onclick={() => visit(u)}><span>{u.name}</span><small>{things(u)}</small><i class="fa-solid fa-chevron-right"></i></button>
-            {:else}<p>{now.id === 'phone' ? tr('No button turns the phone’s screen on or off.') : tr('On no button, for now.')}</p>{/each}
+            {:else}<p>{tr('On no button, for now.')}</p>{/each}
           </div>
           <div class="row end">
             <button disabled={busy} onclick={() => test(now)}>{busy ? tr('One moment…') : tr('Test')}</button>
-            {#if now.id !== 'phone' || s?.phone.password}
-              <button onclick={() => pick(now.id, true)}>{tr('Edit')}</button>
-              <button class="quiet" onclick={() => (cutting = true)}>{tr('Disconnect…')}</button>
-            {/if}
+            <button onclick={() => pick(now.id, true)}>{tr('Edit')}</button>
+            <button class="quiet" onclick={() => (cutting = true)}>{tr('Disconnect…')}</button>
           </div>
         {/if}
         {#if result}<p class={result.good ? 'fine' : 'why'} role="status">{result.text}</p>{/if}
@@ -267,7 +238,7 @@
 {/if}
 
 <style>
-  .page { width: 100%; max-width: 980px; display: grid; grid-template-columns: minmax(200px, 280px) minmax(0, 1fr); gap: 18px; align-items: start; }
+  .page { margin-top: 6px; width: 100%; max-width: var(--wide); display: grid; grid-template-columns: minmax(200px, 260px) minmax(0, 1fr); gap: 14px; align-items: start; }
   .list { display: grid; gap: 8px; }
   .list button { height: auto; padding: 12px 14px; display: flex; align-items: center; gap: 14px; text-align: left; background: var(--s1); }
   .list button:hover { background: var(--s2); }
@@ -281,7 +252,7 @@
   .dot.good { background: #6fcf97; }
   .dot.warn { background: var(--gold); }
   article { background: var(--s1); border-radius: var(--r); padding: 18px; display: grid; gap: 12px; }
-  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  article > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   header h2 { font-size: 18px; }
   h3 { font-size: 13px; font-weight: 500; color: var(--dim); margin-top: 4px; }
   ol { margin: 0; padding-left: 20px; display: grid; gap: 6px; line-height: 1.5; }

@@ -9,6 +9,7 @@
   import Menu from './studio/Menu.svelte'
   import Links from './studio/Links.svelte'
   import Pages from './studio/Pages.svelte'
+  import Phone from './studio/Phone.svelte'
   import Scenes from './studio/Scenes.svelte'
   import Screens from './studio/Screens.svelte'
   import { load, redo, refresh, studio, undo } from './studio/store.svelte'
@@ -21,16 +22,18 @@
 
   const views = [
     ['pages', tr('Pages'), 'fa-table-cells-large', Pages],
-    ['audio', tr('Audio and faders'), 'fa-sliders', Audio],
-    ['screens', tr('Screens'), 'fa-display', Screens],
+    ['phone', tr('Phone'), 'fa-mobile-screen', Phone],
     ['bar', tr('Bar'), 'fa-window-maximize', BarView],
     ['widgets', tr('Widgets'), 'fa-shapes', Widgets],
+    ['screens', tr('Screens'), 'fa-display', Screens],
+    ['audio', tr('Audio and faders'), 'fa-sliders', Audio],
     ['scenes', tr('Scenes'), 'fa-clapperboard', Scenes],
     ['tools', tr('Tools'), 'fa-toolbox', Tools],
     ['games', tr('Games and apps'), 'fa-gamepad', Games],
     ['links', tr('Connections'), 'fa-link', Links],
     ['system', tr('System'), 'fa-gear', System],
   ] as const
+  const groups = [[tr('Phone'), views.slice(0, 2)], ['PC', views.slice(2, 8)], ['Nexus', views.slice(8)]] as const
   let at = $state<string>(location.hash.slice(1) || 'pages')
   const View = $derived((views.find(([id]) => id === at) ?? views[0])[3])
 
@@ -64,8 +67,11 @@
 
 <div class="studio">
   <nav>
-    {#each views as [id, name, icon] (id)}
-      <a href="#{id}" draggable="false" aria-current={at === id ? 'page' : undefined}><i class="fa-solid {icon}"></i>{name}</a>
+    {#each groups as [title, inside] (title)}
+      <b>{title}</b>
+      {#each inside as [id, name, icon] (id)}
+        <a href="#{id}" draggable="false" aria-current={at === id ? 'page' : undefined}><i class="fa-solid {icon}"></i>{name}</a>
+      {/each}
     {/each}
     <div class="end">
       <button onclick={undo} disabled={!studio.undo} aria-label={tr('Undo')}><i class="fa-solid fa-rotate-left"></i></button>
@@ -98,12 +104,14 @@
 
 <style>
   .studio { height: 100%; display: grid; grid-template-columns: 184px minmax(0, 1fr); }
-  nav { background: var(--s1); padding: 16px 10px; display: flex; flex-direction: column; gap: 2px; }
-  a { height: 38px; padding: 0 12px; display: flex; align-items: center; gap: 12px; border-radius: 7px; color: var(--dim); text-decoration: none; font-weight: 500; }
+  nav { background: var(--s1); padding: 10px; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; }
+  nav b { padding: 12px 12px 4px; font-size: 12px; font-weight: 500; color: var(--dim); }
+  nav b:first-child { padding-top: 4px; }
+  a { flex: none; height: 36px; padding: 0 12px; display: flex; align-items: center; gap: 12px; border-radius: 7px; color: var(--dim); text-decoration: none; font-weight: 500; }
   a:hover { color: var(--tx); }
   a[aria-current] { background: var(--s2); color: var(--gold); }
   a i { width: 18px; text-align: center; }
-  .end { margin-top: auto; display: flex; align-items: center; gap: 4px; color: var(--dim); font-size: 12px; }
+  .end { margin-top: auto; padding-top: 12px; display: flex; align-items: center; gap: 4px; color: var(--dim); font-size: 12px; }
   .end button { width: 34px; padding: 0; background: none; }
   .end span { margin-left: 4px; }
   main { min-width: 0; height: 100vh; display: flex; flex-direction: column; }

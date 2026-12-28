@@ -57,10 +57,16 @@ pub struct Bar {
     pub win_key: bool,
     /// Win+V opens what was copied, which from then on is remembered until the bar closes.
     pub clips: bool,
-    /// Win+Q asks an AI about the selected text, and Win+Shift+Q about a piece of the screen.
+    /// Win+Q asks an AI about the selected text.
     pub ask: bool,
-    /// Win+Shift+T copies the text of a piece of the screen, and Win+Shift+C a color.
+    /// Win+Shift+Q asks it about a piece of the screen. Missing in older settings, where it went with `ask`.
+    #[serde(default)]
+    pub cut: Option<bool>,
+    /// Win+Shift+T copies the text of a piece of the screen.
     pub take: bool,
+    /// Win+Shift+C copies a color of the screen. Missing in older settings, where it went with `take`.
+    #[serde(default)]
+    pub color: Option<bool>,
     /// Alt+Tab shows the windows as the bar does.
     pub alt_tab: bool,
     /// It goes away until the mouse reaches its edge.
@@ -111,7 +117,9 @@ impl Default for Bar {
             win_key: true,
             clips: false,
             ask: false,
+            cut: Some(false),
             take: false,
+            color: Some(false),
             alt_tab: false,
             hide: false,
             tint: false,
@@ -142,8 +150,19 @@ impl Bar {
         })
     }
 
+    /// Win+Shift+Q asks an AI about a piece of the screen.
+    pub fn cuts(&self) -> bool {
+        self.cut.unwrap_or(self.ask)
+    }
+
+    /// Win+Shift+C copies a color of the screen.
+    pub fn colors(&self) -> bool {
+        self.color.unwrap_or(self.take)
+    }
+
     /// Each module and layout only once, and only those that exist.
     pub fn tidy(&mut self) {
+        (self.cut, self.color) = (Some(self.cuts()), Some(self.colors()));
         self.city = self.city.trim().chars().take(80).collect();
         self.tongue = self.tongue.trim().chars().take(35).collect();
         let mut seen = Vec::new();
@@ -171,8 +190,22 @@ impl Bar {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn older_settings_keep_their_shortcuts() {
+        let read = |text: &str| {
+            let mut bar: Bar = serde_json::from_str(text).unwrap();
+            bar.tidy();
+            (bar.ask, bar.cuts(), bar.take, bar.colors())
+        };
+        assert_eq!(read(r#"{"ask":true}"#), (true, true, false, false));
+        assert_eq!(read(r#"{"take":true}"#), (false, false, true, true));
+        let apart = r#"{"ask":true,"cut":false,"take":false,"color":true}"#;
+        assert_eq!(read(apart), (true, false, false, true));
+    }
 
     #[test]
     fn modules_stay_once() {

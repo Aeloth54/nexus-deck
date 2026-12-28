@@ -4,10 +4,10 @@
   import { clock } from '../clock.svelte'
   import { pc, toast } from '../link.svelte'
   import { openMenu } from './context.svelte'
-  import { assign, cover, create, describe, forget, iconOf, moments, nameOf, profileOf, profiles, steam, titles, type Title } from './play.svelte'
+  import Profile from './Profile.svelte'
+  import { assign, cover, create, forget, nameOf, profileOf, profiles, steam, titles, type Title } from './play.svelte'
   import ProgramPicker, { type Program } from './ProgramPicker.svelte'
 
-  let { onprofile }: { onprofile: (id: string) => void } = $props()
   let query = $state('')
   let picked = $state('')
   let adding = $state(false)
@@ -22,9 +22,8 @@
   })
 
   function own(g: Title) {
-    const id = create(g.title, profileOf(g.exe))
-    assign(g, id)
-    onprofile(id)
+    picked = g.exe
+    assign(g, create(g.title, profileOf(g.exe)))
   }
   function add(p: Program) {
     if (!p.exe) return toast(tr('The game’s program is needed, an .exe file'))
@@ -80,16 +79,8 @@
       <select id="gprofile" value={profile.id} onchange={(e) => assign(game, e.currentTarget.value)}>
         {#each profiles() as p (p.id)}<option value={p.id}>{nameOf(p)}</option>{/each}
       </select>
-      <dl>
-        <dt>{tr('On the phone')}</dt>
-        <dd>{profile.page ? tr('Opens “{0}”', profile.page) : tr('The page doesn’t change')}</dd>
-        {#each moments as [key, title] (key)}
-          <dt>{title}</dt>
-          {#each profile[key] ?? [] as step, n (n)}<dd><i class={iconOf(step)}></i>{describe(step)}</dd>{:else}<dd>{tr('Nothing')}</dd>{/each}
-        {/each}
-      </dl>
-      <button onclick={() => onprofile(profile.id)}>{tr('Edit the profile')}</button>
-      {#if profile.id === 'default' || profile.games.length > 1}<button onclick={() => own(game)}>{tr('New profile for this game')}</button>{/if}
+      {#if profile.id === 'default' || profile.games.length > 1}<button onclick={() => own(game)}><i class="fa-solid fa-plus"></i> {tr('New profile for this game')}</button>{/if}
+      {#key profile.id}<Profile {game} {profile} />{/key}
     </aside>
   {/if}
 </div>
@@ -97,7 +88,7 @@
 {#if adding}<ProgramPicker onclose={() => (adding = false)} onpick={add} />{/if}
 
 <style>
-  .page { width: 100%; max-width: 1180px; display: grid; grid-template-columns: minmax(0, 1fr) 270px; gap: 18px; align-items: start; }
+  .page { width: 100%; max-width: 1180px; display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 14px; align-items: start; }
   .left { display: grid; gap: 14px; }
   .now { height: auto; min-height: 44px; display: flex; align-items: center; gap: 10px; text-align: left; background: var(--s1); }
   .now i { color: var(--gold); }
@@ -117,8 +108,4 @@
   .head img { width: 56px; border-radius: 4px; }
   .head div { min-width: 0; overflow-wrap: anywhere; }
   .head h2 { font-size: 16px; }
-  dl { display: grid; gap: 4px; margin: 6px 0; }
-  dt { color: var(--dim); font-size: 12px; margin-top: 6px; }
-  dd { margin: 0; overflow-wrap: anywhere; }
-  dd i { width: 22px; color: var(--blue); font-size: 13px; }
 </style>

@@ -31,8 +31,12 @@
 /* One choice for each row: what it is, what it does, and the switch on the right. */
 :scope .rows { padding: 0; }
 :scope .rows > * + * { border-top: 1px solid var(--bg); }
-:scope .rows > label { display: flex; align-items: center; gap: 24px; padding: 13px 18px; cursor: pointer; }
-:scope .rows > label > span { flex: 1; min-width: 0; display: grid; gap: 3px; }
+:scope .rows > :is(label, .line) { display: flex; align-items: center; gap: 16px; min-height: 58px; padding: 11px 18px; }
+:scope .rows > label { cursor: pointer; }
+:scope .rows > :is(label, .line) > span:first-of-type { flex: 1; min-width: 0; display: grid; gap: 2px; }
+:scope .rows > :is(label, .line) > i:first-child { width: 20px; text-align: center; color: var(--blue); font-size: 15px; }
+/* What depends on the row above. */
+:scope .rows > .sub { padding-left: 54px; background: rgb(0 0 0 / 0.18); }
 :scope .rows b { font-weight: 600; }
 :scope .rows small { color: var(--dim); font-size: 13px; line-height: 1.5; }
 :scope .rows > .part { padding: 16px 18px; }
@@ -43,8 +47,16 @@
 :scope .fields details[open] > :not(summary) { margin-top: 8px; }
 :scope .fields summary { cursor: pointer; font-weight: 500; }
 :scope fieldset { border: 0; padding: 0; }
-:scope section { height: 100%; overflow-y: auto; padding: 28px 32px 48px; display: grid; grid-auto-rows: max-content; gap: 14px; align-content: start; justify-items: start; }
-:scope section > article, :scope section > ol, :scope section > ul { width: 100%; max-width: 860px; }
-:scope section > h2 { margin-top: 14px; font-size: 16px; }
+/* Every page: the title with its switch or button, the tabs, then titled groups, all as wide. */
+:scope section { --wide: 920px; height: 100%; overflow-y: auto; padding: 26px 32px 48px; display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; gap: 10px; align-content: start; justify-items: start; }
+:scope section > :is(article, ol, ul, header, details) { width: 100%; max-width: var(--wide); }
+:scope section > article { background: var(--s1); border-radius: var(--r); }
+:scope section > header { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 34px; }
+:scope section > header > label { display: flex; align-items: center; gap: 12px; color: var(--dim); cursor: pointer; }
+:scope section > h2 { margin-top: 14px; font-size: 15px; }
+:scope section > p { max-width: min(var(--wide), 90ch); }
+:scope section > .tabs { display: flex; gap: 4px; margin-bottom: 4px; }
+:scope section > .tabs > button { background: none; color: var(--dim); font-weight: 500; }
+:scope section > .tabs > [aria-pressed='true'] { background: var(--s2); color: var(--gold); }
 }
 .studio * { scrollbar-width: thin; scrollbar-color: var(--s3) transparent; }

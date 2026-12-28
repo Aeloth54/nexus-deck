@@ -6,7 +6,7 @@ Use "Report a vulnerability" in the repository's Security tab: the report stays 
 
 ## What Nexus protects against
 
-- **Unknown phones.** Every phone must be approved in the Studio by comparing a number. It gets its own key, which can be revoked separately in System → Phone.
+- **Unknown phones.** Every phone must be approved in the Studio by comparing a number. It gets its own key, which can be revoked separately in Studio → Phone.
 - **Keys copied from the network after pairing.** The key travels once, when you approve the phone. From then on the phone proves it has it by signing a fresh number each time.
 - **Fake PCs.** The app follows a PC to a new address only if the reply is signed with that key.
 - **Accidental taps.** Locks, gates, valves, alarms and whole-home commands only run on the second tap, counted by the PC.

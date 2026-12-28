@@ -115,7 +115,7 @@
 {/if}
 
 <style>
-  article, ol { background: var(--s1); border-radius: var(--r); }
+  ol { background: var(--s1); border-radius: var(--r); }
   .week { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
   .week b { min-width: 130px; text-align: center; }
   .chart { padding: 18px 20px 14px; }

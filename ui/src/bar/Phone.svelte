@@ -31,7 +31,7 @@
 
 {#if now}
   {#if !now.on}
-    <p>{tr('With “Share between phone and PC” on, in System, photos, links and texts go from one to the other.')}</p>
+    <p>{tr('With “Share between phone and PC” on, in Phone, photos, links and texts go from one to the other.')}</p>
     <button class="line" onclick={studio}><i class="fa-solid fa-gear"></i>{tr('Open the Studio')}</button>
   {:else if !phone}
     <p>{tr('No phone has been approved yet')}</p>

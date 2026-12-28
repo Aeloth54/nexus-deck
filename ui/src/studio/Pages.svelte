@@ -323,11 +323,16 @@
       <div class="stack">
         {#each library as section (section.title)}
           <div class={['library', { shut: shelf !== section.title }]}>
-            {#each section.kinds.filter((k) => studio.folder === null || k.id !== 'folder') as kind (kind.id)}
+            {#each section.groups as group (group.title)}
+            <div class="kinds" role="group" aria-label={group.title}>
+            <small>{group.title}</small>
+            {#each group.kinds.filter((k) => studio.folder === null || k.id !== 'folder') as kind (kind.id)}
               <button draggable="true" ondragstart={(e) => e.dataTransfer?.setData('text/plain', kind.id)} onclick={() => put(kind.make)}
                 oncontextmenu={(e) => openMenu(e, [{ icon: 'fa-solid fa-plus', name: spot ? tr('Put in the selected cell') : tr('Add to the page'), run: () => put(kind.make) }])}>
                 <span class="icon"><Icon icon={kind.icon} /></span><span>{kind.name}</span>
               </button>
+            {/each}
+            </div>
             {/each}
           </div>
         {/each}
@@ -364,11 +369,13 @@
   .tabs button { background: none; color: var(--dim); font-weight: 500; }
   .tabs [aria-pressed='true'] { background: var(--s2); color: var(--gold); }
   .stack { display: grid; max-height: 32vh; overflow-y: auto; }
-  .library { grid-area: 1 / 1; display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 6px; align-content: start; }
+  .library { grid-area: 1 / 1; display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 6px 14px; align-content: start; }
+  .kinds { display: grid; gap: 6px; align-content: start; min-width: 0; }
+  .kinds small { color: var(--dim); font-size: 12px; }
   .shut { visibility: hidden; }
   .library button { background: var(--s1); text-align: left; display: flex; align-items: center; gap: 10px; cursor: grab; }
   .library button:hover { background: var(--s2); }
-  .library .from { grid-column: span 2; cursor: pointer; }
+  .library .from { grid-column: span 2; justify-self: start; cursor: pointer; }
   .library .icon { width: 18px; display: grid; place-items: center; color: var(--blue); flex: none; }
   .library span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .phone { position: relative; transform-origin: 0 0; }

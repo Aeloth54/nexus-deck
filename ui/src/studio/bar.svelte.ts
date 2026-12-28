@@ -6,15 +6,24 @@ import type { Snap } from './places'
 import { api, attempt, note, type Step } from './store.svelte'
 
 export interface Monitor { id: string; name: string; primary: boolean; place: Place; wide: number; usual: string[] }
-interface Bar extends Layout { on: boolean; look: Look; screens: Record<string, Edge>; pins: Pin[]; city: string; tongue: string; tint: boolean; words: boolean; start_on: string; start_center: boolean; win_key: boolean; clips: boolean; ask: boolean; take: boolean; alt_tab: boolean; hide: boolean; alone: boolean; gaps: boolean; snap: boolean; layouts: Record<string, string[]> }
+interface Bar extends Layout { on: boolean; look: Look; screens: Record<string, Edge>; pins: Pin[]; city: string; tongue: string; tint: boolean; words: boolean; start_on: string; start_center: boolean; win_key: boolean; clips: boolean; ask: boolean; cut: boolean; take: boolean; color: boolean; alt_tab: boolean; hide: boolean; alone: boolean; gaps: boolean; snap: boolean; layouts: Record<string, string[]> }
 type Some = Partial<Record<keyof Bar, unknown>>
 
 class Edited {
   bar = $state<Bar | null>(null)
   monitors = $state<Monitor[]>([])
   layouts = $state.raw<Snap[]>([])
+  /** The part of the page of the bar that is open. */
+  tab = $state<'content' | 'look' | 'windows'>('content')
 }
 export const edited = new Edited()
+const shortcuts = ['win_key', 'clips', 'ask', 'cut', 'take', 'color', 'alt_tab']
+const tabs: Partial<Record<string, Edited['tab']>> = { ...Object.fromEntries(['screens', 'look', 'alone', 'hide', 'tint', 'start_on', 'start_center'].map((k) => [k, 'look'])), gaps: 'windows', snap: 'windows', layouts: 'windows' }
+/** Something isn't changed without its place being seen. */
+function show(key: string) {
+  if (key !== 'on') edited.tab = tabs[key] ?? 'content'
+  location.hash = shortcuts.includes(key) ? 'tools' : 'bar'
+}
 /** As it is on the PC. */
 let saved: Bar | null = null
 let busy = 0
@@ -43,8 +52,7 @@ const back = (old: Some): Step => async () => {
     await put(bar, Object.keys(old))
     saved = structuredClone(bar)
     edited.bar = bar
-    // Not something to change without seeing it.
-    location.hash = 'bar'
+    show(Object.keys(old)[0])
     return back(again)
   } finally {
     busy--

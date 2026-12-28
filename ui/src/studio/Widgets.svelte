@@ -159,7 +159,7 @@
 </script>
 
 <section>
-  <h1>{tr('Widgets')}</h1>
+  <header><h1>{tr('Widgets')}</h1></header>
   <p>{tr('They stay on the desktop, above the wallpaper and below the icons. Drag them where you want them; the corner changes their size. They align with the screen and with each other: hold Alt to place them freely.')}</p>
   {#if screen}
   <div class="page"><div class="left">

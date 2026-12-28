@@ -250,6 +250,7 @@
   }
 </script>
 
+<h2>{tr('Groups of wallpapers')}</h2>
 <div class="tabs">
   {#each sets as s (s.id)}
     <button aria-pressed={s.id === set?.id} onclick={() => open(s.id)} oncontextmenu={(e) => context(e, s)}>
@@ -342,7 +343,7 @@
   .tabs button { background: none; color: var(--dim); display: flex; align-items: center; gap: 8px; }
   .tabs [aria-pressed='true'] { background: var(--s2); color: var(--tx); }
   .tabs i { font-size: 12px; color: var(--gold); }
-  .head { width: 100%; max-width: 860px; }
+  .head { width: 100%; max-width: var(--wide); }
   .choice[aria-pressed='true'] { color: var(--gold); }
   .stage { position: relative; overflow: hidden; border-radius: 7px; background: var(--bg); touch-action: none; }
   .stage.full { cursor: grab; }

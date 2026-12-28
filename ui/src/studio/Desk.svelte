@@ -113,7 +113,7 @@
 </div>
 
 <style>
-  article { background: var(--s1); border-radius: var(--r); padding: 16px; }
+  article { padding: 16px; }
   .map { position: relative; margin: 0 auto; }
   .map .screen { position: absolute; padding: 8px; height: auto; overflow: hidden; border-radius: 4px; background: var(--s3); outline: 2px solid var(--s1); cursor: grab; touch-action: none; display: grid; place-content: center; text-align: center; }
   .map .screen.on { outline-color: var(--gold); z-index: 1; }

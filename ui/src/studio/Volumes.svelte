@@ -141,10 +141,12 @@
   {/if}
   <p>{tr('Moving the whole group sets its apps to the same volume.')}</p>
 {:else}
+  <h2>PC</h2>
   <ol>
     <Level id="master" icon={categories.master?.icon || speaker} name={categories.master?.name || 'Master'} note={tr('Whole PC')} oncontextmenu={(e) => openMenu(e, [silence('master')])} />
     <Level id="mic" icon="fa-solid fa-microphone" name={tr('Microphone')} note={pc.mic ?? undefined} oncontextmenu={(e) => openMenu(e, [silence('mic')])} />
   </ol>
+  <h2>{tr('Groups of apps')}</h2>
   <ol>
     {#each groups as id (id)}
       <Level {id} icon={categories[id].icon || speaker} name={categories[id].name} note={count(id)} onopen={() => enter(id)} oncontextmenu={(e) => groupMenu(e, id)}>
@@ -161,9 +163,8 @@
 
 <style>
   ol { list-style: none; padding: 0; background: var(--s1); border-radius: var(--r); }
-  .head { width: 100%; max-width: 860px; }
+  .head { width: 100%; max-width: var(--wide); }
   .pick { width: 40px; height: 40px; padding: 0; display: grid; place-items: center; font-size: 18px; color: var(--blue); }
   #gname { font-weight: 600; font-size: 16px; }
-  details { width: 100%; max-width: 860px; }
   summary { cursor: pointer; color: var(--dim); margin-bottom: 10px; }
 </style>

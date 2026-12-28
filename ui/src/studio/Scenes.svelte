@@ -288,9 +288,8 @@
 {#if homes && scene}<HomePicker only={/^(scene|script)\./} onpick={(e) => { scene.home = e.id; save() }} onclose={() => (homes = false)} />{/if}
 
 <style>
-  header { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-  header, .cards, .under, section.scenes > article { width: 100%; max-width: 1000px; }
-  article { background: var(--s1); border-radius: var(--r); }
+  .cards, .under { width: 100%; max-width: var(--wide); }
+  .under article { background: var(--s1); border-radius: var(--r); }
   .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
   button.card { height: auto; min-height: 66px; padding: 12px 18px; display: flex; align-items: center; gap: 16px; text-align: left; background: var(--s1); border-radius: var(--r); }
   .card.now { box-shadow: 0 0 0 2px var(--gold); }
