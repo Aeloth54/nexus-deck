@@ -1,5 +1,5 @@
 <script module lang="ts">
-  export type Open = { what: 'start'; run?: boolean; bare?: boolean; about?: string; picture?: string } | { what: 'media' | 'tray' | 'stats' | 'volume' | 'notices' | 'clock' | 'ai' | 'net' | 'using' | 'desks' | 'weather' | 'battery' | 'light' | 'shot' | 'awake' | 'dictate' | 'scenes' | 'phone' | 'clips' | 'switch' | 'said' | 'blank' | 'pieces' | 'quick' | 'keys' } | { what: 'windows' | 'menu'; path: string; /** Opened by the mouse passing by. */ peek?: boolean }
+  export type Open = { what: 'start'; run?: boolean; bare?: boolean; about?: string; picture?: string } | { what: 'media' | 'tray' | 'stats' | 'volume' | 'notices' | 'clock' | 'ai' | 'net' | 'using' | 'weather' | 'battery' | 'light' | 'shot' | 'awake' | 'dictate' | 'scenes' | 'phone' | 'clips' | 'switch' | 'said' | 'blank' | 'pieces' | 'quick' | 'keys' } | { what: 'windows' | 'menu'; path: string; /** Opened by the mouse passing by. */ peek?: boolean }
   export interface On { show(e: Event, next: Open): void; menu(e: MouseEvent, next: Open): void; /** The menu of a piece, as Windows has it there. */ about(e: MouseEvent, id: string, app?: App): void; icon(e: MouseEvent, icon: TrayIcon, touch: Touch): void; shut(): void; /** Starts to dictate, or stops. */ dictate(e: Event, on: boolean): void; /** The mouse on an app, or away from it. */ hover(el: Element | null, app?: App): void }
 </script>
 
@@ -41,19 +41,26 @@
 
   const always = $derived((bar.tray ?? []).filter(kept))
   /** A pinned app that is moving, and the order it would leave. */
-  let held = $state<{ path: string; from: number; moving: boolean; order: string[] } | null>(null)
+  let held = $state<{ path: string; from: [number, number]; moving: boolean; order: string[]; /** The desktop under it, for its windows; one more than the last for a new one. */ desk: number | null } | null>(null)
   let dropped = false
+  /** Its windows can be left on a desktop. */
+  const sends = (app?: App) => !!app?.tasks.length && bar.sends && ZONES.some((z) => bar[z].includes('desks'))
+  const moves = $derived(!!held?.moving && sends(list.find((a) => a.path === held!.path)))
   function grab(e: PointerEvent, app: App) {
-    if (e.button || !app.pin) return
+    if (e.button || (!app.pin && !sends(app))) return
     ;(e.currentTarget as Element).setPointerCapture(e.pointerId)
-    held = { path: app.path, from: upright ? e.clientY : e.clientX, moving: false, order: bar.pins.map((p) => p.path) }
+    held = { path: app.path, from: [e.clientX, e.clientY], moving: false, order: bar.pins.map((p) => p.path), desk: null }
   }
   function drag(e: PointerEvent) {
     if (!held || !box) return
     const here = upright ? e.clientY : e.clientX
-    if (!held.moving && Math.abs(here - held.from) < 6) return
+    if (!held.moving && Math.hypot(e.clientX - held.from[0], e.clientY - held.from[1]) < 6) return
     if (!held.moving) on.shut()
     held.moving = true
+    const under = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-desk]')
+    held.desk = under && moves ? Number(under.dataset.desk) : null
+    // Only pinned ones have a place of their own.
+    if (held.desk !== null || !held.order.includes(held.path)) return
     const before = (el: HTMLElement) => { const r = el.getBoundingClientRect(); return (upright ? r.top + r.height / 2 : r.left + r.width / 2) < here }
     const others = [...box.querySelectorAll<HTMLElement>('[data-pin]')].filter((el) => el.dataset.pin !== held!.path)
     const order = held.order.filter((p) => p !== held!.path)
@@ -62,8 +69,11 @@
   }
   function drop(save: boolean) {
     if (held?.moving) {
-      if (save) orderPins(held.order)
-      act({ t: 'back' })
+      const { desk, path, order } = held
+      const ids = list.find((a) => a.path === path)?.tasks.map((t) => t.id) ?? []
+      if (save && desk !== null) desk !== bar.desks.now && act({ t: 'send', ids, at: desk < bar.desks.names.length ? desk : null })
+      else if (save && order.includes(path)) orderPins(order)
+      if (desk === null || desk === bar.desks.now) act({ t: 'back' })
       // The click that comes with letting go isn't a click on the app.
       dropped = true
       setTimeout(() => (dropped = false))
@@ -157,8 +167,9 @@
   {:else if id === 'desks'}
     <div class="desks" onwheel={roll}>
       {#each bar.desks.names as _, at (at)}
-        <button class={['key', { now: at === bar.desks.now }]} aria-current={at === bar.desks.now} title={deskName(at)} aria-label={deskName(at)} onclick={(e) => (at === bar.desks.now ? on.show(e, { what: 'desks' }) : (on.shut(), act({ t: 'desk', at })))} oncontextmenu={(e) => on.menu(e, { what: 'desks' })}>{at + 1}</button>
+        <button class={['key', { now: at === bar.desks.now, over: moves && held?.desk === at }]} data-desk={at} aria-current={at === bar.desks.now} title={deskName(at)} aria-label={deskName(at)} onclick={() => (on.shut(), act(at === bar.desks.now ? { t: 'spread', back: true } : { t: 'desk', at }))} oncontextmenu={(e) => (e.preventDefault(), on.shut(), act({ t: 'spread', back: true }))}>{at + 1}</button>
       {/each}
+      {#if moves}<button class={['key', { over: held?.desk === bar.desks.names.length }]} data-desk={bar.desks.names.length} aria-label={tr('New desktop')}><i class="fa-solid fa-plus"></i></button>{/if}
     </div>
   {:else if id === 'using' && bar.using.length}
     <button class="using" title={bar.using.map((u) => u.name).join(', ')} aria-label={tr('Microphone or camera in use')} onclick={(e) => on.show(e, { what: 'using' })}>
@@ -327,6 +338,8 @@
   .calls { animation: call 0.9s ease-in-out 5 alternate; }
   @keyframes call { to { background: var(--gold); } }
   .first[aria-expanded='true'] { background: var(--s2); }
+  .bar .over { background: var(--gold); color: var(--ink); }
+  .bar .over i { color: inherit; }
   .bar .held { background: var(--s3); outline: 2px solid var(--gold); outline-offset: -2px; cursor: grabbing; }
   .upright .app { height: 40px; }
   .upright .app::after { left: 0; top: 50%; bottom: auto; width: 3px; height: 0; transform: translateY(-50%); }

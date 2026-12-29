@@ -47,9 +47,9 @@ pub mod win;
 pub use one::{is_open, only_one, quit};
 pub use strip::{Form, Strip, scale};
 pub use tasks::{
-    Move, Task, close, described, desktop, focus, full_screen, give_back, has_keyboard, icon,
-    icon_file, kill, launch, leave, list, minimize, recent, reveal, show_above, system, toggle,
-    used, watch,
+    Move, Task, close, cover, described, desktop, every, focus, full_screen, give_back,
+    has_keyboard, icon, icon_file, kill, launch, leave, list, minimize, recent, reveal, show_above,
+    system, toggle, used, watch,
 };
 pub use tray::mouse_at;
 

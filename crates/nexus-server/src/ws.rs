@@ -30,7 +30,10 @@ const SILENCE_MAX: Duration = Duration::from_secs(16);
 const CONFIRM_FROM: Duration = Duration::from_millis(400);
 const CONFIRM_TO: Duration = Duration::from_millis(3500);
 /// A fader sends 130 values a second: 30 are enough for the phone, the audio takes them all.
-const PACE: Duration = Duration::from_millis(33);
+/// Windows wakes who sleeps every 15.6 ms: asking for 33 made them 21.
+const PACE: Duration = Duration::from_millis(25);
+/// The bar and the Studio are on this PC: they follow the hand.
+const PACE_HERE: Duration = Duration::from_millis(12);
 /// Characters of a question: the page sends no more, and a message has room for them.
 const QUESTION_MOST: usize = 1000;
 /// Letters written at a time.
@@ -1163,7 +1166,7 @@ impl Session<'_> {
                             choices: &choices,
                         }).await?;
                     }
-                    next = Instant::now() + PACE;
+                    next = Instant::now() + if self.studio { PACE_HERE } else { PACE };
                 }
                 _ = beat.tick() => {
                     if heard.elapsed() > SILENCE_MAX { return Ok(()); }

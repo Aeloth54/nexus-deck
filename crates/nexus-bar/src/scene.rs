@@ -1,7 +1,7 @@
 //! The windows of a scene: how they are now, and putting them back, opening the apps that aren't.
 
-use crate::snap;
 use crate::tasks::{self, Task};
+use crate::{desks, snap};
 use nexus_config::{Shape, Spot};
 use std::collections::BTreeSet;
 use std::os::windows::process::CommandExt;
@@ -43,14 +43,22 @@ pub enum Went {
 }
 
 /// The open windows and where they are, from the front to the back. `screen_of`: the screen with
-/// that point.
-pub fn look(screen_of: impl Fn((i32, i32)) -> Option<String>) -> Vec<(i64, Spot)> {
-    let mut all = tasks::list();
+/// that point. With more desktops, also the one in use and the windows of the others.
+pub fn look(screen_of: impl Fn((i32, i32)) -> Option<String>) -> (Vec<(i64, Spot)>, Option<usize>) {
+    let desks::Desks { names, now } = desks::look();
+    let now = (names.len() > 1).then_some(now);
+    let mut all = match now {
+        Some(_) => tasks::every(),
+        None => tasks::list(),
+    };
     let order: Vec<i64> = tasks::windows_now().iter().map(|w| w.0 as i64).collect();
     all.sort_by_key(|t| order.iter().position(|w| *w == t.id));
-    all.into_iter()
-        .filter_map(|t| Some((t.id, spot(&t, screen_of(t.at)?)?)))
-        .collect()
+    let windows = all.into_iter().filter_map(|t| {
+        let mut spot = spot(&t, screen_of(t.at)?)?;
+        spot.desk = t.desk.or(now);
+        Some((t.id, spot))
+    });
+    (windows.collect(), now)
 }
 
 fn spot(task: &Task, screen: String) -> Option<Spot> {
@@ -81,6 +89,7 @@ fn spot(task: &Task, screen: String) -> Option<Spot> {
         state,
         open: Vec::new(),
         fresh: false,
+        desk: None,
     })
 }
 
@@ -115,11 +124,15 @@ fn is_of(task: &Task, spot: &Spot) -> bool {
     task.path.eq_ignore_ascii_case(&spot.path) || (!spot.exe.is_empty() && task.exe == spot.exe)
 }
 
-/// The window for a place: with the same title, or the one that was saved closest in the list.
-fn choose(tasks: &[Task], spot: &Spot, taken: &BTreeSet<i64>) -> Option<i64> {
-    let free = |t: &&Task| is_of(t, spot) && !taken.contains(&t.id);
+/// The window for a place: with the same title, or on the same desktop, or the one that was saved closest
+/// in the list. A place without a desktop only takes those `here`.
+fn choose(tasks: &[Task], spot: &Spot, taken: &BTreeSet<i64>, here: usize) -> Option<i64> {
+    let near = |t: &&Task| spot.desk.is_some() || t.desk.is_none_or(|d| d == here);
+    let free = |t: &&Task| is_of(t, spot) && !taken.contains(&t.id) && near(t);
     let same = tasks.iter().filter(free).find(|t| t.title == spot.title);
-    same.or_else(|| tasks.iter().find(free)).map(|t| t.id)
+    same.or_else(|| tasks.iter().filter(free).find(|t| t.desk == spot.desk))
+        .or_else(|| tasks.iter().find(free))
+        .map(|t| t.id)
 }
 
 enum Turn {
@@ -130,11 +143,13 @@ enum Turn {
 }
 
 /// Puts the windows in their places, opening the apps that are missing. `told` hears about each one,
-/// by its number; it ends early when `stop` says so. `alone`: the other windows go away. It blocks.
+/// by its number; it ends early when `stop` says so. `alone`: the other windows go away. `last`: the
+/// desktop to end on. It blocks.
 pub fn arrange(
     spots: &[Spot],
     screens: &[Screen],
     alone: bool,
+    last: Option<usize>,
     told: &mut dyn FnMut(usize, Went),
     stop: &dyn Fn() -> bool,
 ) {
@@ -143,7 +158,22 @@ pub fn arrange(
         // A screen that is no longer there: the first one, that is the main one.
         its.or(screens.first()).map(|(_, at)| *at)
     };
-    let before = tasks::list();
+    let most = spots.iter().map(|s| s.desk).chain([last]).flatten().max();
+    let here = desks::look().now;
+    if let Some(most) = most {
+        desks::ensure(most + 1);
+    }
+    let list = || match most {
+        Some(_) => tasks::every(),
+        None => tasks::list(),
+    };
+    let put = |window: i64, spot: &Spot| {
+        if let Some(desk) = spot.desk {
+            bring(window, desk);
+        }
+        put(window, spot, on(spot));
+    };
+    let before = list();
     let old: BTreeSet<i64> = before.iter().map(|t| t.id).collect();
     let mut taken = BTreeSet::new();
     let mut turns = Vec::new();
@@ -152,14 +182,16 @@ pub fn arrange(
         .iter()
         .map(|spot| {
             let found = (!spot.fresh)
-                .then(|| choose(&before, spot, &taken))
+                .then(|| choose(&before, spot, &taken, here))
                 .flatten();
             taken.extend(found);
             found
         })
         .collect();
     if alone {
-        clear(&taken);
+        let mut its: BTreeSet<usize> = spots.iter().map(|s| s.desk.unwrap_or(here)).collect();
+        its.extend(last);
+        clear(&before, &taken, |t| t.desk.is_none_or(|d| its.contains(&d)));
     }
     let mut windows: Vec<Option<i64>> = found.clone();
     let mut asked: Vec<&Spot> = Vec::new();
@@ -168,7 +200,7 @@ pub fn arrange(
             return;
         }
         if let Some(window) = found {
-            put(window, spot, on(spot));
+            put(window, spot);
             turns.push(Turn::Settling(window, Instant::now()));
             continue;
         }
@@ -188,7 +220,7 @@ pub fn arrange(
     let start = Instant::now();
     while turns.iter().any(|t| !matches!(t, Turn::Done)) && !stop() {
         std::thread::sleep(Duration::from_millis(200));
-        let now = tasks::list();
+        let now = list();
         let late = start.elapsed() > PATIENCE;
         for (at, spot) in spots.iter().enumerate() {
             match turns[at] {
@@ -200,10 +232,10 @@ pub fn arrange(
                         .filter(|t| !old.contains(&t.id))
                         .cloned()
                         .collect();
-                    if let Some(window) = choose(&new, spot, &taken) {
+                    if let Some(window) = choose(&new, spot, &taken, here) {
                         taken.insert(window);
                         windows[at] = Some(window);
-                        put(window, spot, on(spot));
+                        put(window, spot);
                         turns[at] = Turn::Settling(window, Instant::now());
                     } else if late {
                         told(at, Went::Missing);
@@ -222,7 +254,7 @@ pub fn arrange(
                 }
                 Turn::Settling(window, since) if since.elapsed() > CALM => {
                     if !in_place(window, spot, on(spot)) {
-                        put(window, spot, on(spot));
+                        put(window, spot);
                     }
                     told(
                         at,
@@ -247,6 +279,19 @@ pub fn arrange(
             // Each window moves when its own app gets to it: all at once, the order would be lost.
             std::thread::sleep(Duration::from_millis(80));
         }
+    }
+    if let Some(last) = last {
+        desks::go(last);
+    }
+}
+
+/// To that desktop, if it isn't there already.
+pub fn bring(window: i64, desk: usize) {
+    if desks::Map::read().of(HWND(window as *mut _)) == Some(desk) {
+        return;
+    }
+    if let Err(e) = desks::bring(window, desk) {
+        tracing::warn!("a window of a scene stays on its desktop: {e}");
     }
 }
 
@@ -278,15 +323,23 @@ pub fn put(window: i64, spot: &Spot, on: Option<(i32, i32)>) {
     }
 }
 
+/// Takes a window to the screen with that point, on the same part of it. It blocks for a moment.
+pub fn carry(window: i64, to: (i32, i32)) {
+    let its = tasks::every().into_iter().find(|t| t.id == window);
+    if let Some(spot) = its.and_then(|t| spot(&t, String::new())) {
+        put(window, &spot, Some(to));
+    }
+}
+
 fn away(window: i64) {
     // SAFETY: no pointers; Windows also accepts windows already closed.
     let _ = unsafe { ShowWindowAsync(HWND(window as *mut _), SW_SHOWMINNOACTIVE) };
 }
 
-/// The windows that aren't among these go away.
-fn clear(but: &BTreeSet<i64>) {
-    for task in tasks::list() {
-        if !task.away && !but.contains(&task.id) {
+/// The windows that aren't among these go away, from the desktops of the scene.
+fn clear(all: &[Task], but: &BTreeSet<i64>, its: impl Fn(&Task) -> bool) {
+    for task in all {
+        if !task.away && !but.contains(&task.id) && its(task) {
             away(task.id);
         }
     }
@@ -330,6 +383,9 @@ pub fn show(window: i64) {
 
 fn in_place(window: i64, spot: &Spot, on: Option<(i32, i32)>) -> bool {
     let handle = HWND(window as *mut _);
+    if spot.desk.is_some() && desks::Map::read().of(handle) != spot.desk {
+        return false;
+    }
     // SAFETY: Windows also accepts windows already closed.
     let (small, full) = unsafe { (IsIconic(handle).as_bool(), IsZoomed(handle).as_bool()) };
     if spot.state == Shape::Away {
@@ -420,6 +476,7 @@ mod tests {
             active: false,
             away: false,
             at: (0, 0),
+            desk: None,
         }
     }
 
@@ -432,12 +489,30 @@ mod tests {
             ..Spot::default()
         };
         let all = [task(1, "one"), task(2, "two")];
-        assert_eq!(choose(&all, &spot("two"), &BTreeSet::new()), Some(2));
-        assert_eq!(choose(&all, &spot("gone"), &[1].into()), Some(2));
-        assert_eq!(choose(&all, &spot("one"), &[1, 2].into()), None);
+        assert_eq!(choose(&all, &spot("two"), &BTreeSet::new(), 0), Some(2));
+        assert_eq!(choose(&all, &spot("gone"), &[1].into(), 0), Some(2));
+        assert_eq!(choose(&all, &spot("one"), &[1, 2].into(), 0), None);
         let mut other = spot("one");
         other.exe = "b.exe".into();
-        assert_eq!(choose(&all, &other, &BTreeSet::new()), None);
+        assert_eq!(choose(&all, &other, &BTreeSet::new(), 0), None);
+    }
+
+    #[test]
+    fn a_place_without_a_desktop_leaves_the_others_alone() {
+        let on = |id, desk| Task {
+            desk: Some(desk),
+            ..task(id, "x")
+        };
+        let all = [on(1, 0), on(2, 1)];
+        let mut spot = Spot {
+            exe: "a.exe".into(),
+            ..Spot::default()
+        };
+        assert_eq!(choose(&all, &spot, &BTreeSet::new(), 1), Some(2));
+        assert_eq!(choose(&all, &spot, &[2].into(), 1), None);
+        spot.desk = Some(1);
+        assert_eq!(choose(&all, &spot, &BTreeSet::new(), 0), Some(2));
+        assert_eq!(choose(&all, &spot, &[2].into(), 1), Some(1));
     }
 
     #[test]

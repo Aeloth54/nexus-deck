@@ -8,7 +8,7 @@
   import { connect, coverScreen, dragVolume, endDrag, keepAwake, lookAtLights, lookAtScreens, mute, pc, playFrom, turnScreen, wheel } from './link.svelte'
   import Meter from './Meter.svelte'
   import Player from './Player.svelte'
-  import { act, apps, askMenu, bar, canPower, chooseMenu, closeShell, deskName, jump, jumps, readQuick, readUser, shellMenu, tongues, icons, kept, readAi, readLink, room, shape, toggleIcon, togglePin, wantIcon, type MenuItem, type Touch, type App, type Task, type TrayIcon, type Jump, type Tongue } from './bar/host.svelte'
+  import { act, apps, askMenu, bar, canPower, chooseMenu, closeShell, jump, jumps, readQuick, readUser, shellMenu, tongues, icons, kept, readAi, readLink, room, shape, toggleIcon, togglePin, wantIcon, type MenuItem, type Touch, type App, type Task, type TrayIcon, type Jump, type Tongue } from './bar/host.svelte'
   import Ai from './bar/Ai.svelte'
   import Clips from './bar/Clips.svelte'
   import Peek from './bar/Peek.svelte'
@@ -19,7 +19,7 @@
   import Phone from './bar/Phone.svelte'
   import Scenes from './bar/Scenes.svelte'
   import Context, { divider, type Item } from './bar/Context.svelte'
-  import { ending, ofClock, ofNet, ofNotices, ofStart, ofVolume, ofWindow, ofWindows, tidy } from './bar/menus'
+  import { ending, ofClock, ofDesks, ofNet, ofNotices, ofStart, ofVolume, ofWindow, ofWindows, tidy } from './bar/menus'
   import Quick from './bar/Quick.svelte'
   import Start from './bar/Start.svelte'
   import Switch from './bar/Switch.svelte'
@@ -625,14 +625,6 @@
       {:else}<p>{tr('No app is using them')}</p>{/each}
       <button class="line" onclick={() => pick(() => act({ t: 'launch', path: 'ms-settings:privacy-microphone' }))}><i class="fa-solid fa-gear"></i>{tr('Microphone permissions')}</button>
       <button class="line" onclick={() => pick(() => act({ t: 'launch', path: 'ms-settings:privacy-webcam' }))}><i class="fa-solid fa-gear"></i>{tr('Camera permissions')}</button>
-    {:else if open.what === 'desks'}
-      {#each bar.desks.names as _, at (at)}
-        <div class="window">
-          <button class={['line', { on: at === bar.desks.now }]} onclick={() => pick(() => act({ t: 'desk', at }))}><i class="fa-solid fa-clone"></i><span>{deskName(at)}</span></button>
-          {#if bar.desks.names.length > 1}<button class="x" onclick={() => pick(() => act({ t: 'closedesk', at }))} aria-label={tr('Close {0}', deskName(at))} title={tr('Close it: its windows go to the one next to it')}><i class="fa-solid fa-xmark"></i></button>{/if}
-        </div>
-      {/each}
-      <button class="line" onclick={() => pick(() => act({ t: 'newdesk' }))}><i class="fa-solid fa-plus"></i>{tr('New desktop')}</button>
     {:else if open.what === 'media'}
       <div class="track"><Player /></div>
       <button class={['sing', { shown: bar.words }]} aria-pressed={!!bar.words} aria-label={tr('Lyrics')} title={bar.words ? tr('Hide the lyrics') : tr('Show the lyrics: title and artist are sent to lrclib.net')} onclick={() => change({ words: !bar.words })}><i class="fa-solid fa-align-center"></i></button>
@@ -654,9 +646,7 @@
       {/if}
       <button class="line" onclick={() => pick(() => (togglePin(app), act({ t: 'back' })))}><i class="fa-solid {app.pin ? 'fa-link-slash' : 'fa-thumbtack'}"></i>{app.pin ? tr('Remove from the bar') : tr('Keep on the bar')}</button>
       {#if app.tasks.length && bar.sends}
-        {#each bar.desks.names as _, at (at)}
-          {#if at !== bar.desks.now}<button class="line" onclick={() => pick(() => app.tasks.forEach((t) => act({ t: 'send', id: t.id, at })))}><i class="fa-solid fa-clone"></i><span>{tr('Move to {0}', deskName(at))}</span></button>{/if}
-        {/each}
+        <button class="line" onclick={(e) => offered(e, ofDesks(app.tasks))}><i class="fa-solid fa-clone"></i><span>{tr('Move to another desktop')}</span></button>
       {/if}
       {#if app.tasks.length}
         <button class="line" onclick={() => pick(() => app.tasks.forEach((t) => act({ t: 'close', id: t.id })))}><i class="fa-solid fa-xmark"></i>{app.tasks.length > 1 ? tr('Close all windows') : tr('Close#window')}</button>
@@ -739,7 +729,7 @@
   .level { display: grid; grid-template-columns: auto 1fr 26px; gap: 10px; align-items: center; height: 30px; color: var(--dim); }
   .level b { text-align: right; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--tx); }
   .stats.panel, .battery.panel { display: grid; gap: 12px; }
-  .windows, .menu, .blank, .desks, .shot { padding: 6px; }
+  .windows, .menu, .blank, .shot { padding: 6px; }
   .panel.switch { width: max-content; max-width: min(1340px, 92vw); max-height: 70vh; padding: 10px; }
   .line.bad, .line.bad i { color: var(--bad); }
   .paper .line:hover { background: var(--s3); }

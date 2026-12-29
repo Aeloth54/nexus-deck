@@ -603,6 +603,7 @@ async fn screens(State(app): Shared) -> Json<Value> {
         "settings": settings, "revision": revision,
         "monitors": monitors.collect::<Vec<_>>(),
         "mouse": mouse, "shown": shown, "error": now.error,
+        "desks": nexus_bar::desks::look().names,
     }))
 }
 

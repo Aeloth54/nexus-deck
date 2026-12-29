@@ -23,6 +23,8 @@ interface Now {
   /** The file in use: per screen, or under '' if it's spread across all. */
   shown: Record<string, string>
   error: string | null
+  /** The names of the desktops of Windows; empty for those without one. */
+  desks?: string[]
 }
 
 export const desk = $state({ now: null as Now | null, why: '' })

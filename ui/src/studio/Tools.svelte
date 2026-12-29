@@ -55,7 +55,7 @@
   }
 </script>
 
-{#snippet shortcut(key: 'win_key' | 'clips' | 'ask' | 'cut' | 'take' | 'color' | 'alt_tab', icon: string, name: string, about: string, keys: string[], test?: () => void)}
+{#snippet shortcut(key: 'win_key' | 'clips' | 'ask' | 'cut' | 'take' | 'color' | 'alt_tab' | 'desk_tab', icon: string, name: string, about: string, keys: string[], test?: () => void)}
   <div class="line">
     <i class="fa-solid {icon}"></i>
     <span><b id="key-{key}">{name}</b>{#if about}<small>{about}</small>{/if}</span>
@@ -91,6 +91,7 @@
         {@render shortcut('win_key', 'fa-table-cells-large', tr('Menu and search of Nexus'), tr('Win+S and Win+R too. Win+1…9 open the apps of the bar.'), ['Win'])}
         {@render shortcut('clips', 'fa-paste', tr('What you copied'), tr('The last 60 texts and pictures, only in memory until the PC restarts. What password managers copy is left out.'), ['Win', 'V'])}
         {@render shortcut('alt_tab', 'fa-window-restore', tr('Alt+Tab in the style of Nexus'), tr('During full screen games it stays the one of Windows.'), ['Alt', 'Tab'])}
+        {@render shortcut('desk_tab', 'fa-clone', tr('Win+Tab in the style of Nexus'), tr('All the desktops with their windows, to drag from one to another. The numbers of the bar open it too.'), ['Win', 'Tab'])}
       </article>
     {/if}
   {:else}

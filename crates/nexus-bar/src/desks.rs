@@ -2,21 +2,23 @@
 //!
 //! Windows only lets programs read them. Going there and moving windows use the same parts that its
 //! taskbar uses, which change with its versions: they are asked for by their number, so with another
-//! version they are simply not found, and then the keys of Windows do what they can.
+//! version they are simply not found, and then the keys of Windows do what they can. Making, closing and
+//! naming one without going there is only done with the versions it was tried on.
 
 use crate::reg::{Key, Turn, watch};
 use serde::Serialize;
 use std::time::Duration;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Com::{
-    CLSCTX_LOCAL_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
-    IServiceProvider,
+    CLSCTX_INPROC_SERVER, CLSCTX_LOCAL_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance,
+    CoInitializeEx, IServiceProvider,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     VIRTUAL_KEY, VK_CONTROL, VK_D, VK_F4, VK_LEFT, VK_LWIN, VK_RIGHT,
 };
 use windows::Win32::UI::Shell::Common::IObjectArray;
-use windows::core::{GUID, HRESULT, IUnknown, Interface};
+use windows::Win32::UI::Shell::{IVirtualDesktopManager, VirtualDesktopManager};
+use windows::core::{GUID, HRESULT, HSTRING, IUnknown, Interface};
 use windows_core::interface;
 
 const PLACE: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\VirtualDesktops";
@@ -87,7 +89,39 @@ fn guid(b: &[u8]) -> Option<GUID> {
     ))
 }
 
-/// Only its first parts, the same in every version with this number.
+/// On which desktop the windows are.
+pub(crate) struct Map {
+    ids: Vec<GUID>,
+    pub now: usize,
+    windows: Option<IVirtualDesktopManager>,
+}
+
+impl Map {
+    pub fn read() -> Self {
+        let read = |name| Key::open(PLACE).and_then(|k| k.bytes(name));
+        let all = read("VirtualDesktopIDs").unwrap_or_default();
+        let ids = all.as_chunks::<16>().0.iter();
+        // SAFETY: a constant number; what Windows returns frees itself.
+        let windows = unsafe {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            CoCreateInstance(&VirtualDesktopManager, None, CLSCTX_INPROC_SERVER)
+        };
+        Self {
+            ids: ids.filter_map(|id| guid(id)).collect(),
+            now: look().now,
+            windows: windows.ok(),
+        }
+    }
+
+    /// Nothing for a window that is on all of them, or that Windows doesn't count.
+    pub fn of(&self, window: HWND) -> Option<usize> {
+        // SAFETY: Windows also accepts windows already closed.
+        let id = unsafe { self.windows.as_ref()?.GetWindowDesktopId(window) }.ok()?;
+        self.ids.iter().position(|i| *i == id)
+    }
+}
+
+/// Up to `switch` it's the same in every version with this number; the rest is only for those of `tried`.
 #[interface("53f5ca0b-158f-4124-900c-057158060b27")]
 unsafe trait IManager: IUnknown {
     fn count(&self, count: *mut u32) -> HRESULT;
@@ -102,6 +136,18 @@ unsafe trait IManager: IUnknown {
         desk: *mut *mut core::ffi::c_void,
     ) -> HRESULT;
     fn switch(&self, desk: *mut core::ffi::c_void) -> HRESULT;
+    fn switch_with_front(&self, desk: *mut core::ffi::c_void) -> HRESULT;
+    fn make(&self, desk: *mut *mut core::ffi::c_void) -> HRESULT;
+    fn shift(&self, desk: *mut core::ffi::c_void, at: i32) -> HRESULT;
+    fn remove(&self, desk: *mut core::ffi::c_void, to: *mut core::ffi::c_void) -> HRESULT;
+    fn find(&self, id: *const GUID, desk: *mut *mut core::ffi::c_void) -> HRESULT;
+    fn views(
+        &self,
+        desk: *mut core::ffi::c_void,
+        left: *mut *mut core::ffi::c_void,
+        right: *mut *mut core::ffi::c_void,
+    ) -> HRESULT;
+    fn name(&self, desk: *mut core::ffi::c_void, name: *mut core::ffi::c_void) -> HRESULT;
 }
 
 #[interface("3f07f4be-b107-441a-af0f-39d82529072c")]
@@ -132,10 +178,22 @@ fn desk(manager: &IManager, at: usize) -> windows::core::Result<IDesk> {
     }
 }
 
+/// Windows 11 24H2 and 25H2.
+fn tried() -> bool {
+    let place = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion";
+    let build = Key::of_all(place).and_then(|k| k.text("CurrentBuildNumber"));
+    build.is_some_and(|b| b.parse().is_ok_and(|b: u32| (26100..27000).contains(&b)))
+}
+
+fn manager() -> windows::core::Result<IManager> {
+    // SAFETY: a constant number; what Windows returns frees itself.
+    unsafe { shell()?.QueryService(&MANAGER) }
+}
+
 fn switch(at: usize) -> windows::core::Result<()> {
     // SAFETY: the desktop lives for the whole call.
     unsafe {
-        let manager: IManager = shell()?.QueryService(&MANAGER)?;
+        let manager = manager()?;
         manager.switch(desk(&manager, at)?.as_raw()).ok()
     }
 }
@@ -156,14 +214,77 @@ pub fn go(at: usize) {
     settle();
 }
 
-/// A new one, and goes there.
-pub fn add() {
-    press(VK_D);
-    settle();
+/// A new one, after the others. Its place, if Windows made it.
+fn make() -> Option<usize> {
+    let before = look();
+    let made = || -> windows::core::Result<()> {
+        let mut desk = std::ptr::null_mut();
+        // SAFETY: Windows fills `desk` with one that belongs to whoever asks, and frees itself.
+        unsafe {
+            manager()?.make(&raw mut desk).ok()?;
+            drop(IUnknown::from_raw(desk));
+        }
+        Ok(())
+    };
+    let quiet = tried() && made().is_ok();
+    if !quiet {
+        press(VK_D);
+    }
+    let many = before.names.len();
+    let there = wait(|now| now.names.len() > many);
+    if !quiet {
+        // The keys also go there.
+        go(before.now);
+    }
+    there.then_some(many)
 }
 
-/// Its windows go to the one next to it.
-pub fn close(at: usize) {
+/// Windows writes what changed a moment later.
+fn wait(done: impl Fn(&Desks) -> bool) -> bool {
+    (0..40).any(|_| {
+        std::thread::sleep(Duration::from_millis(25));
+        done(&look())
+    })
+}
+
+/// A new one, and goes there unless it `stays`.
+pub fn add(stays: bool) {
+    if let Some(at) = make().filter(|_| !stays) {
+        go(at);
+    }
+}
+
+/// Makes those missing.
+pub(crate) fn ensure(many: usize) {
+    while look().names.len() < many {
+        if make().is_none() {
+            return;
+        }
+    }
+}
+
+/// Its windows go to the one next to it. `stays`: the keyboard stays where it is.
+pub fn close(at: usize, stays: bool) {
+    let Desks { names, now } = look();
+    if at >= names.len() || names.len() < 2 {
+        return;
+    }
+    let gone = || -> windows::core::Result<()> {
+        let manager = manager()?;
+        let (its, next) = (
+            desk(&manager, at)?,
+            desk(&manager, if at == 0 { 1 } else { at - 1 })?,
+        );
+        // SAFETY: both live for the whole call.
+        unsafe { manager.remove(its.as_raw(), next.as_raw()) }.ok()
+    };
+    if tried() && gone().is_ok() {
+        wait(|d| d.names.len() < names.len());
+        if at == now && !stays {
+            settle();
+        }
+        return;
+    }
     go(at);
     if look().now == at {
         press(VK_F4);
@@ -171,28 +292,70 @@ pub fn close(at: usize) {
     }
 }
 
-/// Moves a window to another desktop, without going there.
-pub fn send(id: i64, at: usize) {
-    let moved = || {
-        let window = HWND(id as isize as *mut _);
-        let shell = shell()?;
-        let mut view = std::ptr::null_mut();
-        // SAFETY: Windows also accepts windows already closed; the view it returns belongs to
-        // whoever asks, and frees itself.
+/// Without a name Windows shows its number.
+pub fn rename(at: usize, name: &str) {
+    if !tried() {
+        return;
+    }
+    let done = || -> windows::core::Result<()> {
+        let manager = manager()?;
+        let its = desk(&manager, at)?;
+        let name = HSTRING::from(name.trim());
+        // SAFETY: a text of Windows is only a pointer; both live for the whole call.
         unsafe {
-            let views: IViews = shell.QueryService(&IViews::IID)?;
-            let manager: IManager = shell.QueryService(&MANAGER)?;
-            views.of(window, &raw mut view).ok()?;
-            let view = IUnknown::from_raw(view);
-            let desk = desk(&manager, at)?;
-            manager.move_view(view.as_raw(), desk.as_raw()).ok()
+            let text: *mut core::ffi::c_void = std::mem::transmute_copy(&name);
+            manager.name(its.as_raw(), text).ok()
         }
     };
-    let moved: windows::core::Result<()> = moved();
-    if let Err(e) = moved {
-        tracing::warn!("window not moved to another desktop: {e}");
+    if let Err(e) = done() {
+        tracing::warn!("desktop not renamed: {e}");
     }
-    crate::tasks::rest();
+}
+
+/// Moves windows to another desktop, or to a new one, without going there.
+pub fn send(ids: &[i64], at: Option<usize>, stays: bool) {
+    if let Some(at) = at.or_else(make) {
+        for id in ids {
+            if let Err(e) = bring(*id, at) {
+                tracing::warn!("window not moved to another desktop: {e}");
+            }
+        }
+    }
+    if !stays {
+        crate::tasks::rest();
+    }
+}
+
+pub(crate) fn bring(id: i64, at: usize) -> windows::core::Result<()> {
+    let window = HWND(id as isize as *mut _);
+    let mut view = std::ptr::null_mut();
+    // SAFETY: Windows also accepts windows already closed; the view it returns belongs to whoever
+    // asks, and frees itself.
+    unsafe {
+        let shell = shell()?;
+        let views: IViews = shell.QueryService(&IViews::IID)?;
+        let manager: IManager = shell.QueryService(&MANAGER)?;
+        views.of(window, &raw mut view).ok()?;
+        let view = IUnknown::from_raw(view);
+        let desk = desk(&manager, at)?;
+        manager.move_view(view.as_raw(), desk.as_raw()).ok()
+    }
+}
+
+/// Goes to a window, on whichever desktop it is.
+pub fn visit(id: i64) {
+    let window = HWND(id as isize as *mut _);
+    if let Some(at) = Map::read().of(window) {
+        go(at);
+    }
+    // Windows only lets whoever had the last touch bring windows to the front.
+    crate::menu::touch();
+    crate::tasks::focus(id);
+}
+
+/// Whether desktops can be given a name.
+pub fn can_name() -> bool {
+    tried() && manager().is_ok()
 }
 
 /// Whether windows can be moved with this version of Windows.
@@ -216,6 +379,8 @@ fn press(key: VIRTUAL_KEY) {
 /// The keyboard to a window of the desktop now on the screen.
 fn settle() {
     std::thread::sleep(Duration::from_millis(250));
+    // Or Windows would only make the window blink.
+    crate::menu::touch();
     crate::tasks::rest();
 }
 

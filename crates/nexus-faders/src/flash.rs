@@ -236,7 +236,7 @@ pub(crate) mod tests {
             write(&mut bad, FIRMWARE, |_| {}).is_err_and(|e| e.contains("nothing was changed"))
         );
         assert_eq!(bad.main, b"vecchio");
-        assert_eq!(version(), "4.2");
+        assert_eq!(version(), "4.5");
     }
 
     #[test]

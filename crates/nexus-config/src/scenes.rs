@@ -22,6 +22,8 @@ pub struct Scene {
     pub page: Option<String>,
     /// A scene or a script of Home Assistant.
     pub home: Option<String>,
+    /// The desktop of Windows to end on, from 0. Missing: the one it was started from.
+    pub desk: Option<usize>,
     /// It starts by itself at this time, such as `20:30`.
     pub at: Option<String>,
     /// On these days, from 0 for Monday. None of them: every day.
@@ -47,6 +49,8 @@ pub struct Spot {
     pub open: Vec<String>,
     /// Another window even if there is one.
     pub fresh: bool,
+    /// The desktop of Windows it goes to, from 0. Missing: the one in use.
+    pub desk: Option<usize>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -67,6 +71,8 @@ pub struct Sound {
 }
 
 const MOST: usize = 40;
+/// Desktops a scene can ask for.
+const DESKS: usize = 10;
 
 /// `08:05`, always with two digits.
 fn time(text: &str) -> bool {
@@ -80,6 +86,12 @@ fn time(text: &str) -> bool {
 }
 
 impl Scene {
+    /// How many desktops it needs. Nothing if it leaves them alone.
+    pub fn desks(&self) -> Option<usize> {
+        let its = self.windows.iter().map(|w| w.desk);
+        its.chain([self.desk]).flatten().max().map(|last| last + 1)
+    }
+
     /// Only what makes sense, each one once.
     pub fn tidy(mut all: Vec<Self>) -> Vec<Self> {
         let mut seen = BTreeSet::new();
@@ -91,6 +103,7 @@ impl Scene {
             boot |= scene.boot;
             scene.at = scene.at.take().filter(|t| time(t));
             scene.days.retain(|d| *d < 7);
+            scene.desk = scene.desk.filter(|d| *d < DESKS);
             scene.name = scene.name.trim().chars().take(60).collect();
             scene.windows.truncate(MOST);
             for spot in &mut scene.windows {
@@ -100,6 +113,7 @@ impl Scene {
                 }
                 spot.open.retain(|o| !o.trim().is_empty());
                 spot.open.truncate(20);
+                spot.desk = spot.desk.filter(|d| *d < DESKS);
             }
             let levels = scene.audio.iter_mut().flat_map(|a| a.levels.values_mut());
             for level in levels.chain(scene.lights.iter_mut().flat_map(|l| l.values_mut())) {

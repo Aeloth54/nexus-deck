@@ -5,6 +5,11 @@ import { onGlass } from '../theme.svelte'
 import type { Tile } from './tiles'
 
 export interface Task { id: number; title: string; path: string; exe: string; name: string; active: boolean; away: boolean; calls: boolean }
+/** A window with its desktop; without one it's on all of them. */
+export interface Spread extends Task { desk?: number; /** Its middle, in pixels of the screens. */ at: [number, number] }
+/** All the screens together and each one, in pixels: x, y, width and height. */
+export interface Wall { whole: Box; screens: { place: Box; scale: number; main: boolean }[] }
+type Box = [number, number, number, number]
 export interface Pin { name: string; path: string; exe: string }
 export type Edge = 'top' | 'bottom' | 'left' | 'right'
 /** An icon next to the clock. */
@@ -39,6 +44,8 @@ interface View {
   marks: Record<number, { done: number; state: 'none' | 'busy' | 'going' | 'failed' | 'paused'; image: string }>
   /** Whether windows can go to another desktop. */
   sends: boolean
+  /** Whether desktops can be given a name. */
+  named: boolean
   /** What is dictated from here. `why`: why it stopped, in words. */
   voice: { stage: 'off' | 'opening' | 'on'; why: string | null }
 }
@@ -49,7 +56,8 @@ export type Power = 'lock' | 'sleep' | 'restart' | 'shutdown' | 'signout' | 'hib
 type Do = { t: 'toggle' | 'minimize' | 'close'; id: number } | { t: 'launch' | 'reveal' | 'uninstall'; path: string } | { t: 'shot'; film: boolean } | { t: 'take'; color: boolean } | { t: 'back' | 'dim' } | { t: 'studio'; page?: string } | { t: 'dictate'; on: boolean } | { t: 'mine'; place: [number, number, number, number] | null }
   | { t: 'hover'; id: number; on: boolean } | { t: 'show' | 'switched'; id: number } | { t: 'run'; text: string; admin: boolean }
   | { t: 'dismiss' | 'forget'; id: number | null } | { t: 'paste'; id: number } | { t: 'replace' | 'insert'; text: string }
-  | { t: 'desk' | 'closedesk'; at: number } | { t: 'newdesk' } | { t: 'send'; id: number; at: number } | { t: 'power'; what: Power }
+  | { t: 'desk'; at: number } | { t: 'closedesk'; at: number; stays?: boolean } | { t: 'newdesk'; stays?: boolean } | { t: 'namedesk'; at: number; name: string } | { t: 'visit'; id: number }
+  | { t: 'send'; ids: number[]; /** A new one. */ at: number | null; stays?: boolean; /** A point of another screen. */ to?: [number, number] } | { t: 'spread'; back: boolean } | { t: 'carry'; id: number; to: [number, number] } | { t: 'power'; what: Power }
   | { t: 'system'; id: number; what: 'restore' | 'move' | 'size' | 'minimize' | 'maximize' } | { t: 'kill' | 'speak'; id: number } | { t: 'night' | 'quiet'; on: boolean }
   | { t: 'project'; what: 'internal' | 'clone' | 'extend' | 'external' } | { t: 'windows'; what: 'captions' | 'cast' | 'emoji' | 'desktop' }
 
@@ -58,7 +66,7 @@ const onBar = location.pathname.startsWith('/bar')
 const tauri = onBar && (window as { __TAURI_INTERNALS__?: { invoke<T>(name: string, values?: object): Promise<T> } }).__TAURI_INTERNALS__
 const ask = <T>(name: string, values?: object) => (tauri ? tauri.invoke<T>(name, values) : Promise.resolve(null))
 
-export const bar = $state<View>({ edge: 'top', look: 'fixed', search: false, bare: false, tiles: [], marks: {}, start: [], center: [], end: [], pins: [], icons: [], city: '', tongue: '', tasks: [], menu: false, hide: false, levels: false, tray: null, notices: [], speed: { stage: 'never', ping: null, down: null, up: null, when: 0 }, using: [], desks: { names: [''], now: 0 }, sends: false, voice: { stage: 'off', why: null } })
+export const bar = $state<View>({ edge: 'top', look: 'fixed', search: false, bare: false, tiles: [], marks: {}, start: [], center: [], end: [], pins: [], icons: [], city: '', tongue: '', tasks: [], menu: false, hide: false, levels: false, tray: null, notices: [], speed: { stage: 'never', ping: null, down: null, up: null, when: 0 }, using: [], desks: { names: [''], now: 0 }, sends: false, named: false, voice: { stage: 'off', why: null } })
 Object.assign(window, { nexusBar: (piece: Partial<View>) => Object.assign(bar, piece) })
 ask<Partial<View>[]>('bar_state').then((pieces) => pieces?.forEach((piece) => Object.assign(bar, piece)))
 
@@ -128,6 +136,14 @@ export interface Known { kind: 'folder' | 'file' | 'program' | 'console' | 'addr
 export const known = (text: string) => ask<Known>('bar_known', { text })
 /** The open windows of every screen. */
 export const windows = async () => (await ask<Task[]>('bar_windows')) ?? []
+
+/** Those of every desktop too. */
+export const every = async () => (await ask<Spread[]>('bar_desks')) ?? []
+
+/** The screens that the view of the desktops covers. */
+export const wall = () => ask<Wall>('bar_wall')
+/** The view is drawn: it can be seen. */
+export const rise = () => ask('bar_rise', { glass: onGlass() })
 
 /** Windows to draw small and alive, and where. Those left out go away. */
 export const live = (views: [number, [number, number, number, number]][]) => void ask('bar_live', { views })

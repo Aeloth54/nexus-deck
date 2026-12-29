@@ -83,6 +83,8 @@ pub struct Now {
     desks: desks::Desks,
     /// Whether windows can go to another desktop.
     sends: bool,
+    /// Whether desktops can be given a name.
+    named: bool,
     /// What is dictated from the bar.
     pub voice: Voice,
 }
@@ -178,14 +180,44 @@ enum Do {
     Desk {
         at: usize,
     },
-    NewDesk,
+    NewDesk {
+        /// The panel is still open: the keyboard stays there.
+        #[serde(default)]
+        stays: bool,
+    },
+    /// Without a name it goes back to its number.
+    NameDesk {
+        at: usize,
+        name: String,
+    },
+    /// Goes to a window, on whichever desktop it is.
+    Visit {
+        id: i64,
+    },
+    /// Opens the view of all the desktops, or closes it.
+    Spread {
+        /// The keyboard goes back to the window that had it.
+        back: bool,
+    },
+    /// A window to the screen with that point.
+    Carry {
+        id: i64,
+        to: (i32, i32),
+    },
     CloseDesk {
         at: usize,
+        #[serde(default)]
+        stays: bool,
     },
-    /// A window to another desktop.
+    /// Windows to another desktop, or to a new one.
     Send {
-        id: i64,
-        at: usize,
+        ids: Vec<i64>,
+        at: Option<usize>,
+        #[serde(default)]
+        stays: bool,
+        /// A point of the screen they go to, if it's another one.
+        #[serde(default)]
+        to: Option<(i32, i32)>,
     },
     /// Something copied before, in the window that had the keyboard.
     Paste {
@@ -324,16 +356,22 @@ impl Now {
     }
 
     /// What the page shows, in pieces that change on their own.
-    fn pieces(&self, label: &str) -> Option<[String; 8]> {
+    fn pieces(&self, label: &str) -> Option<Vec<String>> {
+        let desks =
+            serde_json::json!({ "desks": self.desks, "sends": self.sends, "named": self.named })
+                .to_string();
+        if label == SPREAD {
+            return Some(vec![desks]);
+        }
         // Icons exist once: they stay on one bar.
         let tray = (self.first() == Some(label)).then_some(&self.tray);
-        Some([
+        Some(vec![
             self.view(label)?,
             serde_json::json!({ "tray": tray }).to_string(),
             serde_json::json!({ "notices": self.notices }).to_string(),
             serde_json::json!({ "speed": speed::now() }).to_string(),
             serde_json::json!({ "using": self.using }).to_string(),
-            serde_json::json!({ "desks": self.desks, "sends": self.sends }).to_string(),
+            desks,
             serde_json::json!({ "voice": self.voice }).to_string(),
             serde_json::json!({ "marks": self.marks }).to_string(),
         ])
@@ -365,7 +403,8 @@ pub fn tell(app: &AppHandle) {
     let mut fresh = Vec::new();
     {
         let mut now = shared.now();
-        let labels: Vec<String> = now.spots.keys().cloned().collect();
+        let mut labels: Vec<String> = now.spots.keys().cloned().collect();
+        labels.extend(now.ready.get(SPREAD).cloned());
         for label in labels {
             for (i, piece) in now.pieces(&label).into_iter().flatten().enumerate() {
                 let key = (label.clone(), i);
@@ -389,7 +428,7 @@ fn bar_state(
     shared: tauri::State<'_, Shared>,
 ) -> Vec<Box<serde_json::value::RawValue>> {
     let mut now = shared.now();
-    if now.ready.insert(window.label().to_owned()) {
+    if now.ready.insert(window.label().to_owned()) && window.label() != SPREAD {
         // A new page takes the keyboard for itself.
         std::thread::spawn(nexus_bar::leave);
     }
@@ -546,9 +585,24 @@ fn bar_do(app: AppHandle, window: WebviewWindow, shared: tauri::State<'_, Shared
             None => nexus_bar::desktop(),
         },
         Do::Desk { at } => drop(std::thread::spawn(move || desks::go(at))),
-        Do::NewDesk => drop(std::thread::spawn(desks::add)),
-        Do::CloseDesk { at } => drop(std::thread::spawn(move || desks::close(at))),
-        Do::Send { id, at } => drop(std::thread::spawn(move || desks::send(id, at))),
+        Do::NewDesk { stays } => drop(std::thread::spawn(move || desks::add(stays))),
+        Do::CloseDesk { at, stays } => {
+            drop(std::thread::spawn(move || desks::close(at, stays)));
+        }
+        Do::NameDesk { at, name } => {
+            drop(std::thread::spawn(move || desks::rename(at, &name)));
+        }
+        Do::Visit { id } => drop(std::thread::spawn(move || desks::visit(id))),
+        Do::Send { ids, at, stays, to } => {
+            std::thread::spawn(move || {
+                desks::send(&ids, at, stays);
+                if let Some(to) = to {
+                    ids.iter().for_each(|id| nexus_bar::scene::carry(*id, to));
+                }
+            });
+        }
+        Do::Spread { back } => spread(&app, back),
+        Do::Carry { id, to } => drop(std::thread::spawn(move || nexus_bar::scene::carry(id, to))),
         Do::Paste { id } => {
             let front = shared.now().front();
             std::thread::spawn(move || clips::paste(id, front));
@@ -801,6 +855,7 @@ fn nothing() -> Bar {
         clips: false,
         ask: false,
         alt_tab: false,
+        desk_tab: false,
         alone: false,
         gaps: false,
         snap: false,
@@ -843,18 +898,15 @@ fn services(app: &AppHandle, bar: &Bar) {
     } else {
         using::stop();
     }
-    if bar.has("desks") {
+    if bar.has("desks") || bar.desk_tab {
         let app = app.clone();
         desks::start(move |desks| {
-            let mut sends = app.state::<Shared>().now().sends;
-            // It's only asked for when it's of use.
-            if !sends && desks.names.len() > 1 {
-                sends = desks::can_send();
-            }
+            let sends = app.state::<Shared>().now().sends || desks::can_send();
+            let named = sends && desks::can_name();
             {
                 let shared = app.state::<Shared>();
                 let mut now = shared.now();
-                (now.desks, now.sends) = (desks, sends);
+                (now.desks, now.sends, now.named) = (desks, sends, named);
             }
             tell(&app);
         });
@@ -872,6 +924,7 @@ fn services(app: &AppHandle, bar: &Bar) {
         || bar.take
         || bar.colors()
         || bar.alt_tab
+        || bar.desk_tab
         || bar.win_key && (bar.has("start") || bar.has("apps"))
     {
         let app = app.clone();
@@ -1087,6 +1140,13 @@ fn summon(app: &AppHandle, wanted: Wanted) -> bool {
             switch(app, Step::Stay);
             return true;
         }
+        Wanted::Desks => {
+            let mine = app.state::<Shared>().now().bar.desk_tab;
+            if mine {
+                spread(app, true);
+            }
+            return mine;
+        }
         _ => {}
     }
     let shared = app.state::<Shared>();
@@ -1106,7 +1166,7 @@ fn summon(app: &AppHandle, wanted: Wanted) -> bool {
             Wanted::Quick | Wanted::Notices | Wanted::Apps | Wanted::Icons => {
                 now.bar.win_key && now.bar.alone && now.first() == Some(l)
             }
-            Wanted::Switch { .. } | Wanted::Switched | Wanted::Stay => false,
+            Wanted::Desks | Wanted::Switch { .. } | Wanted::Switched | Wanted::Stay => false,
         };
         let here = now.at(nexus_bar::mouse_at()).filter(|l| on(l));
         let Some(label) = here.or_else(|| now.spots.keys().map(String::as_str).find(|l| on(l)))
@@ -1146,16 +1206,7 @@ fn summon(app: &AppHandle, wanted: Wanted) -> bool {
                 _ => String::new(),
             };
             Strip::uncover(handle);
-            nexus_bar::focus(handle as i64);
-            // Some windows of Windows don't let go of the keyboard at the first try.
-            for _ in 0..3 {
-                if nexus_bar::has_keyboard(handle) {
-                    break;
-                }
-                menu::come_back(handle);
-                std::thread::sleep(Duration::from_millis(30));
-            }
-            let _ = window.set_focus();
+            grab(&window, handle);
             let _ = window.eval(match wanted {
                 Wanted::Clips => "window.nexusClips?.()".to_owned(),
                 Wanted::Ask => format!("window.nexusAsk?.({})", serde_json::json!(about)),
@@ -1204,6 +1255,163 @@ async fn bar_known(text: String) -> Result<Option<run::Known>, String> {
 #[tauri::command]
 fn bar_windows(shared: tauri::State<'_, Shared>) -> Vec<Task> {
     shared.now().tasks.clone()
+}
+
+/// A window, and its middle on the screens.
+#[derive(Serialize)]
+struct Placed {
+    #[serde(flatten)]
+    task: Task,
+    at: (i32, i32),
+}
+
+/// The windows of every desktop.
+#[tauri::command]
+async fn bar_desks() -> Result<Vec<Placed>, String> {
+    let placed = |task: Task| Placed { at: task.at, task };
+    away(move || nexus_bar::every().into_iter().map(placed).collect()).await
+}
+
+/// The window with all the desktops: a single one over all the screens, so that windows can be dragged
+/// from one screen to another. It's there only while it's open.
+const SPREAD: &str = "bar-desks";
+
+fn spread(app: &AppHandle, back: bool) {
+    let app = app.clone();
+    // Creating a window can take a while.
+    std::thread::spawn(move || {
+        if let Some(window) = app.get_webview_window(SPREAD) {
+            fold(&app, &window);
+            let front = app.state::<Shared>().now().front().filter(|_| back);
+            if let Some(front) = front {
+                nexus_bar::focus(front);
+            }
+            return;
+        }
+        let Some(url) = address(&app, "bar.html?desks") else {
+            return;
+        };
+        let made = WebviewWindowBuilder::new(&app, SPREAD, WebviewUrl::External(url.clone()))
+            .title("Nexus")
+            .decorations(false)
+            .shadow(false)
+            .resizable(false)
+            .skip_taskbar(true)
+            .always_on_top(true)
+            .visible(false)
+            .focused(false)
+            .transparent(true)
+            .browser_accelerator_keys(false)
+            .zoom_hotkeys_enabled(false)
+            .general_autofill_enabled(false)
+            .devtools(false)
+            .on_navigation(|url| url.host_str() == Some("localhost"))
+            .build();
+        match made {
+            Ok(window) => {
+                if let Some(handle) = raw(&window) {
+                    nexus_bar::cover(handle, whole(&screens()), false);
+                }
+                insist(&window, url, |app| {
+                    app.state::<Shared>().now().ready.contains(SPREAD)
+                });
+            }
+            Err(e) => tracing::error!("desktops not shown: {e}"),
+        }
+    });
+}
+
+/// Takes the view of the desktops away.
+fn fold(app: &AppHandle, window: &WebviewWindow) {
+    {
+        let shared = app.state::<Shared>();
+        let mut now = shared.now();
+        now.ready.remove(SPREAD);
+        now.sent.retain(|(l, _), _| l != SPREAD);
+    }
+    let handle = raw(window);
+    let gone = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        if let Some(handle) = handle {
+            live::show(handle, &[]);
+        }
+        let _ = gone.destroy();
+    });
+}
+
+fn screens() -> Vec<nexus_screens::Monitor> {
+    nexus_screens::monitors(&Screens::default())
+}
+
+/// All the screens together: x, y, width and height.
+fn whole(screens: &[nexus_screens::Monitor]) -> [i32; 4] {
+    let edge = |of: fn(&nexus_screens::Area) -> i32| screens.iter().map(move |m| of(&m.area));
+    let left = edge(|a| a.x).min().unwrap_or(0);
+    let top = edge(|a| a.y).min().unwrap_or(0);
+    let right = edge(|a| a.x + a.w).max().unwrap_or(0);
+    let bottom = edge(|a| a.y + a.h).max().unwrap_or(0);
+    [left, top, right - left, bottom - top]
+}
+
+#[derive(Serialize)]
+struct Screen {
+    /// In pixels.
+    place: [i32; 4],
+    scale: f64,
+    main: bool,
+}
+
+#[derive(Serialize)]
+struct Wall {
+    whole: [i32; 4],
+    screens: Vec<Screen>,
+}
+
+/// The screens that the view of the desktops covers.
+#[tauri::command]
+async fn bar_wall() -> Result<Wall, String> {
+    away(|| {
+        let all = screens();
+        let screens = all.iter().map(|m| Screen {
+            place: [m.area.x, m.area.y, m.area.w, m.area.h],
+            scale: m.scale.max(1.0),
+            main: m.primary,
+        });
+        Wall {
+            whole: whole(&all),
+            screens: screens.collect(),
+        }
+    })
+    .await
+}
+
+/// The view of the desktops is drawn: now it can be seen. `glass`: Windows blurs what is behind.
+#[tauri::command]
+async fn bar_rise(window: WebviewWindow, glass: bool) {
+    let Some(handle) = raw(&window) else { return };
+    if window.label() != SPREAD {
+        return;
+    }
+    let _ = window.run_on_main_thread(move || nexus_bar::glass::behind(handle, glass));
+    let _ = away(move || {
+        nexus_bar::cover(handle, whole(&screens()), true);
+        grab(&window, handle);
+    })
+    .await;
+}
+
+/// Gives the keyboard to a window of the bar.
+fn grab(window: &WebviewWindow, handle: isize) {
+    nexus_bar::focus(handle as i64);
+    // Some windows of Windows don't let go of the keyboard at the first try.
+    for _ in 0..3 {
+        if nexus_bar::has_keyboard(handle) {
+            break;
+        }
+        menu::come_back(handle);
+        std::thread::sleep(Duration::from_millis(30));
+    }
+    let _ = window.set_focus();
 }
 
 /// Windows to draw small and alive on this bar: which, and where.
@@ -1431,6 +1639,9 @@ pub fn run(port: u16) -> Outcome<()> {
             bar_inside,
             bar_known,
             bar_windows,
+            bar_desks,
+            bar_wall,
+            bar_rise,
             bar_live,
             bar_clips,
             bar_link,
@@ -1708,6 +1919,7 @@ mod tests {
             main: false,
         };
         let task = |id, x| Task {
+            desk: None,
             id,
             title: "t".into(),
             path: "p".into(),

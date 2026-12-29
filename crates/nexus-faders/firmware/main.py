@@ -4,8 +4,11 @@ NEXUS DECK: firmware for the Raspberry Pi Pico (MicroPython), which reads the fa
 It sends the plain linear value of the potentiometer, with no "curve correction".
 
 What happens to every fader:
-  1. read_raw_adc: throwaway reads (they charge the sample and hold: 50 kOhm pots are a high
+  1. read_raw_adc: throwaway reads (they charge the sample and hold: the faders are a high
      impedance source for the RP2040's ADC), then a trimmed mean of many samples.
+     When the ground side of a fader loses its contact the reading goes to the top: `is_open` tells
+     it from a lever that is really there, and how much the pull-down lowers it says about where the
+     lever is: until the contact is back the fader keeps its value, or follows the lever if it moves.
   2. adaptive IIR filter: alpha depends on the speed; it snaps only at the physical ends or on a
      sudden pull.
   3. LINEAR map: (raw - adc_min) / (adc_max - adc_min), clamped, with a 2% dead zone.
@@ -31,11 +34,12 @@ Every configuration command saves to flash and sends the "init" packet again.
 import machine
 import time
 import json
+import os
 import sys
 import uselect
 
 CONFIG_FILE = "fader_config.json"
-FW_VERSION = "4.2"
+FW_VERSION = "4.5"
 
 DIRECT_ADC_PINS = (26, 27, 28)     # the only ADC inputs of the RP2040 for pots (GP29 = VSYS)
 
@@ -47,6 +51,7 @@ DEFAULTS = {
     "mux": {"num_faders": 5, "sig": 26, "s0": 2, "s1": 3, "s2": 4, "s3": 5},
     "adc_min": 400,
     "adc_max": 65100,
+    "open_share": 0.0, # track of a fader / pull-down of the pin, learned by itself
     "fader_cal": {},   # {"<fader_id>": [cal_min, cal_max]} — per channel (guided calibration)
 }
 
@@ -58,11 +63,23 @@ TRIM = 2                          # samples dropped on each side (glitch rejecti
 DUMMY_READS = 3                   # throwaway reads: they charge the S/H before measuring
 SAMPLE_GAP_US = 12                # gap between samples (high impedance source)
 MUX_SETTLE_US = 60                # settling after the CD74HC4067 switches
-LOOP_SLEEP_MS = 6                 # ~130 Hz with 5 faders on the multiplexer
+LOOP_SLEEP_MS = 2
 END_DEADZONE = 0.02              # within 2% of the ends -> exactly 0.0 / 1.0
 HW_FLOOR = 250                   # reading <= this -> physical end (snap)
 HW_CEIL = 65350                  # reading >= this -> physical end (snap)
 SNAP_DIFF = 3000                 # movement > this in one loop -> sudden pull (snap)
+
+# ── Contact missing on the ground side ────────────────
+OPEN_FROM = 64300                # with no ground the reading is up here (measured: 64800 or more)
+OPEN_DROP = 0.006                # with the pull-down a good contact loses less than this...
+OPEN_SLOPE = 0.3                 # ...plus this much of what is missing to the top
+PULL_SETTLE_US = 40
+FOLLOW_FROM = 0.05               # without contact a smaller change isn't the hand
+FOLLOW_STEP = 0.015              # once it follows
+OFFSET_MAX = 0.15 * 65535         # more than this and the measure can't be trusted: the fader stays where it is
+LEARN_FROM = 5                   # contacts lost with the lever still, before `_share` is believed
+LEARN_MOST = 15
+SPREAD = 4000                    # samples this far apart: the contact came or went meanwhile
 
 
 # ══════════════════════════════════════════════════════════════════
@@ -111,6 +128,10 @@ class FaderChannel:
         self.adc = adc_obj
         self.filtered_adc = None
         self.last_sent_val = -1.0
+        self.following = False      # no contact, and the lever is moving
+        self.contact = False
+        self.offset = None          # no contact: from the position measured then to the last good one
+        self.still = 0              # good readings in a row with the lever still
         # Its own calibration if there is one (calibrate_stop/calibrate save it by id),
         # otherwise the common pair, also used for a new fader or one never
         # calibrated by itself.
@@ -161,7 +182,76 @@ def select_mux_channel(ch):
 # ══════════════════════════════════════════════════════════════════
 # Reading and filter
 # ══════════════════════════════════════════════════════════════════
+PADS = 0x4001C004                 # RP2040: the pad of GP0, then 4 bytes each
+PULL_DOWN = 1 << 2
+CAN_PULL = "RP2040" in os.uname().machine
+
+
+def read_pulled(fader_obj):
+    """The same reading, with the pull-down of the pin on."""
+    pin = fader_obj.pin if fader_obj.pin is not None else int(CFG["mux"]["sig"])
+    pad = PADS + 4 * pin
+    adc = fader_obj.adc
+    machine.mem32[pad + 0x2000] = PULL_DOWN          # sets only that bit
+    try:
+        time.sleep_us(PULL_SETTLE_US)
+        adc.read_u16()
+        samples = sorted(adc.read_u16() for _ in range(10))[2:-2]
+        return sum(samples) / len(samples)
+    finally:
+        machine.mem32[pad + 0x3000] = PULL_DOWN      # clears only that bit
+        time.sleep_us(PULL_SETTLE_US)
+
+
+_share = CFG["open_share"]        # it changes with the board
+_shares = []
+
+
+def learn_share(fader_obj, raw, pulled):
+    """The contact has just gone, and the lever was still: where it is, is known.
+
+    With a good contact the pull-down can't be measured: at a lower voltage it's much stronger."""
+    global _share
+    at = fader_obj.filtered_adc / 65535
+    if fader_obj.still < 3 or not 0.0 <= at < 0.7:
+        return
+    share = (raw / max(1, pulled) - 1) / (1 - at)
+    if not 0.05 < share < 1:
+        return
+    _shares.append(share)
+    if len(_shares) > LEARN_MOST:
+        _shares.pop(0)
+    if len(_shares) < LEARN_FROM:
+        return
+    middle = sorted(_shares)[len(_shares) // 2]
+    _share = middle
+    # Rarely: it's flash.
+    if abs(middle - CFG["open_share"]) > 0.1 * middle:
+        CFG["open_share"] = round(middle, 4)
+        save_cfg(CFG)
+
+
+def open_position(raw, pulled):
+    """Where the lever is without the ground side, as a reading. None: not known."""
+    if not _share:
+        return None
+    at = 1 - (raw / max(1, pulled) - 1) / _share
+    # Far below the bottom: the contact came back while measuring.
+    return None if at < -0.3 else at * 65535
+
+
+def is_open(raw, pulled):
+    """Whether the ground side of the fader has no contact.
+
+    The wiper is then tied to 3.3 V through the rest of the track: the pull-down of the pin (50-80
+    kOhm) brings it down, the more the farther the lever is from the top. With the lever at the top
+    there is almost nothing in between, and the reading stays there."""
+    drop = 1.0 - pulled / raw
+    return drop > OPEN_DROP + OPEN_SLOPE * (1.0 - raw / 65535)
+
+
 def read_raw_adc(fader_obj):
+    """The reading, and whether the ground side is there. Without it the reading can be None."""
     if fader_obj.pin is None:       # channel on the multiplexer
         select_mux_channel(fader_obj.id)
     adc = fader_obj.adc
@@ -174,13 +264,39 @@ def read_raw_adc(fader_obj):
         time.sleep_us(SAMPLE_GAP_US)
     samples.sort()
     trimmed = samples[TRIM:-TRIM]
-    return sum(trimmed) / len(trimmed)
+    if trimmed[-1] - trimmed[0] > SPREAD:
+        return trimmed[0], True     # without ground it only goes up: the lowest is the lever
+    raw = sum(trimmed) / len(trimmed)
+    if raw >= OPEN_FROM and CAN_PULL:
+        pulled = read_pulled(fader_obj)
+        if is_open(raw, pulled):
+            if fader_obj.contact:
+                learn_share(fader_obj, raw, pulled)
+            return open_position(raw, pulled), False
+    return raw, True
 
 
 def process_fader(fader_obj):
-    raw = read_raw_adc(fader_obj)
+    raw, contact = read_raw_adc(fader_obj)
+    fader_obj.contact = contact
+    if raw is None or (_calibrating and not contact):
+        return
     if fader_obj.filtered_adc is None:
         fader_obj.filtered_adc = raw
+    if contact:
+        fader_obj.following = False
+        fader_obj.offset = None
+        fader_obj.still = fader_obj.still + 1 if abs(raw - fader_obj.filtered_adc) < 300 else 0
+    else:
+        if fader_obj.offset is None:
+            fader_obj.offset = fader_obj.filtered_adc - raw
+        if abs(fader_obj.offset) > OFFSET_MAX:
+            return
+        raw = max(0, min(65535, raw + fader_obj.offset))
+        least = FOLLOW_STEP if fader_obj.following else FOLLOW_FROM
+        if abs(raw - fader_obj.filtered_adc) < least * 65535:
+            return
+        fader_obj.following = True
 
     # The range is followed ONLY during the guided calibration.
     if _calibrating:
@@ -240,6 +356,7 @@ def send_hello():
         "mode": CFG["mode"],
         "count": len(channels),
         "max_direct": 3,
+        "knows_open": CAN_PULL,      # a missing contact is recognised here, not by Nexus
         "pins": [c.pin for c in channels],
     }))
 

@@ -7,7 +7,7 @@ import { toast } from '../link.svelte'
 import { api, note, type Step } from './store.svelte'
 
 export interface Monitor { id: string; name: string; primary: boolean; place: Place; wide: number; usual: string[] }
-interface Bar extends Layout { on: boolean; look: Look; screens: Record<string, Edge>; pins: Pin[]; city: string; tongue: string; tint: boolean; words: boolean; start_on: string; start_center: boolean; bare: boolean; win_key: boolean; clips: boolean; ask: boolean; cut: boolean; take: boolean; color: boolean; alt_tab: boolean; hide: boolean; levels: boolean; alone: boolean; gaps: boolean; snap: boolean; layouts: Record<string, string[]> }
+interface Bar extends Layout { on: boolean; look: Look; screens: Record<string, Edge>; pins: Pin[]; city: string; tongue: string; tint: boolean; words: boolean; start_on: string; start_center: boolean; bare: boolean; win_key: boolean; clips: boolean; ask: boolean; cut: boolean; take: boolean; color: boolean; alt_tab: boolean; desk_tab: boolean; hide: boolean; levels: boolean; alone: boolean; gaps: boolean; snap: boolean; layouts: Record<string, string[]> }
 type Some = Partial<Record<keyof Bar, unknown>>
 
 class Edited {
@@ -19,7 +19,7 @@ class Edited {
   why = $state('')
 }
 export const edited = new Edited()
-const shortcuts = ['win_key', 'clips', 'ask', 'cut', 'take', 'color', 'alt_tab']
+const shortcuts = ['win_key', 'clips', 'ask', 'cut', 'take', 'color', 'alt_tab', 'desk_tab']
 const tabs: Partial<Record<string, Edited['tab']>> = { ...Object.fromEntries(['screens', 'look', 'alone', 'hide', 'levels', 'tint', 'start_on', 'start_center', 'bare'].map((k) => [k, 'look'])), gaps: 'windows', snap: 'windows', layouts: 'windows' }
 /** Something isn't changed without its place being seen. */
 function show(key: string) {

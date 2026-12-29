@@ -74,6 +74,8 @@ pub struct Bar {
     pub color: Option<bool>,
     /// Alt+Tab shows the windows as the bar does.
     pub alt_tab: bool,
+    /// Win+Tab shows the desktops as the bar does.
+    pub desk_tab: bool,
     /// It goes away until the mouse reaches its edge.
     pub hide: bool,
     /// It shows for a moment what a physical fader moves.
@@ -141,6 +143,7 @@ impl Default for Bar {
             take: false,
             color: Some(false),
             alt_tab: false,
+            desk_tab: false,
             hide: false,
             levels: true,
             tint: false,

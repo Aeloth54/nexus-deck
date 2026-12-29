@@ -23,7 +23,7 @@
 
 ![Moving the volumes of the apps from the phone](.github/images/volumes.gif)
 
-The optional faders are a Raspberry Pi Pico with six potentiometers: Nexus uploads the firmware for you. If your board is mounted the other way round, **Studio → Audio and faders → Faders** counts them from the other side. A fader whose contact is lost for a moment, or while you push it sideways, does not change the volume. With the Nexus bar on, what you are moving appears next to it for a moment, also above a full screen window; you can turn it off in **Studio → Bar → Look**.
+The optional faders are a Raspberry Pi Pico with six potentiometers: Nexus uploads the firmware for you. If your board is mounted the other way round, **Studio → Audio and faders → Faders** counts them from the other side. A fader whose contact is lost for a moment, or while you push it sideways, does not change the volume: the Pico recognises it, and still follows the lever while you move it. This needs firmware 4.5, which you upload from the same page. With the Nexus bar on, what you are moving appears next to it for a moment, also above a full screen window; you can turn it off in **Studio → Bar → Look**.
 
 ![The levels of two faders shown under the bar while they move](.github/images/levels.png)
 
@@ -98,6 +98,8 @@ To notice the short words Nexus looks at the last 32 letters you type, only whil
 In **Studio → Scenes**, set the PC the way you like it, with the apps in their places, then save it as a scene. Starting it opens what's missing and puts every window back where it was; it can also set the volumes, the brightness, the wallpapers, the page of the deck and a scene of Home Assistant. Start it from the Studio, the bar, its search or a key of the deck.
 
 ![A scene with its windows on three screens](.github/images/scenes.png)
+
+With **Desktops** turned on, a scene also uses the virtual desktops of Windows: each window has its own, those missing are created, and you choose where it ends. Saving how the PC is now takes the windows of every desktop.
 
 For a browser you choose which sites to open: Nexus doesn't know the tabs that were open. If a window doesn't go to its place, Nexus says so. A scene can also start by itself: at a time, on the days you choose, or when you sign in to Windows. You can prepare one by hand too, dragging the windows on the small screens.
 
@@ -203,7 +205,13 @@ The windows as live previews, in the style of the bar: hold **Alt** and press **
 
 ![Moving two windows to another desktop and following them](.github/images/desktops.gif)
 
-The virtual desktops of Windows as numbers: click or turn the wheel to change, right click an app to move it to another one.
+The virtual desktops of Windows as numbers: click or turn the wheel to change.
+
+Click the number of the desktop you are on, or right click any of them, to see **all the desktops with their windows**, small and alive. With more screens it opens on all of them, and each one shows its own windows. Drag a window to another desktop, to another screen or on the **+** for a new desktop, click it to go there; desktops can be renamed and closed too. **Win+Tab** can open this view instead of the one of Windows: turn it on in **Studio → Tools**.
+
+![Three desktops on two screens, with a window dragged from one screen to the other](.github/images/desktops.png)
+
+From the bar, drag an app onto the number of a desktop to send its windows there. With a right click you also choose a single window, or a new desktop. Windows changes desktop on all the screens together.
 
 ### What you copied
 

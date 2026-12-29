@@ -171,6 +171,12 @@
           "markdownDescription": "Enables the bar_clips command without any pre-configured scope."
         },
         {
+          "description": "Enables the bar_desks command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-bar-desks",
+          "markdownDescription": "Enables the bar_desks command without any pre-configured scope."
+        },
+        {
           "description": "Enables the bar_do command without any pre-configured scope.",
           "type": "string",
           "const": "allow-bar-do",
@@ -279,6 +285,12 @@
           "markdownDescription": "Enables the bar_rename command without any pre-configured scope."
         },
         {
+          "description": "Enables the bar_rise command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-bar-rise",
+          "markdownDescription": "Enables the bar_rise command without any pre-configured scope."
+        },
+        {
           "description": "Enables the bar_settings command without any pre-configured scope.",
           "type": "string",
           "const": "allow-bar-settings",
@@ -331,6 +343,12 @@
           "type": "string",
           "const": "allow-bar-vpn",
           "markdownDescription": "Enables the bar_vpn command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the bar_wall command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-bar-wall",
+          "markdownDescription": "Enables the bar_wall command without any pre-configured scope."
         },
         {
           "description": "Enables the bar_wifi command without any pre-configured scope.",
@@ -421,6 +439,12 @@
           "type": "string",
           "const": "deny-bar-clips",
           "markdownDescription": "Denies the bar_clips command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the bar_desks command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-bar-desks",
+          "markdownDescription": "Denies the bar_desks command without any pre-configured scope."
         },
         {
           "description": "Denies the bar_do command without any pre-configured scope.",
@@ -531,6 +555,12 @@
           "markdownDescription": "Denies the bar_rename command without any pre-configured scope."
         },
         {
+          "description": "Denies the bar_rise command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-bar-rise",
+          "markdownDescription": "Denies the bar_rise command without any pre-configured scope."
+        },
+        {
           "description": "Denies the bar_settings command without any pre-configured scope.",
           "type": "string",
           "const": "deny-bar-settings",
@@ -583,6 +613,12 @@
           "type": "string",
           "const": "deny-bar-vpn",
           "markdownDescription": "Denies the bar_vpn command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the bar_wall command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-bar-wall",
+          "markdownDescription": "Denies the bar_wall command without any pre-configured scope."
         },
         {
           "description": "Denies the bar_wifi command without any pre-configured scope.",

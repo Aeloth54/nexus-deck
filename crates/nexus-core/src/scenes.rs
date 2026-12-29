@@ -89,9 +89,9 @@ impl Runner {
         all.iter().map(|m| (m.id.clone(), middle(m))).collect()
     }
 
-    async fn windows_now(&self) -> Result<Vec<(i64, Spot)>, ActionError> {
+    async fn windows_now(&self) -> Result<(Vec<(i64, Spot)>, Option<usize>), ActionError> {
         if self.apps.is_fake() {
-            return Ok(Vec::new());
+            return Ok((Vec::new(), None));
         }
         let monitors = self.screens.state().monitors;
         blocking(move || {
@@ -109,7 +109,7 @@ impl Runner {
     }
 
     async fn look_now(&self) -> Result<Before, ActionError> {
-        let windows = self.windows_now().await?;
+        let (windows, desk) = self.windows_now().await?;
         let mut lights = self.screens.lights.subscribe();
         if lights.borrow().is_empty() && !self.apps.is_fake() {
             // Nobody has asked them yet. Some monitors never answer.
@@ -132,6 +132,7 @@ impl Runner {
             lights: (!lights.is_empty())
                 .then(|| lights.into_iter().map(|(id, l)| (id, l.level)).collect()),
             walls: self.scenes.settings.borrow().screens.active.clone(),
+            desk,
             ..Scene::default()
         };
         let fake = self.apps.is_fake();
@@ -164,13 +165,19 @@ impl Runner {
             });
             let runner = self.clone();
             tokio::spawn(async move {
-                runner.place(vec![spot], at, false, turn).await;
+                runner.place(vec![spot], at, false, None, turn).await;
                 runner.over(turn);
             });
             return Ok(());
         }
         let turn = self.scenes.turn.fetch_add(1, Ordering::SeqCst) + 1;
-        let before = self.look_now().await?;
+        let mut before = self.look_now().await?;
+        if scene.desks().is_none() {
+            // The other desktops stay as they are, also when going back.
+            let here = before.scene.desk.take();
+            before.windows.retain(|(_, s)| s.desk == here);
+            before.windows.iter_mut().for_each(|(_, s)| s.desk = None);
+        }
         if self.old(turn) {
             return Ok(());
         }
@@ -212,7 +219,7 @@ impl Runner {
         let runner = self.clone();
         tokio::spawn(async move {
             tokio::join!(
-                runner.place(scene.windows.clone(), 0, scene.alone, turn),
+                runner.place(scene.windows.clone(), 0, scene.alone, scene.desk, turn),
                 runner.rest(&scene, turn),
             );
             runner.over(turn);
@@ -240,11 +247,17 @@ impl Runner {
         let windows = blocking(move || {
             old.own.iter().for_each(|w| windows::show(*w));
             for (window, spot) in old.windows.iter().rev() {
+                if let Some(desk) = spot.desk {
+                    windows::bring(*window, desk);
+                }
                 let on = screens.iter().find(|(id, _)| *id == spot.screen);
                 windows::put(*window, spot, on.map(|(_, at)| *at));
                 if spot.state != Shape::Away {
                     windows::raise(*window);
                 }
+            }
+            if let Some(desk) = old.scene.desk {
+                nexus_bar::desks::go(desk);
             }
         });
         let (windows, ()) = tokio::join!(windows, self.rest(&before.scene, turn));
@@ -261,8 +274,15 @@ impl Runner {
         }
     }
 
-    async fn place(&self, spots: Vec<Spot>, from: usize, alone: bool, turn: u64) {
-        if self.apps.is_fake() || (spots.is_empty() && !alone) {
+    async fn place(
+        &self,
+        spots: Vec<Spot>,
+        from: usize,
+        alone: bool,
+        last: Option<usize>,
+        turn: u64,
+    ) {
+        if self.apps.is_fake() || (spots.is_empty() && !alone && last.is_none()) {
             return;
         }
         let (scenes, screens) = (self.scenes.clone(), self.screens_now());
@@ -284,7 +304,7 @@ impl Runner {
                     }
                 });
             };
-            windows::arrange(&spots, &screens, alone, &mut told, &old);
+            windows::arrange(&spots, &screens, alone, last, &mut told, &old);
         });
         if let Err(e) = done.await {
             tracing::warn!("windows of a scene: {e}");

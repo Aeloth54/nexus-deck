@@ -8,6 +8,7 @@ use windows::Win32::Graphics::Dwm::{
     DwmQueryThumbnailSourceSize, DwmRegisterThumbnail, DwmUnregisterThumbnail,
     DwmUpdateThumbnailProperties,
 };
+use windows::Win32::UI::HiDpi::GetDpiForWindow;
 
 struct Small {
     bar: isize,
@@ -43,9 +44,8 @@ pub fn show(bar: isize, views: &[(i64, [f64; 4])]) {
             });
             Some(thumb)
         });
-        let Some((thumb, room)) = thumb.zip(Strip::inside(bar, *place)) else {
-            continue;
-        };
+        let Some(thumb) = thumb else { continue };
+        let room = Strip::inside(bar, *place).unwrap_or_else(|| pixels(bar, *place));
         // SAFETY: the structure lives for the whole call and says which parts of it count.
         unsafe {
             let size = DwmQueryThumbnailSourceSize(thumb).unwrap_or_default();
@@ -57,6 +57,19 @@ pub fn show(bar: isize, views: &[(i64, [f64; 4])]) {
             };
             let _ = DwmUpdateThumbnailProperties(thumb, &look);
         }
+    }
+}
+
+/// The same, in a window that isn't a strip.
+fn pixels(window: isize, [x, y, w, h]: [f64; 4]) -> RECT {
+    // SAFETY: no pointers; Windows also accepts windows already closed.
+    let dpi = unsafe { GetDpiForWindow(HWND(window as _)) }.max(96);
+    let n = |v: f64| (v * f64::from(dpi) / 96.0).round() as i32;
+    RECT {
+        left: n(x),
+        top: n(y),
+        right: n(x + w),
+        bottom: n(y + h),
     }
 }
 

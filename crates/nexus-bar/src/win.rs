@@ -1,5 +1,5 @@
 //! The Win key pressed alone, and Ctrl+Esc and Win+S, that do the same; Win+R, for a command; Win+V,
-//! for what was copied; Win+X, Win+A, Win+N, Win+T and Win+B, for what Windows has on its taskbar; Win+Q, for the selected text, and Win+Shift+Q, for a piece of the screen; Win+Shift+T and Win+Shift+C, for its text and its colors; Win+1 to Win+9, for the apps on the bar; Alt+Tab. Other keys stay with Windows.
+//! for what was copied; Win+X, Win+A, Win+N, Win+T and Win+B, for what Windows has on its taskbar; Win+Q, for the selected text, and Win+Shift+Q, for a piece of the screen; Win+Shift+T and Win+Shift+C, for its text and its colors; Win+Tab, for the desktops; Win+1 to Win+9, for the apps on the bar; Alt+Tab. Other keys stay with Windows.
 
 use std::sync::Mutex;
 use std::sync::PoisonError;
@@ -41,6 +41,8 @@ pub enum Wanted {
     Text,
     /// Win+Shift+C: a color of the screen.
     Color,
+    /// Win+Tab.
+    Desks,
     /// Win+1 is 0.
     App(usize),
     /// Alt+Tab, and again while Alt is held.
@@ -244,6 +246,7 @@ fn with_win(key: u32) -> Option<Wanted> {
         VK_R => Some(Wanted::Command),
         VK_V => Some(Wanted::Clips),
         VK_Q => Some(Wanted::Ask),
+        VK_TAB => Some(Wanted::Desks),
         VIRTUAL_KEY(n @ 0x31..=0x39) => Some(Wanted::App(usize::from(n - 0x31))),
         _ => None,
     }

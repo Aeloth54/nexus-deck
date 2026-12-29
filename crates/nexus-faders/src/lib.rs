@@ -142,6 +142,7 @@ fn channel<F: Fn(usize, u8)>(count: usize, moved: F) -> (Faders, Worker<F>) {
             status,
             install: None,
             steady: vec![Steady::default(); count],
+            knows_open: false,
         },
     )
 }
@@ -156,6 +157,9 @@ struct Packet {
     fw: String,
     count: Option<usize>,
     active: Option<bool>,
+    /// From firmware 4.3: it recognises a missing contact by itself.
+    #[serde(default)]
+    knows_open: bool,
 }
 
 struct Worker<F> {
@@ -168,6 +172,8 @@ struct Worker<F> {
     install: Option<Instant>,
     /// By the Pico's own numbers.
     steady: Vec<Steady>,
+    /// The Pico itself leaves out the values of a missing contact.
+    knows_open: bool,
 }
 
 impl<F: Fn(usize, u8)> Worker<F> {
@@ -399,11 +405,13 @@ impl<F: Fn(usize, u8)> Worker<F> {
             // During calibration the ends keep changing: the values mean nothing.
             if fader < self.count && value.is_finite() && !self.status.borrow().calibrating {
                 let value = (value.clamp(0.0, 1.0) * 100.0).round() as u8;
-                if let Some(value) = self.steady[fader].read(value, Instant::now()) {
+                if let Some(value) = self.steady[fader].read(value, self.knows_open, Instant::now())
+                {
                     self.place(fader, value);
                 }
             }
         } else if packet.kind == "init" {
+            self.knows_open = packet.knows_open;
             self.status.send_modify(|s| {
                 s.link = Link::Connected;
                 s.firmware.clone_from(&packet.fw);
@@ -541,6 +549,16 @@ mod tests {
         let (moves, status, _) = talk(3, &says, &[]);
         assert_eq!(moves, [(1, 20), (1, 22)]);
         assert_eq!(status.positions, [None, Some(22), None]);
+    }
+
+    #[test]
+    fn a_pico_that_recognises_a_missing_contact_is_believed_at_once() {
+        let says = [
+            "{\"type\": \"init\", \"fw\": \"4.3\", \"count\": 3, \"knows_open\": true}\n",
+            "{\"fader\": 1, \"value\": 0.2}\n{\"fader\": 1, \"value\": 1.0}\n{\"fader\": 1, \"value\": 0.4}\n",
+        ];
+        let (moves, ..) = talk(3, &says, &[]);
+        assert_eq!(moves, [(1, 20), (1, 100), (1, 40)]);
     }
 
     #[test]

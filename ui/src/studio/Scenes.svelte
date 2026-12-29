@@ -1,6 +1,6 @@
 <!-- Scenes: the PC as it was when they were saved, ready to come back with one click. -->
 <script lang="ts">
-  import { tick } from 'svelte'
+  import { tick, untrack } from 'svelte'
   import { locale, tr } from '../tr'
   import Icon from '../Icon.svelte'
   import { icons, wantIcon } from '../bar/host.svelte'
@@ -13,7 +13,7 @@
   import { scenes } from './kept.svelte'
   import ProgramPicker, { type Program } from './ProgramPicker.svelte'
   import Reading from './Reading.svelte'
-  import { empty, isBrowser, kept, shifted, sized, type Scene, type Spot } from './scenes'
+  import { desksOf, empty, isBrowser, kept, shifted, sized, spread, type Scene, type Spot } from './scenes'
   import { api, attempt, pageNames } from './store.svelte'
 
   read()
@@ -24,6 +24,8 @@
   let homes = $state(false)
   let busy = $state(false)
   let adding = $state(false)
+  /** The desktop on the map. */
+  let table = $state(0)
   /** The row whose values are open. */
   let values = $state('')
 
@@ -32,6 +34,14 @@
   const monitors = $derived(desk.now?.monitors ?? [])
   const box = $derived(around(monitors.map((m) => m.place)))
   const groups = $derived(desk.now?.settings.sets ?? [])
+  const uses = $derived(scene ? desksOf(scene) : 0)
+  const tables = $derived(Math.max(uses, table + 1))
+  const tableName = (at: number) => desk.now?.desks?.[at] || tr('Desktop {0}', `${at + 1}`)
+  const shows = $derived(scene?.id)
+  $effect(() => {
+    void shows
+    untrack(() => (table = scene?.desk ?? 0))
+  })
   $effect(() => scene?.windows.forEach((w) => wantIcon(w.path)))
   $effect(() => void (scene?.home && refresh()))
 
@@ -57,7 +67,7 @@
   }
   async function add() {
     const now = await look()
-    if (now) put({ ...empty(free(tr('New scene'))), windows: now.windows, audio: now.audio, lights: now.lights, walls: now.walls })
+    if (now) put({ ...empty(free(tr('New scene'))), windows: now.windows, desk: now.desk, audio: now.audio, lights: now.lights, walls: now.walls })
   }
   const copy = (s: Scene) => put({ ...($state.snapshot(s) as Scene), id: crypto.randomUUID(), name: free(tr('{0} copy', s.name)), at: null, days: [], boot: false })
   function context(e: MouseEvent, s: Scene) {
@@ -120,7 +130,7 @@
   }
 
   // --- The map
-  const onScreen = (m: Monitor) => scene!.windows.map((w, at) => ({ w, at })).filter(({ w }) => w.screen === m.id || (m.primary && !monitors.some((o) => o.id === w.screen)))
+  const onScreen = (m: Monitor) => scene!.windows.map((w, at) => ({ w, at })).filter(({ w }) => !uses || (w.desk ?? 0) === table).filter(({ w }) => w.screen === m.id || (m.primary && !monitors.some((o) => o.id === w.screen)))
   const area = (w: Spot) => (w.state === 'full' ? [0, 0, 1, 1] : w.part)
   /** Those that can't be seen on the map: small, or behind another one. */
   const hidden = $derived.by(() => {
@@ -149,7 +159,9 @@
   const tint = (w: Spot) => tints[[...(w.exe || w.path)].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7) % tints.length]
 
   // --- Moving them
-  let held: { at: number; x: number; y: number; w: number; h: number; size: boolean; part: Spot['part']; moved: boolean } | null = null
+  let held: { at: number; x: number; y: number; w: number; h: number; size: boolean; part: Spot['part']; moved: boolean; first: Pick<Spot, 'part' | 'state' | 'screen'> } | null = null
+  /** The desktop under the window that moves. */
+  let over = $state<number | null>(null)
   let dropped = false
   let map = $state<HTMLElement>()
   function grab(e: PointerEvent, at: number, size = false) {
@@ -157,7 +169,7 @@
     e.stopPropagation()
     const w = scene!.windows[at]
     const screen = (e.currentTarget as Element).closest('.glass')!.getBoundingClientRect()
-    held = { at, x: e.clientX, y: e.clientY, w: screen.width, h: screen.height, size, part: [...area(w)] as Spot['part'], moved: false }
+    held = { at, x: e.clientX, y: e.clientY, w: screen.width, h: screen.height, size, part: [...area(w)] as Spot['part'], moved: false, first: { part: [...w.part], state: w.state, screen: w.screen } }
   }
   function drag(e: PointerEvent) {
     if (!held) return
@@ -166,6 +178,9 @@
     const w = scene!.windows[held.at]
     held.moved = true
     picked = held.at
+    const tab = held.size ? undefined : document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-table]')
+    over = tab ? Number(tab.dataset.table) : null
+    if (over !== null) return void Object.assign(w, held.first)
     // One as big as the screen gets smaller, or there would be nowhere to move it.
     if (w.state === 'full' && !held.size) held.part = [near((held.x - glass(w).left) / held.w - 0.3), 0, 0.6, 0.6]
     w.state = 'normal'
@@ -189,12 +204,19 @@
   }
   function letGo() {
     if (held?.moved) {
+      if (over !== null) move(held.at, over)
+      over = null
       save()
       // The click of letting go doesn't choose anything.
       dropped = true
       setTimeout(() => (dropped = false))
     }
     held = null
+  }
+  /** To another desktop, that comes on the map with it. */
+  function move(at: number, to: number) {
+    scene!.windows[at].desk = to
+    table = to
   }
   function arrows(e: KeyboardEvent, at: number) {
     const by = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]
@@ -226,7 +248,7 @@
     const screen = (monitors.find((m) => m.primary) ?? monitors[0])?.id ?? ''
     // Each one a little further, or it would hide the one before.
     const step = (scene!.windows.length % 5) * 0.06
-    scene!.windows.unshift({ path: p.path, exe: p.exe, name: p.name, title: '', screen, part: [0.1 + step, 0.1 + step, 0.55, 0.6], state: 'normal', open: [], fresh: false })
+    scene!.windows.unshift({ path: p.path, exe: p.exe, name: p.name, title: '', screen, part: [0.1 + step, 0.1 + step, 0.55, 0.6], state: 'normal', open: [], fresh: false, desk: uses ? table : null })
     picked = null
     choose(0)
     save()
@@ -317,6 +339,14 @@
         <button disabled={busy} onclick={renew}><i class="fa-solid fa-camera"></i> {tr('Update to how it is now')}</button>
         <button class="main" onclick={() => start(scene.id)}><i class="fa-solid fa-play"></i> {tr('Start#scene')}</button>
       </div>
+      {#if uses}
+        <div class="tables" role="group" aria-label={tr('Desktops#virtual')}>
+          {#each { length: tables } as _, at (at)}
+            <button class={{ over: over === at }} aria-pressed={table === at} data-table={at} onclick={() => { table = at; picked = null }}>{tableName(at)}{#if scene.windows.some((w) => (w.desk ?? 0) === at)}<b>{scene.windows.filter((w) => (w.desk ?? 0) === at).length}</b>{/if}</button>
+          {/each}
+          {#if tables < 10}<button class={{ over: over === tables }} data-table={tables} onclick={() => { table = tables; picked = null }} aria-label={tr('New desktop')} title={tr('New desktop')}><i class="fa-solid fa-plus"></i></button>{/if}
+        </div>
+      {/if}
       {#if monitors.length}
         <div class="desk" bind:this={map} style:aspect-ratio="{box.w} / {box.h}" style:width="min(100%, 900px, {Math.round((250 * box.w) / box.h)}px)">
           {#each monitors as m (m.id)}
@@ -343,7 +373,7 @@
           {/each}
         </div>
       {/if}
-      <p>{scene.windows.length ? tr('Drag the windows where you want them, or click one to choose what it opens.') : tr('This scene moves no windows. Add an app to give it a place.')}</p>
+      <p>{scene.windows.length ? uses ? tr('Drag the windows where you want them, also on the name of another desktop. The desktops that are missing are created.') : tr('Drag the windows where you want them, or click one to choose what it opens.') : tr('This scene moves no windows. Add an app to give it a place.')}</p>
     </article>
 
     <div class="under">
@@ -377,6 +407,13 @@
         {/if}
         {@render row('fa-house', tr('Home'), scene.home ? (house.list.find((e) => e.id === scene.home)?.name ?? scene.home) : tr('A scene or a script of Home Assistant'), !!scene.home, (on) => toggle('home', on))}
         {@render row('fa-window-minimize', tr('Hide the other windows'), tr('Those that aren’t in the scene are minimized, not closed'), scene.alone, (on) => { scene.alone = on; save() })}
+        {@render row('fa-clone', tr('Desktops#virtual'), uses ? tr('Each window has its own desktop') : tr('The windows go to the desktop you are on'), uses > 0, (on) => { spread(scene, on); table = scene.desk ?? 0; save() })}
+        {#if uses}
+          <div class="part"><select value={scene.desk ?? ''} onchange={(e) => { const at = e.currentTarget.value; scene.desk = at === '' ? null : +at; save() }} aria-label={tr('Where it ends')}>
+            {#each { length: tables } as _, at (at)}<option value={at}>{tr('It ends on {0}', tableName(at))}</option>{/each}
+            <option value="">{tr('It leaves you on the desktop you are on')}</option>
+          </select></div>
+        {/if}
         {@render row('fa-clock', tr('At a time'), scene.at ? tr('It starts by itself, if the PC is on') : tr('It starts only when you ask'), !!scene.at, (on) => { scene.at = on ? '20:00' : null; save() })}
         {#if scene.at}
           <div class="part days">
@@ -409,6 +446,10 @@
           {/if}
           <span>{tr('How it is')}</span>
           <select value={spot.state} onchange={(e) => { spot.state = e.currentTarget.value as Spot['state']; save() }} aria-label={tr('How it is')}>{#each shapes as [state, name] (state)}<option value={state}>{name}</option>{/each}</select>
+          {#if uses}
+            <span>{tr('Its desktop')}</span>
+            <select value={spot.desk ?? 0} onchange={(e) => { move(picked!, +e.currentTarget.value); save() }} aria-label={tr('Its desktop')}>{#each { length: Math.min(10, tables + 1) } as _, at (at)}<option value={at}>{tableName(at)}</option>{/each}</select>
+          {/if}
           <span>{tr('If it’s already open')}</span>
           <div class="tabs">
             <button aria-pressed={!spot.fresh} onclick={() => { spot.fresh = false; save() }}>{tr('Moves it')}</button>
@@ -454,6 +495,11 @@
   .map button.face { width: 40px; padding: 0; font-size: 17px; }
   .map p { font-size: 13px; }
   .desk { position: relative; margin-bottom: 20px; }
+  .tables { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
+  .tables button { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 13px; font-size: 13px; }
+  .tables [aria-pressed='true'] { background: var(--s3); font-weight: 600; }
+  .tables b { min-width: 18px; color: var(--dim); font-weight: 500; }
+  .tables .over { box-shadow: 0 0 0 2px var(--gold); }
   .screen { position: absolute; padding: 0 3px; }
   .screen > .glass { position: relative; width: 100%; height: 100%; overflow: hidden; border-radius: 7px; background: var(--s2); border: 4px solid var(--s3); }
   .screen > small { display: block; margin-top: 4px; text-align: center; font-size: 12px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

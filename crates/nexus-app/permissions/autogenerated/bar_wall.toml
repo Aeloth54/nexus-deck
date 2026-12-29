@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-bar-wall"
+description = "Enables the bar_wall command without any pre-configured scope."
+commands.allow = ["bar_wall"]
+
+[[permission]]
+identifier = "deny-bar-wall"
+description = "Denies the bar_wall command without any pre-configured scope."
+commands.deny = ["bar_wall"]

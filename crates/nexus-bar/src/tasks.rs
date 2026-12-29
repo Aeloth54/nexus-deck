@@ -1,5 +1,6 @@
 //! The windows a taskbar shows, and what is done with them.
 
+use crate::desks;
 use serde::Serialize;
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
@@ -9,7 +10,7 @@ use std::time::Duration;
 use windows::Win32::Foundation::{
     CloseHandle, ERROR_SUCCESS, FILETIME, HWND, LPARAM, LRESULT, POINT, PROPERTYKEY, RECT, WPARAM,
 };
-use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
+use windows::Win32::Graphics::Dwm::{DWM_CLOAKED_SHELL, DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
 };
@@ -49,6 +50,9 @@ pub struct Task {
     /// The middle of the window, minimized or not, to know which screen it's on.
     #[serde(skip)]
     pub at: (i32, i32),
+    /// Only from `every`: its desktop, if it's on one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub desk: Option<usize>,
 }
 
 static DIRTY: AtomicBool = AtomicBool::new(true);
@@ -162,7 +166,7 @@ pub fn watch(mut changed: impl FnMut(Vec<Task>) + Send + 'static) {
                 std::thread::sleep(Duration::from_millis(40));
             }
             DIRTY.store(false, Ordering::Relaxed);
-            let now = known.look();
+            let now = known.look(here());
             if sent.as_ref() != Some(&now) {
                 sent = Some(now.clone());
                 changed(now);
@@ -189,11 +193,54 @@ pub fn show_above(window: isize, [x, y, w, h]: [i32; 4]) {
     };
 }
 
+/// Puts a window of Nexus above everything, there. Windows doesn't count it among those of the apps, so
+/// it's on every desktop. `seen`: it also shows it.
+pub fn cover(window: isize, [x, y, w, h]: [i32; 4], seen: bool) {
+    let window = HWND(window as *mut _);
+    let flags = SWP_NOACTIVATE | if seen { SWP_SHOWWINDOW } else { SWP_NOZORDER };
+    // SAFETY: no pointers; Windows also accepts windows already closed.
+    unsafe {
+        let style = GetWindowLongPtrW(window, GWL_EXSTYLE) | WS_EX_TOOLWINDOW.0 as isize;
+        SetWindowLongPtrW(window, GWL_EXSTYLE, style & !(WS_EX_APPWINDOW.0 as isize));
+        // On a screen with other points per pixel it would change its size by itself: it's asked again.
+        for _ in 0..2 {
+            let _ = SetWindowPos(window, Some(HWND_TOPMOST), x, y, w, h, flags);
+        }
+    }
+}
+
 /// The open windows now, for who doesn't follow them. It blocks.
 pub fn list() -> Vec<Task> {
     // SAFETY: no pointers. If the thread is already set up another way that's fine too.
     let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
-    Known::default().look()
+    Known::default().look(here())
+}
+
+/// Those on the other desktops too, each with its own.
+pub fn every() -> Vec<Task> {
+    let map = desks::Map::read();
+    let mut all = windows_now();
+    all.retain(|w| match hidden(*w) {
+        0 => is_task(*w),
+        // Asleep, an app of the store is hidden in the same way, but it's on the desktop of now or on none.
+        DWM_CLOAKED_SHELL => {
+            pid_of(*w) != std::process::id()
+                && shows(*w)
+                && map.of(*w).is_some_and(|at| at != map.now)
+        }
+        _ => false,
+    });
+    let mut tasks = Known::default().look(all);
+    for task in &mut tasks {
+        task.desk = map.of(handle(task.id));
+    }
+    tasks
+}
+
+fn here() -> Vec<HWND> {
+    let mut all = windows_now();
+    all.retain(|w| is_task(*w));
+    all
 }
 
 #[derive(Clone)]
@@ -214,9 +261,7 @@ struct Known {
 }
 
 impl Known {
-    fn look(&mut self) -> Vec<Task> {
-        let mut all = windows_now();
-        all.retain(|w| is_task(*w));
+    fn look(&mut self, mut all: Vec<HWND>) -> Vec<Task> {
         // The first time the order is that of the programs, or it would change with every start.
         if self.order.is_empty() {
             all.sort_by_key(|w| std::cmp::Reverse((started(pid_of(*w)), w.0 as isize)));
@@ -263,6 +308,7 @@ impl Known {
                     // SAFETY: as above.
                     away: unsafe { IsIconic(handle) }.as_bool(),
                     at: middle(handle),
+                    desk: None,
                 })
             })
             .collect()
@@ -324,8 +370,7 @@ pub fn used(id: i64) {
 
 /// The open windows, from the last one used. The first is the one in front, if there is one.
 pub fn recent() -> (Vec<i64>, bool) {
-    let mut all = windows_now();
-    all.retain(|w| is_task(*w));
+    let mut all = here();
     // SAFETY: no arguments; Windows also accepts windows already closed.
     let front = unsafe { GetAncestor(GetForegroundWindow(), GA_ROOTOWNER) };
     let used = USED.lock().unwrap_or_else(PoisonError::into_inner);
@@ -400,8 +445,22 @@ pub(crate) fn is_task(window: HWND) -> bool {
 
 /// The same, for the windows of this program too.
 pub(crate) fn is_app(window: HWND) -> bool {
-    // SAFETY: Windows also accepts windows already closed and answers no; `cloaked` declares its
-    // size.
+    hidden(window) == 0 && shows(window)
+}
+
+/// How Windows hides it: on another desktop, or an app of the store asleep.
+fn hidden(window: HWND) -> u32 {
+    let mut cloaked = 0u32;
+    let size = size_of::<u32>() as u32;
+    // SAFETY: `cloaked` declares its size.
+    let _ =
+        unsafe { DwmGetWindowAttribute(window, DWMWA_CLOAKED, (&raw mut cloaked).cast(), size) };
+    cloaked
+}
+
+/// Whether a taskbar would show it, if it weren't hidden.
+fn shows(window: HWND) -> bool {
+    // SAFETY: Windows also accepts windows already closed and answers no.
     unsafe {
         if !IsWindowVisible(window).as_bool() || GetWindowTextLengthW(window) == 0 {
             return false;
@@ -412,11 +471,7 @@ pub(crate) fn is_app(window: HWND) -> bool {
         if style & WS_EX_APPWINDOW.0 == 0 && (owned || tool) {
             return false;
         }
-        // On another desktop, or an app of the store asleep.
-        let mut cloaked = 0u32;
-        let size = size_of::<u32>() as u32;
-        let _ = DwmGetWindowAttribute(window, DWMWA_CLOAKED, (&raw mut cloaked).cast(), size);
-        cloaked == 0 && class_of(window) != "Progman"
+        class_of(window) != "Progman"
     }
 }
 
@@ -847,7 +902,7 @@ mod tests {
 
     #[test]
     fn open_windows_have_an_app() {
-        for task in Known::default().look() {
+        for task in Known::default().look(here()) {
             assert!(!task.title.is_empty() && !task.path.is_empty() && !task.name.is_empty());
         }
     }

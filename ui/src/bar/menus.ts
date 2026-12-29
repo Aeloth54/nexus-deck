@@ -1,7 +1,7 @@
 // The menus of the right click on what is on the bar: what Windows has in the same place.
 import { tr } from '../tr'
 import { divider, type Item } from './Context.svelte'
-import { act, chooseShell, known, rename, type MenuItem, type Power, type Task } from './host.svelte'
+import { act, bar, chooseShell, deskName, known, rename, type MenuItem, type Power, type Task } from './host.svelte'
 
 const open = (path: string) => () => act({ t: 'launch', path })
 const run = (text: string, admin = false) => () => act({ t: 'run', text, admin })
@@ -79,7 +79,21 @@ export const ofWindow = (task: Task): Item[] => {
   return [
     one('fa-window-restore', tr('Restore#window'), 'restore'), one('fa-up-down-left-right', tr('Move#window'), 'move', task.away), one('fa-up-right-and-down-left-from-center', tr('Size#window'), 'size', task.away),
     one('fa-window-minimize', tr('Minimize'), 'minimize', task.away), one('fa-window-maximize', tr('Maximize'), 'maximize'), divider,
+    ...(bar.sends ? [{ icon: 'fa-clone', name: tr('Move to another desktop'), items: ofDesks([task]) }] : []),
     { icon: 'fa-xmark', name: tr('Close#window'), run: () => act({ t: 'close', id: task.id }) }, ending(task),
+  ]
+}
+/** Windows of an app to another desktop, one or all. */
+export const ofDesks = (tasks: Task[]): Item[] => {
+  const to = (ids: number[]): Item[] => [
+    ...bar.desks.names.flatMap((_, at) => (at === bar.desks.now ? [] : [{ icon: 'fa-clone', name: deskName(at), run: () => act({ t: 'send', ids, at }) }])),
+    { icon: 'fa-plus', name: tr('New desktop'), run: () => act({ t: 'send', ids, at: null }) },
+  ]
+  if (tasks.length === 1) return to([tasks[0].id])
+  return [
+    ...to(tasks.map((t) => t.id)).map((item, i, all) => ({ ...item, name: i < all.length - 1 ? tr('All to {0}', item.name) : tr('All to a new desktop') })),
+    divider,
+    ...tasks.map((t): Item => ({ icon: 'fa-window-maximize', name: t.title, items: to([t.id]) })),
   ]
 }
 /** For the programs that don't answer any more. */
