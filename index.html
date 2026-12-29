@@ -26,8 +26,8 @@
 <script>if (navigator.language.startsWith('it') && !document.referrer.startsWith(location.origin)) location.replace('it/' + location.hash)</script>
 <style>
 /* Icons: Font Awesome Free, SIL OFL 1.1, https://fontawesome.com/license/free */
-@font-face { font-family: Icons; src: url(img/dcf921ab47.woff2) format('woff2'); font-weight: 900; }
-@font-face { font-family: Brands; src: url(img/69692a30d3.woff2) format('woff2'); }
+@font-face { font-family: Icons; src: url(img/17ddc68dbc.woff2) format('woff2'); font-weight: 900; }
+@font-face { font-family: Brands; src: url(img/62fa3e17af.woff2) format('woff2'); }
 :root {
   --bg: #0a0c10; --s1: #13161c; --s2: #1b1f27; --s3: #262b35; --tx: #e9ecf1; --dim: #a0a9b8; --blue: #6fb4f8; --gold: #dcb86f;
   --edge: max(20px, calc((100vw - 1180px) / 2));
@@ -208,10 +208,10 @@ footer p { flex-basis: 100%; max-width: 90ch; }
     <h1>Your old phone runs your PC</h1>
     <p class="say">Nexus turns an Android phone into a control deck for Windows: apps, volumes, home and wallpapers under your fingers. And it gives the PC a new taskbar and a new search.</p>
     <div class="more">
-      <a class="get" href="https://github.com/Aeloth54/nexus-deck/releases/download/v0.1.89/Nexus_0.1.89_x64-setup.exe"><i>&#xf019;</i><span>Download for Windows</span></a>
+      <a class="get" href="https://github.com/Aeloth54/nexus-deck/releases/download/v0.1.94/Nexus_0.1.94_x64-setup.exe"><i>&#xf019;</i><span>Download for Windows</span></a>
       <a href="https://github.com/Aeloth54/nexus-deck">See the code</a>
     </div>
-    <p class="small">Version 0.1.89, 8 MB, Windows 10 and 11. Free and open source, no account. The PC installs the app on the phone.</p>
+    <p class="small">Version 0.1.94, 8 MB, Windows 10 and 11. Free and open source, no account. The PC installs the app on the phone.</p>
   </div>
   <div>
     <div class="phone"><div class="deck">
@@ -261,6 +261,7 @@ footer p { flex-basis: 100%; max-width: 90ch; }
     <li><button aria-expanded="false">A Start menu</button><div><p>Pinned apps and groups, the last files and every app. A right click has the entries of Windows, such as Run as administrator.</p><img src="img/8f05c9bdb5.webp" alt="The Start menu of Nexus with pinned apps and the last files" loading="lazy"></div></li>
     <li><button aria-expanded="false">A search that finds everything</button><div><p>Press Win and write: apps, files on every disk, sums, conversions and commands.</p><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/3494c935cd.webp"><img src="img/9b7dea536c.webp" alt="Searching the PC for a sum, a conversion, files and a command" loading="lazy"></picture></div></li>
     <li><button aria-expanded="false">A place for every window</button><div><p>Drag a window to the top and choose where it goes.</p><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/d2fe439261.webp"><img src="img/9c0eb19110.webp" alt="Dragging windows to the top of the screen to place them side by side" loading="lazy"></picture></div></li>
+    <li><button aria-expanded="false">All the desktops, on every screen</button><div><p>Win+Tab shows the desktops of Windows with their windows. Drag one to another desktop or to another screen.</p><img src="img/50172c0aa4.webp" alt="Three Windows desktops on two screens, with a window dragged from one to the other" loading="lazy"></div></li>
     <li><button aria-expanded="false">Widgets on the desktop</button><div><p>Clocks, notes, weather, music, appointments and the wave of the sound, below the icons and with the look you want. A right click moves and changes them.</p><img src="img/d169db1463.webp" alt="Windows desktop with a clock, CPU, GPU and RAM meters, a note, appointments and an audio wave" loading="lazy"></div></li>
     <li><button aria-expanded="false">Previews of the windows</button><div><p>Stop on an app to see its windows, small and moving.</p><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/22806aec2e.webp"><img src="img/9eb914bc72.webp" alt="Live previews of the windows of an app above the bar" loading="lazy"></picture></div></li>
     <li><button aria-expanded="false">What you copied</button><div><p>Win+V opens the last 60 texts and pictures. They stay in memory, never on disk.</p><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/9cfd791d6b.webp"><img src="img/f252331872.webp" alt="Clipboard history: finding and pasting copied texts and pictures" loading="lazy"></picture></div></li>
@@ -299,7 +300,7 @@ footer p { flex-basis: 100%; max-width: 90ch; }
 
 <section id="faders">
   <h2>Real faders, if you like building things</h2>
-  <p class="lead">A Raspberry Pi Pico and six potentiometers: Nexus uploads the firmware. Move a lever and you see under the bar what you are changing.</p>
+  <p class="lead">A Raspberry Pi Pico and six potentiometers: Nexus uploads the firmware. Move a lever and you see under the bar what you are changing. If a contact is lost for a moment, the volume doesn’t jump.</p>
   <img class="scene" src="img/71a13af40d.webp" alt="The levels of music and microphone under the Nexus bar" loading="lazy">
 </section>
 
@@ -355,7 +356,7 @@ footer p { flex-basis: 100%; max-width: 90ch; }
 <div class="end">
   <h2>Got an old phone in a drawer?</h2>
   <div class="more">
-    <a class="get" href="https://github.com/Aeloth54/nexus-deck/releases/download/v0.1.89/Nexus_0.1.89_x64-setup.exe"><i>&#xf019;</i><span>Download for Windows</span></a>
+    <a class="get" href="https://github.com/Aeloth54/nexus-deck/releases/download/v0.1.94/Nexus_0.1.94_x64-setup.exe"><i>&#xf019;</i><span>Download for Windows</span></a>
     <a href="https://github.com/Aeloth54/nexus-deck/releases/latest/download/Nexus.apk">Only the Android app</a>
   </div>
   <footer>

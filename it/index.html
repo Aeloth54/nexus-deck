@@ -26,8 +26,8 @@
 
 <style>
 /* Icons: Font Awesome Free, SIL OFL 1.1, https://fontawesome.com/license/free */
-@font-face { font-family: Icons; src: url(../img/dcf921ab47.woff2) format('woff2'); font-weight: 900; }
-@font-face { font-family: Brands; src: url(../img/69692a30d3.woff2) format('woff2'); }
+@font-face { font-family: Icons; src: url(../img/17ddc68dbc.woff2) format('woff2'); font-weight: 900; }
+@font-face { font-family: Brands; src: url(../img/62fa3e17af.woff2) format('woff2'); }
 :root {
   --bg: #0a0c10; --s1: #13161c; --s2: #1b1f27; --s3: #262b35; --tx: #e9ecf1; --dim: #a0a9b8; --blue: #6fb4f8; --gold: #dcb86f;
   --edge: max(20px, calc((100vw - 1180px) / 2));
@@ -208,10 +208,10 @@ footer p { flex-basis: 100%; max-width: 90ch; }
     <h1>Il tuo vecchio telefono comanda il PC</h1>
     <p class="say">Nexus trasforma un telefono Android in una plancia per Windows: app, volumi, casa e sfondi a portata di dito. E dà al PC una barra e una ricerca nuove.</p>
     <div class="more">
-      <a class="get" href="https://github.com/Aeloth54/nexus-deck/releases/download/v0.1.89/Nexus_0.1.89_x64-setup.exe"><i>&#xf019;</i><span>Scarica per Windows</span></a>
+      <a class="get" href="https://github.com/Aeloth54/nexus-deck/releases/download/v0.1.94/Nexus_0.1.94_x64-setup.exe"><i>&#xf019;</i><span>Scarica per Windows</span></a>
       <a href="https://github.com/Aeloth54/nexus-deck">Guarda il codice</a>
     </div>
-    <p class="small">Versione 0.1.89, 8 MB, Windows 10 e 11. Gratis e open source, senza account. L’app per il telefono la installa il PC.</p>
+    <p class="small">Versione 0.1.94, 8 MB, Windows 10 e 11. Gratis e open source, senza account. L’app per il telefono la installa il PC.</p>
   </div>
   <div>
     <div class="phone"><div class="deck">
@@ -261,6 +261,7 @@ footer p { flex-basis: 100%; max-width: 90ch; }
     <li><button aria-expanded="false">Un menu Start</button><div><p>App fissate e gruppi, ultimi file e tutte le app. Il clic destro dà le voci di Windows, come Esegui come amministratore.</p><img src="../img/12dd1b28be.webp" alt="Il menu Start di Nexus con le app fissate e gli ultimi file" loading="lazy"></div></li>
     <li><button aria-expanded="false">Una ricerca che trova tutto</button><div><p>Premi Win e scrivi: app, file su ogni disco, calcoli, conversioni e comandi.</p><picture><source media="(prefers-reduced-motion: reduce)" srcset="../img/3494c935cd.webp"><img src="../img/9b7dea536c.webp" alt="Ricerca sul PC di un calcolo, una conversione, dei file e un comando" loading="lazy"></picture></div></li>
     <li><button aria-expanded="false">Un posto per ogni finestra</button><div><p>Trascina una finestra in alto e scegli dove metterla.</p><picture><source media="(prefers-reduced-motion: reduce)" srcset="../img/d2fe439261.webp"><img src="../img/9c0eb19110.webp" alt="Finestre trascinate in alto per affiancarle sullo schermo" loading="lazy"></picture></div></li>
+    <li><button aria-expanded="false">Tutti i desktop, su ogni schermo</button><div><p>Win+Tab mostra i desktop di Windows con le loro finestre. Trascinane una su un altro desktop o su un altro schermo.</p><img src="../img/cd1ed8875a.webp" alt="Tre desktop di Windows su due schermi, con una finestra trascinata da uno all’altro" loading="lazy"></div></li>
     <li><button aria-expanded="false">Widget sul desktop</button><div><p>Orologi, note, meteo, musica, impegni e l’onda dell’audio, sotto le icone e con l’aspetto che vuoi. Il clic destro li sposta e li cambia.</p><img src="../img/b484851fbb.webp" alt="Desktop di Windows con orologio, uso di CPU, GPU e RAM, una nota, impegni e onda dell’audio" loading="lazy"></div></li>
     <li><button aria-expanded="false">Anteprime delle finestre</button><div><p>Fermati su un’app per vedere le sue finestre, piccole e in movimento.</p><picture><source media="(prefers-reduced-motion: reduce)" srcset="../img/22806aec2e.webp"><img src="../img/9eb914bc72.webp" alt="Anteprime vive delle finestre di un’app dalla barra" loading="lazy"></picture></div></li>
     <li><button aria-expanded="false">Quello che hai copiato</button><div><p>Win+V apre gli ultimi 60 testi e immagini. Restano in memoria, mai su disco.</p><picture><source media="(prefers-reduced-motion: reduce)" srcset="../img/9cfd791d6b.webp"><img src="../img/f252331872.webp" alt="Storico degli appunti: testi e immagini copiati da ritrovare e incollare" loading="lazy"></picture></div></li>
@@ -299,7 +300,7 @@ footer p { flex-basis: 100%; max-width: 90ch; }
 
 <section id="faders">
   <h2>Fader veri, se ti piace costruire</h2>
-  <p class="lead">Un Raspberry Pi Pico e sei potenziometri: il firmware lo carica Nexus. Muovi una leva e sotto la barra vedi che cosa stai cambiando.</p>
+  <p class="lead">Un Raspberry Pi Pico e sei potenziometri: il firmware lo carica Nexus. Muovi una leva e sotto la barra vedi che cosa stai cambiando. Se un contatto manca per un attimo, il volume non salta.</p>
   <img class="scene" src="../img/4ceca4b112.webp" alt="I livelli di musica e microfono sotto la barra di Nexus" loading="lazy">
 </section>
 
@@ -355,7 +356,7 @@ footer p { flex-basis: 100%; max-width: 90ch; }
 <div class="end">
   <h2>Hai un vecchio telefono nel cassetto?</h2>
   <div class="more">
-    <a class="get" href="https://github.com/Aeloth54/nexus-deck/releases/download/v0.1.89/Nexus_0.1.89_x64-setup.exe"><i>&#xf019;</i><span>Scarica per Windows</span></a>
+    <a class="get" href="https://github.com/Aeloth54/nexus-deck/releases/download/v0.1.94/Nexus_0.1.94_x64-setup.exe"><i>&#xf019;</i><span>Scarica per Windows</span></a>
     <a href="https://github.com/Aeloth54/nexus-deck/releases/latest/download/Nexus.apk">Solo l’app Android</a>
   </div>
   <footer>
