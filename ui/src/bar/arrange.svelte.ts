@@ -60,6 +60,9 @@ export class Arranger {
     this.held = ''
     this.layout = null
   }
+  add(id: string, zone: (typeof ZONES)[number]) {
+    this.#about.save(moved(this.#copy(), id, zone, id === 'start' ? 0 : undefined))
+  }
   remove(id: string) {
     this.#about.save(moved(this.#copy(), id))
   }

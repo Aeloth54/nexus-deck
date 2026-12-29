@@ -83,7 +83,7 @@
   .strip:hover { background: none; }
   .busy, .busy .strip { cursor: grabbing; }
   .strip i { position: absolute; border-radius: 3px; background: var(--gold); }
-  .strip:hover i, .busy .strip i { box-shadow: 0 0 0 2px rgb(220 181 102 / 0.35); }
+  .strip:hover i, .busy .strip i { box-shadow: 0 0 0 2px color-mix(in srgb, var(--gold) 35%, transparent); }
   .strip:focus-visible { outline: none; }
   .strip:focus-visible i { outline: 2px solid var(--blue); outline-offset: 1px; }
   .top { inset: 0 0 auto; height: 22px; }

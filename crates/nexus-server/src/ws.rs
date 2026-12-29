@@ -106,6 +106,10 @@ enum FromDeck {
     },
     /// The brightness of the monitors is on screen: their keys may have changed it.
     Lights,
+    /// The PC plays from there.
+    Output {
+        id: String,
+    },
     /// The deck was dark with the PC, and someone touched it.
     Wake,
     /// A question for the AI. `n` comes back with every piece of the answer; `fresh`: it has
@@ -162,6 +166,10 @@ enum FromDeck {
     },
     Count {
         n: usize,
+    },
+    /// The order of the faders.
+    Flip {
+        on: bool,
     },
     Calibrate {
         step: Step,
@@ -302,6 +310,15 @@ enum ToDeck<'a> {
     Audio {
         output: Option<&'a str>,
         mic: Option<&'a str>,
+        /// Id and name of each output: only the screens of the PC choose one.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        outputs: Option<&'a [(String, String)]>,
+    },
+    /// The colors to wear.
+    Theme(&'a nexus_core::theme::Worn),
+    /// Of the weather, where no other one is chosen.
+    City {
+        name: &'a str,
     },
     Faders {
         link: &'static str,
@@ -311,6 +328,7 @@ enum ToDeck<'a> {
         bundled: &'static str,
         flash: Option<&'a nexus_faders::Flash>,
         faders: Vec<FaderView<'a>>,
+        flipped: bool,
         choices: &'a [view::Choice],
     },
     Mixer {
@@ -900,6 +918,7 @@ impl Session<'_> {
         let (mut scene, mut page) = (desk.scene_run(), desk.scene_page());
         let mut scenes_due = true;
         let mut sent_scenes = String::new();
+        let mut sent_city: Option<String> = None;
         let mut sent_power = String::new();
         let mut sent_lights = Levels::default();
         let mut sent_live = Live::default();
@@ -909,6 +928,8 @@ impl Session<'_> {
         let (mut links, mut version) = (desk.links.subscribe(), desk.version());
         let (mut links_due, mut links_all) = (true, true);
         let mut sent_links = Links::default();
+        let mut theme = desk.theme();
+        theme.mark_changed();
         let mut beat = interval(BEAT);
         let mut heard = Instant::now();
         let mut hours = self.app.hours.today();
@@ -925,6 +946,10 @@ impl Session<'_> {
                             send(socket, &ToDeck::Parcel { id, what }).await?;
                         }
                     }
+                }
+                Ok(()) = theme.changed() => {
+                    let now = theme.borrow_and_update().clone();
+                    send(socket, &ToDeck::Theme(&now)).await?;
                 }
                 Ok(()) = hours.changed() => {
                     let today = hours.borrow_and_update().clone();
@@ -1074,6 +1099,11 @@ impl Session<'_> {
                         faders_due |= sent_lights.len() != now.len();
                         sent_lights = now;
                     }
+                    let city = settings.borrow().bar.city.clone();
+                    if sent_city.as_ref() != Some(&city) {
+                        send(socket, &ToDeck::City { name: &city }).await?;
+                        sent_city = Some(city);
+                    }
                     if std::mem::take(&mut links_due) {
                         let now = links.borrow_and_update().clone();
                         let old = (!std::mem::take(&mut links_all)).then_some(&sent_links);
@@ -1109,7 +1139,10 @@ impl Session<'_> {
                     }
                     if faders_changed && self.studio {
                         let status = faders.borrow_and_update().clone();
-                        let assigned = settings.borrow_and_update().faders.clone();
+                        let (assigned, flipped) = {
+                            let now = settings.borrow_and_update();
+                            (now.faders.clone(), now.faders_flipped)
+                        };
                         let list = assigned.iter().enumerate().map(|(i, target)| FaderView {
                             target,
                             v: status.positions.get(i).copied().flatten(),
@@ -1126,6 +1159,7 @@ impl Session<'_> {
                             bundled: nexus_faders::flash::version(),
                             flash: status.flash.as_ref(),
                             faders: list.collect(),
+                            flipped,
                             choices: &choices,
                         }).await?;
                     }
@@ -1436,6 +1470,9 @@ impl Session<'_> {
                 });
             }
             FromDeck::Lights => desk.screens.lights.look(),
+            // The phone goes from one to the next with its own button.
+            FromDeck::Output { id } if self.studio => desk.audio.use_output(&id),
+            FromDeck::Output { .. } => {}
             FromDeck::Wake => desk.screens.power.wake(),
             FromDeck::Ask { n, text, fresh } => self.ask(n, &text, fresh),
             FromDeck::Hush => self.answering.abort_all(),
@@ -1495,6 +1532,7 @@ impl Session<'_> {
             FromDeck::Black { screen, on } => return saved(desk.set_black(&screen, on)),
             FromDeck::Turned => desk.screens.dark.look(),
             FromDeck::Count { n } => return saved(desk.set_count(n)),
+            FromDeck::Flip { on } => return saved(desk.flip_faders(on)),
             FromDeck::Calibrate { step } => {
                 self.calibrating = step == Step::Start;
                 desk.faders.calibrate(match step {
@@ -1814,10 +1852,15 @@ async fn send_audio(
             .await?;
         }
     }
-    if old.is_none_or(|o| (&o.output, &o.mic) != (&now.output, &now.mic)) {
+    let shown = |s: &State| {
+        let outputs = all.then(|| s.outputs.clone());
+        (s.output.clone(), s.mic.clone(), outputs)
+    };
+    if old.is_none_or(|o| shown(o) != shown(now)) {
         let names = ToDeck::Audio {
             output: now.output.as_deref(),
             mic: now.mic.as_deref(),
+            outputs: all.then_some(&now.outputs),
         };
         send(socket, &names).await?;
     }

@@ -12,6 +12,7 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::Controls::LVM_GETSELECTEDCOUNT;
+use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
 use windows::Win32::UI::Shell::{DefSubclassProc, GetWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::w;
@@ -26,8 +27,8 @@ pub struct Ground {
     /// Inside the desktop, behind this window: the one with the icons.
     icons: Option<HWND>,
     changed: Box<dyn Fn()>,
-    /// A click on one of its parts, in points inside the page.
-    touched: Box<dyn Fn(f64, f64)>,
+    /// A click on one of its parts, in points inside the page. The last one: with the right button.
+    touched: Box<dyn Fn(f64, f64, bool)>,
 }
 
 /// The open ones.
@@ -43,7 +44,7 @@ impl Ground {
     pub fn attach(
         window: isize,
         changed: impl Fn() + 'static,
-        touched: impl Fn(f64, f64) + 'static,
+        touched: impl Fn(f64, f64, bool) + 'static,
     ) -> bool {
         let window = HWND(window as *mut _);
         let ground = Box::into_raw(Box::new(Self {
@@ -89,6 +90,7 @@ impl Ground {
                 };
             }
             sink(ground);
+            mark(ground);
         });
     }
 
@@ -113,6 +115,7 @@ impl Ground {
                 }
                 SetWindowRgn((*ground).window, Some(region), true);
             }
+            mark(ground);
         });
     }
 
@@ -161,6 +164,22 @@ pub fn seen(window: isize, parts: &[[i32; 4]]) -> bool {
             there == window || is_desktop(there)
         })
     })
+}
+
+/// Where a right click is for a widget.
+fn mark(ground: *mut Ground) {
+    // SAFETY: the box is alive, and nothing here calls back into it.
+    let (window, screen, shapes) = unsafe {
+        let g = &*ground;
+        (g.window, g.screen, g.shapes.clone())
+    };
+    let place = |r: RECT| RECT {
+        left: r.left + screen.left,
+        top: r.top + screen.top,
+        right: r.right + screen.left,
+        bottom: r.bottom + screen.top,
+    };
+    crate::over::mark(window.0 as isize, shapes.into_iter().map(place).collect());
 }
 
 fn with(window: isize, work: impl FnOnce(*mut Ground)) {
@@ -342,13 +361,37 @@ unsafe extern "system" fn press(
         return;
     }
     if event == EVENT_SYSTEM_CAPTURESTART {
-        PRESSED.set(Some((at.x, at.y)));
+        let right = right_button();
+        // The right one, on a widget, never gets here: `over.rs`.
+        PRESSED.set((!right).then_some((at.x, at.y)));
         return;
     }
+    // Told apart when it's pressed: here it may already be up.
     let still = |(x, y): (i32, i32)| x.abs_diff(at.x) + y.abs_diff(at.y) < 6;
     if !PRESSED.take().is_some_and(still) {
         return;
     }
+    if !selected(list) {
+        touch(at, false);
+    }
+}
+
+/// Which one is down. A quick click may be over by now: then it's the one pressed last.
+fn right_button() -> bool {
+    // SAFETY: numbers only.
+    let (left, right) = unsafe {
+        let swapped = GetSystemMetrics(SM_SWAPBUTTON) != 0;
+        let (a, b) = (GetAsyncKeyState(1), GetAsyncKeyState(2));
+        if swapped { (b, a) } else { (a, b) }
+    };
+    match (left < 0, right < 0) {
+        (false, false) => right & 1 != 0 && left & 1 == 0,
+        (left, right) => right && !left,
+    }
+}
+
+/// Whether the click was for an icon.
+fn selected(list: HWND) -> bool {
     let mut picked = 0;
     // SAFETY: the message carries no pointers, and the destination lives as long as the call.
     unsafe {
@@ -363,10 +406,11 @@ unsafe extern "system" fn press(
             answer,
         );
     }
-    // It was for an icon.
-    if picked != 0 {
-        return;
-    }
+    picked != 0
+}
+
+/// Tells the window with something there, if there is one.
+fn touch(at: POINT, right: bool) {
     for id in all() {
         with(id, |ground| {
             // SAFETY: the box is alive, and what happens in the call reads it again.
@@ -378,7 +422,8 @@ unsafe extern "system" fn press(
                 let shapes = &(*ground).shapes;
                 if (*ground).icons.is_some() && shapes.iter().any(|r| PtInRect(r, here).as_bool()) {
                     let scale = (*ground).scale;
-                    ((*ground).touched)(f64::from(here.x) / scale, f64::from(here.y) / scale);
+                    let (x, y) = (f64::from(here.x) / scale, f64::from(here.y) / scale);
+                    ((*ground).touched)(x, y, right);
                 }
             }
         });
@@ -458,6 +503,10 @@ unsafe extern "system" fn hear(
                 FillRect(HDC(wide.0 as *mut _), &all, clear);
                 return LRESULT(1);
             }
+            crate::over::RIGHT => {
+                touch(crate::over::point(long), true);
+                return LRESULT(0);
+            }
             WM_DISPLAYCHANGE => ((*ground).changed)(),
             // The size is decided here, in pixels of the screen it's on.
             WM_DPICHANGED => {
@@ -471,6 +520,7 @@ unsafe extern "system" fn hear(
                 let mut all = ALL.lock().unwrap_or_else(PoisonError::into_inner);
                 all.retain(|w| *w != id);
                 drop(all);
+                crate::over::mark(id, Vec::new());
                 // If Explorer closed, it took this window with it.
                 ((*ground).changed)();
                 drop(Box::from_raw(ground));

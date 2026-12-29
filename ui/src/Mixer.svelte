@@ -1,23 +1,35 @@
 <script lang="ts">
   import { tr } from './tr'
   import Icon from './Icon.svelte'
-  import { confirmVolume, dragVolume, endDrag, mute, pc } from './link.svelte'
+  import { confirmVolume, dragVolume, endDrag, mute, openPanel, pc } from './link.svelte'
 
   // One finger per slider.
-  const held = new Map<number, { id: string; y: number; value: number }>()
+  const held = new Map<number, { id: string; y: number; value: number; moved: boolean; timer: number }>()
 
   function down(e: PointerEvent, id: string, level: number) {
     e.stopPropagation()
     ;(e.currentTarget as Element).setPointerCapture(e.pointerId)
-    if (![...held.values()].some((h) => h.id === id)) held.set(e.pointerId, { id, y: e.clientY, value: level })
+    if ([...held.values()].some((h) => h.id === id)) return
+    // Holding a light still opens all its controls, as on the pages.
+    const entity = id.startsWith('ha:') && pc.home[id.slice(3)]?.panel ? id.slice(3) : ''
+    const open = () => {
+      held.delete(e.pointerId)
+      navigator.vibrate?.(30)
+      openPanel(entity)
+    }
+    held.set(e.pointerId, { id, y: e.clientY, value: level, moved: false, timer: entity ? window.setTimeout(open, 600) : 0 })
   }
   function move(e: PointerEvent) {
     const from = held.get(e.pointerId)
-    if (from) dragVolume(from.id, from.value + ((from.y - e.clientY) / (e.currentTarget as HTMLElement).clientHeight) * 100)
+    if (!from || (!from.moved && Math.abs(from.y - e.clientY) < 8)) return
+    from.moved = true
+    clearTimeout(from.timer)
+    dragVolume(from.id, from.value + ((from.y - e.clientY) / (e.currentTarget as HTMLElement).clientHeight) * 100)
   }
   function up(e: PointerEvent) {
     const from = held.get(e.pointerId)
     held.delete(e.pointerId)
+    clearTimeout(from?.timer)
     if (from) endDrag(from.id, e.type === 'pointercancel')
   }
   function key(e: KeyboardEvent, id: string, level: number) {

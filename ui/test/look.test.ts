@@ -28,3 +28,15 @@ test('a wider wave has more bars, a taller ring too', () => {
   assert.equal(fitting('sound', { style: 'ring', bars: 48 }, { w: 3440, h: 280 }), 96)
   assert.equal(fitting('voice', { style: 'line', bars: 6 }, { w: 140, h: 50 }), 6)
 })
+
+test('a theme dresses the widgets where nothing was chosen', () => {
+  const night = { accent: '#ffb340', other: '#ffffff', back: '#0d0d0e', color: '#f5f5f5', light: false }
+  const day = { accent: '#965900', other: '#1565c8', back: '#f8fafc', color: '#17202b', light: true }
+  const some = (look: ReturnType<typeof full>) => [look.color, look.accent, look.second, look.back]
+  assert.deepEqual(some(full({ kind: 'sound', look: {} }, night)), ['#ffffff', '#ffb340', '#ffffff', '#0d0d0e'])
+  assert.deepEqual(some(full({ kind: 'clock', look: { accent: '#102030' } }, night)), ['#ffffff', '#102030', '', '#0d0d0e'])
+  // Straight on the wallpaper a light theme would be too dark.
+  assert.deepEqual(full({ kind: 'clock', look: {} }, day), full({ kind: 'clock', look: {} }))
+  assert.deepEqual(some(full({ kind: 'note', look: {} }, day)), ['#17202b', '#965900', '', '#f8fafc'])
+  assert.deepEqual(full({ kind: 'note', look: { fill: 10 } }, day), full({ kind: 'note', look: { fill: 10 } }))
+})

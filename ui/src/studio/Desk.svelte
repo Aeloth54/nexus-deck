@@ -1,6 +1,7 @@
 <script lang="ts">
   import { decimal, locale, tr } from '../tr'
   // Where the screens are and how big they are.
+  import { toast } from '../link.svelte'
   import { openMenu } from './context.svelte'
   import { around, desk, hold, release, save, title, type Monitor, type Place } from './monitors.svelte'
 
@@ -37,7 +38,7 @@
   /** Nexus works out the measures again, and the screens next to it move accordingly. */
   function panel(change: { inches?: number; ratio?: string }) {
     const next = { ...chosen.panel, ...change }
-    if (!(next.inches >= 5 && next.inches <= 200)) return
+    if (!(next.inches >= 5 && next.inches <= 200)) return toast(tr('The inches of a screen go from 5 to 200'))
     now.settings.panels[chosen.id] = next
     save()
   }
@@ -95,7 +96,7 @@
     <h2>{title(chosen)}</h2>
     <div class="three">
       <div><span class="label">{tr('Resolution')}</span><span class="fact">{chosen.area.w} × {chosen.area.h}</span></div>
-      <div><label for="inches">{tr('Inches')}</label><input id="inches" type="number" min="5" max="200" step="0.1" value={chosen.panel.inches} onchange={(e) => panel({ inches: e.currentTarget.valueAsNumber })} /></div>
+      <div><label for="inches">{tr('Inches')}</label><input id="inches" type="number" min="5" max="200" step="0.1" value={chosen.panel.inches} onchange={(e) => { panel({ inches: e.currentTarget.valueAsNumber }); e.currentTarget.value = `${chosen.panel.inches}` }} /></div>
       <div>
         <label for="ratio">{tr('Aspect ratio')}</label>
         <select id="ratio" value={chosen.panel.ratio} onchange={(e) => panel({ ratio: e.currentTarget.value })}>

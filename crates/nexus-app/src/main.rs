@@ -47,17 +47,30 @@ fn main() -> ExitCode {
     nexus_text::choose(None);
     let args: Vec<String> = std::env::args().skip(1).collect();
     let hidden = args == [tray::HIDDEN] || args == [tray::HIDDEN_BEFORE];
-    let windowed = args.is_empty() || hidden;
-    let bar = args
-        .first()
-        .is_some_and(|a| a == "bar" || a == bar::GUARD || a == nexus_bar::helper::ARGUMENT);
+    // The page of the Studio to open: from the bar and from the widgets.
+    let page = match args.as_slice() {
+        [open, page] if open == tray::OPEN => Some(page.clone()),
+        _ if args.is_empty() || hidden => std::env::var(tray::BACK).ok(),
+        _ => None,
+    };
+    // SAFETY: nothing else runs yet. The programs opened from here must not get it.
+    unsafe { std::env::remove_var(tray::BACK) };
+    let windowed = args.is_empty() || hidden || page.is_some();
+    let bar = args.first().is_some_and(|a| {
+        let helpers = [
+            nexus_bar::helper::ARGUMENT,
+            nexus_bar::shell::ARGUMENT,
+            nexus_bar::settings::ARGUMENT,
+        ];
+        a == "bar" || a == bar::GUARD || helpers.contains(&a.as_str())
+    });
     nexus_bar::helper::allow();
     if !windowed && !bar && !["claude-status", "mcp"].contains(&args[0].as_str()) {
         // SAFETY: no pointers. Without a terminal nothing happens.
         let _ = unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
     }
     let result = match args.split_first() {
-        _ if windowed => tray::run(hidden),
+        _ if windowed => tray::run(hidden, page),
         Some((c, [])) if c == "claude-status" => ai::status_line(),
         Some((c, [])) if c == "give-back-taskbar" => {
             bar::restore();
@@ -73,6 +86,14 @@ fn main() -> ExitCode {
         }
         Some((c, [])) if c == nexus_bar::helper::ARGUMENT => {
             nexus_bar::helper::run();
+            Ok(())
+        }
+        Some((c, rest)) if c == nexus_bar::shell::ARGUMENT => {
+            nexus_bar::shell::run(rest);
+            Ok(())
+        }
+        Some((c, rest)) if c == nexus_bar::settings::ARGUMENT => {
+            nexus_bar::settings::run(rest);
             Ok(())
         }
         Some((c, rest)) if c == bar::GUARD => bar::guard(rest),

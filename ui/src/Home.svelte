@@ -8,14 +8,19 @@
   const panel = $derived(pc.panel?.entity === pc.panelFor ? pc.panel : null)
   let sure = $state('')
   let timer = 0
+  /** The PC doesn't take two taps in a hurry for a yes. */
+  let since = 0
+  const hasty = () => Date.now() - since < 450
   function press(c: Control, value: string) {
     const id = `${c.key}/${value}`
     if (panel?.risky && sure !== id) {
       sure = id
+      since = Date.now()
       clearTimeout(timer)
       timer = window.setTimeout(() => (sure = ''), 3000)
       return control(c.key, value, true)
     }
+    if (panel?.risky && hasty()) return
     control(c.key, value, true)
     sure = ''
   }
@@ -26,11 +31,13 @@
     clearTimeout(timer)
     chosen = end ? { key: c.key, v, text: `${v}${c.unit}` } : null
     if (!end) return
+    since = Date.now()
     timer = window.setTimeout(() => (chosen = null), 3000)
     // The PC takes note of the request: it moves only if the same one arrives a second time.
     control(c.key, v, true)
   }
   function accept() {
+    if (hasty()) return
     if (chosen) control(chosen.key, chosen.v, true)
     chosen = null
   }
@@ -96,7 +103,7 @@
 </div>
 
 <style>
-  .panel { position: fixed; inset: 0; background: var(--bg); display: flex; flex-direction: column; z-index: 5; }
+  .panel { position: fixed; inset: 0; background: var(--page); display: flex; flex-direction: column; z-index: 5; }
   header { height: var(--bar); flex: none; display: flex; align-items: center; gap: 12px; padding: 0 8px; }
   header button { padding: 0 12px; height: 100%; color: var(--gold); font-weight: 600; }
   header span { color: var(--dim); }

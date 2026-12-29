@@ -3,11 +3,14 @@
   import { toast } from '../link.svelte'
   import { locale, tr } from '../tr'
   import { apps, dayOf, long, top, total, week, type Days } from './hours'
+  import { openMenu } from './context.svelte'
   import Modal from './Modal.svelte'
+  import Reading from './Reading.svelte'
   import { api, attempt } from './store.svelte'
 
   interface Book { on: boolean; days: Days; names: Record<string, string>; first: string | null }
   let book = $state<Book | null>(null)
+  let why = $state('')
   let back = $state(0)
   let day = $state<string | null>(null)
   let asking = $state(false)
@@ -17,8 +20,8 @@
   const before = $derived(week(today, back + 1).map(dayOf))
   const read = async () => {
     const [from, to] = [before[0], keys[6]]
-    const now = await api<Book>(`hours?from=${from}&to=${to}`).catch(() => null)
-    if (now && from === before[0]) book = now
+    const now = await api<Book>(`hours?from=${from}&to=${to}`).catch((e: Error) => void (why = e.message))
+    if (now && from === before[0]) [book, why] = [now, '']
   }
   $effect(() => {
     void back
@@ -59,13 +62,27 @@
     if (await attempt(api('hours', 'DELETE'))) toast(tr('Deleted'))
     read()
   }
+  /** An app, a day, or an app on a day, about to be deleted. */
+  let going = $state<{ exe?: string; day?: string } | null>(null)
+  const menu = (e: MouseEvent, exe: string) =>
+    openMenu(e, [
+      ...(day ? [{ icon: 'fa-solid fa-calendar-xmark', name: tr('Remove it from this day'), bad: true, run: () => (going = { exe, day: day! }) }] : []),
+      { icon: 'fa-solid fa-trash', name: tr('Remove this app'), bad: true, run: () => (going = { exe }) },
+    ])
+  async function forget() {
+    const what = new URLSearchParams(going as Record<string, string>)
+    going = null
+    if (await attempt(api(`hours?${what}`, 'DELETE'))) toast(tr('Deleted'))
+    await read()
+    if (day && !total(book?.days ?? {}, day)) day = null
+  }
   function go(by: number) {
     back = Math.max(0, back + by)
     day = null
   }
 </script>
 
-{#if !book}<p role="status">{tr('Reading…')}</p>
+{#if !book}<Reading {why} again={read} />
 {:else}
   <article class="rows">
     <label><span><b>{tr('Measure the time at the PC')}</b><small>{tr('Which app is in front and for how long, without titles or sites. It stays in a file of this PC. When nobody touches anything it stops, unless a video or a game is on.')}</small></span><input class="sw" type="checkbox" role="switch" checked={book.on} onchange={(e) => turn(e.currentTarget.checked)} /></label>
@@ -94,23 +111,31 @@
     {#if list.length}
       <ol>
         {#each list as [exe, secs] (exe)}
-          <li>
+          <li oncontextmenu={(e) => menu(e, exe)}>
             {#if icons[exe]}<img src={icons[exe]} alt="" />{:else}<i class="fa-solid fa-window-maximize"></i>{/if}
             <b title={exe}>{book.names[exe] ?? exe}</b>
             <span class="part"><i style:width="{(secs / list[0][1]) * 100}%"></i></span>
             <span class="long">{long(secs)}</span>
+            <button class="quiet" onclick={(e) => menu(e, exe)} aria-label={tr('More about {0}', book.names[exe] ?? exe)}><i class="fa-solid fa-ellipsis"></i></button>
           </li>
         {/each}
       </ol>
     {:else}<p>{tr('Nothing yet: come back in a few minutes.')}</p>{/if}
+    {#if day}<button class="bad" onclick={() => (going = { day: day! })}><i class="fa-solid fa-trash"></i> {tr('Delete this day')}</button>{/if}
     <button class="bad" onclick={() => (asking = true)}><i class="fa-solid fa-trash"></i> {tr('Delete everything measured')}</button>
   {:else if book.on}<p>{tr('Nothing yet: come back in a few minutes.')}</p>{/if}
 {/if}
 
+{#if going}
+  <Modal small title={going.exe ? tr('Remove {0}?', book?.names[going.exe] ?? going.exe) : tr('Delete this day?')} onclose={() => (going = null)}>
+    <p>{going.day ? tr('Its time on {0} goes away. It can’t be recovered.', full(days[keys.indexOf(going.day)])) : tr('Its time on every day goes away. It can’t be recovered.')}</p>
+    <div class="row"><button class="danger" onclick={forget}>{tr('Delete')}</button><button onclick={() => (going = null)}>{tr('Cancel')}</button></div>
+  </Modal>
+{/if}
 {#if asking}
-  <Modal title={tr('Delete everything measured')} onclose={() => (asking = false)}>
+  <Modal small title={tr('Delete everything measured')} onclose={() => (asking = false)}>
     <p>{tr('The time of every day and app goes away. It can’t be recovered.')}</p>
-    <div class="ends"><button onclick={() => (asking = false)}>{tr('Cancel')}</button><button class="bad" onclick={clear}>{tr('Delete')}</button></div>
+    <div class="row"><button class="danger" onclick={clear}>{tr('Delete')}</button><button onclick={() => (asking = false)}>{tr('Cancel')}</button></div>
   </Modal>
 {/if}
 
@@ -133,7 +158,7 @@
   .names { margin: 6px 0 0 34px; display: grid; grid-template-columns: repeat(7, 1fr); text-align: center; font-size: 12px; color: var(--dim); }
   .now { color: var(--gold); font-weight: 600; }
   ol { list-style: none; padding: 0; }
-  li { display: grid; grid-template-columns: 24px minmax(120px, 240px) minmax(0, 1fr) 90px; gap: 14px; align-items: center; padding: 10px 18px; }
+  li { display: grid; grid-template-columns: 24px minmax(120px, 240px) minmax(0, 1fr) 90px 34px; gap: 14px; align-items: center; padding: 6px 12px 6px 18px; }
   li + li { border-top: 1px solid var(--bg); }
   li img { width: 22px; height: 22px; }
   li > i { color: var(--dim); text-align: center; }
@@ -141,5 +166,4 @@
   .part { height: 6px; }
   .part i { display: block; height: 100%; min-width: 2px; border-radius: 0 3px 3px 0; background: var(--blue); }
   .long { text-align: right; font-variant-numeric: tabular-nums; }
-  .ends { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 </style>

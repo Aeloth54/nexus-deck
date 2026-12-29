@@ -2,9 +2,11 @@
 <script lang="ts">
   import { tr } from '../tr'
   import { toast } from '../link.svelte'
+  import { openMenu } from './context.svelte'
   import Modal from './Modal.svelte'
+  import Reading from './Reading.svelte'
   import { api, attempt } from './store.svelte'
-  import { change, follow, system, when, type Phone } from './program.svelte'
+  import { change, connectPhones, follow, read, system, when, type Phone } from './program.svelte'
 
   interface Screen { link: { state: string; why?: string }; host: string | null; password: boolean; here: string[]; app: boolean }
 
@@ -21,6 +23,20 @@
     const answer = await attempt(api<{ phones: Phone[] }>('phone/forget', 'POST', { id: phone?.id }))
     if (answer) s!.phones = answer.phones
   }
+  let naming = $state('')
+  async function name(phone: Phone, to: string) {
+    if (!naming) return
+    naming = ''
+    if (to.trim() === phone.name) return
+    const answer = await attempt(api<{ phones: Phone[] }>('phone/name', 'POST', { id: phone.id, name: to }))
+    if (answer) s!.phones = answer.phones
+  }
+  const menu = (e: MouseEvent, p: Phone) =>
+    openMenu(e, [
+      { icon: 'fa-solid fa-pen', name: tr('Rename'), run: () => (naming = p.id) },
+      null,
+      { icon: 'fa-solid fa-link-slash', name: tr('Forget…'), bad: true, run: () => (leaving = p) },
+    ])
   async function copyAddress(text: string) {
     const done = await navigator.clipboard.writeText(text).then(() => true, () => false)
     toast(done ? tr('Address copied') : tr('Can’t copy: the address is written above'))
@@ -46,26 +62,29 @@
   let busy = $state(false)
   let host = $state<string | null>(null)
   let password = $state('')
-  let result = $state<{ good: boolean; text: string } | null>(null)
+  type Said = { good: boolean; text: string } | null
+  /** Of the two buttons, and of Fully Kiosk. */
+  let turned = $state<Said>(null)
+  let result = $state<Said>(null)
   async function work(done: string, job: () => Promise<unknown>) {
     busy = true
-    result = await job().then(() => ({ good: true, text: done }), (e) => ({ good: false, text: e.message }))
+    const said = await job().then(() => ({ good: true, text: done }), (e) => ({ good: false, text: e.message as string }))
     busy = false
     await look()
-    return result.good
+    return said
   }
-  const turn = (on: boolean) => work(on ? tr('Screen turned on.') : tr('Screen turned off.'), () => api('phone/screen', 'POST', { on }))
+  const turn = async (on: boolean) => (turned = await work(on ? tr('Screen turned on.') : tr('Screen turned off.'), () => api('phone/screen', 'POST', { on })))
   async function fully(e: SubmitEvent) {
     e.preventDefault()
     if (!password && !screen!.password) return void (result = { good: false, text: tr('Missing: {0}', tr('Remote Admin password')) })
     const values = Object.entries({ phone_host: (host ?? screen!.host ?? '').trim(), phone_password: password.trim() }).filter(([, v]) => v)
-    const good = await work(tr('The phone is responding.'), async () => {
+    result = await work(tr('The phone is responding.'), async () => {
       await api('links', 'PUT', Object.fromEntries(values))
       await api('links/test', 'POST', { service: 'phone' })
     })
-    if (good) [host, password] = [null, '']
+    if (result.good) [host, password] = [null, '']
   }
-  const unlink = () => work(tr('{0} is disconnected.', 'Fully Kiosk'), () => api('links', 'PUT', { phone_password: '' }))
+  const unlink = async () => (result = await work(tr('{0} is disconnected.', 'Fully Kiosk'), () => api('links', 'PUT', { phone_password: '' })))
 </script>
 
 <section>
@@ -73,16 +92,19 @@
     <h1>{tr('Phone')}</h1>
     {#if s}<label title={tr('Only on the home network. Nexus restarts when you change it')}>{s.lan ? tr('On') : tr('Off')}<input class="sw" type="checkbox" role="switch" aria-label={tr('Use Nexus from the phone')} bind:checked={s.lan} onchange={change} /></label>{/if}
   </header>
-  {#if !s}<p role="status">{tr('Reading the settings…')}</p>
+  {#if !s}<Reading text={tr('Reading the settings…')} why={system.why} again={read} />
   {:else if !s.lan}
     <p>{tr('Turn it on to use an old phone as a deck: buttons, volumes and widgets of the PC. Only on the home network. Nexus restarts when you change it')}</p>
+    <button class="main" onclick={connectPhones}><i class="fa-solid fa-mobile-screen"></i> {tr('Connect a phone')}</button>
   {:else}
     <h2>{tr('Your phones')}</h2>
     <article class="rows">
       {#each s.phones as p (p.id)}
-        <div class="line">
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
+        <div class="line" oncontextmenu={(e) => menu(e, p)}>
           <i class="fa-solid fa-mobile-screen"></i>
-          <span><b>{p.name}</b><small><em class={{ here: p.here }}></em>{p.here ? tr('Connected now from {0}', p.here) : tr('Not connected')}{tr('. Approved:')} {when(p.since)}</small></span>
+          <span>{#if naming === p.id}<input value={p.name} maxlength="40" aria-label={tr('Name of the phone')} spellcheck="false" {@attach (e) => (e as HTMLInputElement).select()} onblur={(e) => name(p, e.currentTarget.value)} onkeydown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); else if (e.key === 'Escape') naming = '' }} />{:else}<b>{p.name}</b>{/if}<small><em class={{ here: p.here }}></em>{p.here ? tr('Connected now from {0}', p.here) : tr('Not connected')}{tr('. Approved:')} {when(p.since)}</small></span>
+          <button class="quiet" onclick={() => (naming = p.id)} aria-label={tr('Rename')} title={tr('Rename')}><i class="fa-solid fa-pen"></i></button>
           <button onclick={() => (leaving = p)}>{tr('Forget…')}</button>
         </div>
       {/each}
@@ -123,7 +145,7 @@
       {#if reached}
         <div class="line">
           <i class="fa-solid fa-sun"></i>
-          <span><b>{tr('Turn the screen on or off from here')}</b><small role="status">{result?.text ?? (screen!.app ? tr('Nexus app connected') : screen!.link.state === 'failed' ? screen!.link.why : tr('With Fully Kiosk'))}</small></span>
+          <span><b>{tr('Turn the screen on or off from here')}</b><small role="status">{turned?.text ?? (screen!.app ? tr('Nexus app connected') : screen!.link.state === 'failed' ? screen!.link.why : tr('With Fully Kiosk'))}</small></span>
           <button disabled={busy} onclick={() => turn(true)}>{tr('Turn on')}</button><button disabled={busy} onclick={() => turn(false)}>{tr('Turn off')}</button>
         </div>
       {/if}
@@ -162,13 +184,13 @@
 {#snippet bye(title: string, text: string, go: () => void)}
   <Modal small {title} onclose={stay}>
     <p>{text}</p>
-    <div class="row"><button class="main" onclick={go}>{tr('Forget')}</button><button onclick={stay}>{tr('Cancel')}</button></div>
+    <div class="row"><button class="danger" onclick={go}>{tr('Forget')}</button><button onclick={stay}>{tr('Cancel')}</button></div>
   </Modal>
 {/snippet}
 
 <style>
   em { display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; background: var(--s3); }
-  em.here, .fine { color: #6fcf97; }
+  em.here, .fine { color: var(--good); }
   em.here { background: currentColor; }
   .why { color: var(--gold); }
   .code { display: flex; align-items: center; gap: 24px; border-top: 0; }

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-bar-jumps"
+description = "Enables the bar_jumps command without any pre-configured scope."
+commands.allow = ["bar_jumps"]
+
+[[permission]]
+identifier = "deny-bar-jumps"
+description = "Denies the bar_jumps command without any pre-configured scope."
+commands.deny = ["bar_jumps"]

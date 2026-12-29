@@ -78,7 +78,7 @@ impl Now {
         };
         let (x, y) = (x * scale / f64::from(*w), y * scale / f64::from(*h));
         self.on(label)
-            .filter(|i| ["note", "agenda"].contains(&i.kind.as_str()))
+            .filter(|i| ["note", "agenda", "media"].contains(&i.kind.as_str()))
             .any(|i| (i.x..i.x + i.w).contains(&x) && (i.y..i.y + i.h).contains(&y))
     }
 
@@ -234,9 +234,12 @@ fn make(app: &AppHandle, label: &str) -> Option<WebviewWindow> {
     let (again, page, name) = (app.clone(), window.clone(), label.to_owned());
     let _ = window.run_on_main_thread(move || {
         let near = again.clone();
-        let touched = move |x: f64, y: f64| {
+        let touched = move |x: f64, y: f64, right: bool| {
             let scale = page.scale_factor().unwrap_or(1.0);
-            if near.state::<Grounds>().now().answers(&name, x, y, scale) {
+            if right {
+                Ground::lift(handle);
+                let _ = page.eval(format!("window.nexusMenu?.({x},{y})"));
+            } else if near.state::<Grounds>().now().answers(&name, x, y, scale) {
                 Ground::lift(handle);
                 let _ = page.eval(format!("window.nexusTouch?.({x},{y})"));
             }
@@ -387,6 +390,12 @@ pub fn ground_lift(window: WebviewWindow) {
             Ground::lift(handle);
         }
     });
+}
+
+/// The Studio, where the look of that widget is chosen.
+#[tauri::command]
+pub fn ground_studio(id: String) {
+    bar::studio(Some(&format!("widgets/{id}")));
 }
 
 /// The waves of a page, drawn here instead. The ones it isn't told about stay to it.

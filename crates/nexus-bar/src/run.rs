@@ -62,6 +62,19 @@ pub fn run(text: &str, admin: bool) -> bool {
     done
 }
 
+/// Opens a file with a program. It blocks.
+pub(crate) fn open_with(program: &str, file: &str) -> bool {
+    let rest = HSTRING::from(format!("\"{file}\""));
+    // SAFETY: the texts live for the whole call.
+    let done = unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let rest = PCWSTR(rest.as_ptr());
+        let program = HSTRING::from(program);
+        ShellExecuteW(None, w!("open"), &program, rest, None, SW_SHOWNORMAL)
+    };
+    done.0 as usize > 32
+}
+
 fn resolve(text: &str) -> Option<(Known, String)> {
     let text = expand(text.trim());
     if text.is_empty() {
@@ -128,7 +141,7 @@ fn split(text: &str, exists: impl Fn(&str) -> bool) -> (&str, &str) {
     end.map_or(first, |i| (&text[..i], text[i..].trim()))
 }
 
-fn expand(text: &str) -> String {
+pub(crate) fn expand(text: &str) -> String {
     let from = HSTRING::from(text);
     let mut room = vec![0u16; 4096];
     // SAFETY: Windows writes at most the length of the slice.

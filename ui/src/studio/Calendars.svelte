@@ -1,7 +1,7 @@
 <!-- The calendars seen on the deck and on the bar: those of Home Assistant and those with a link. -->
 <script lang="ts">
   import { tr } from '../tr'
-  import { api } from './store.svelte'
+  import { api, attempt } from './store.svelte'
 
   export interface Connected { id: string; name: string; color: string; home: string | null; site: string | null; link: { state: string; why?: string } }
   let { list, home, read }: { list: Connected[]; /** Whether Home Assistant is connected. */ home: boolean; read: () => Promise<unknown> } = $props()
@@ -26,6 +26,12 @@
     await read()
     busy = false
     return done
+  }
+  async function again() {
+    busy = true
+    await attempt(api('calendars', 'POST'))
+    await read()
+    busy = false
   }
   const kept = (): Wanted[] => list.map(({ id, name, color }) => ({ id, name, color }))
   const change = (id: string, what: Partial<Wanted>) => put(kept().map((c) => (c.id === id ? { ...c, ...what } : c)))
@@ -58,7 +64,7 @@
       </div>
     {/each}
   </div>
-  <p>{tr('The appointments are in the Calendar widget of the deck and under the clock of the bar. They are read again every 10 minutes.')} <button class="quiet" onclick={() => api('calendars', 'POST').then(read)}>{tr('Read them now')}</button></p>
+  <p>{tr('The appointments are in the Calendar widget of the deck and under the clock of the bar. They are read again every 10 minutes.')} <button class="quiet" disabled={busy} onclick={again}>{busy ? tr('One moment…') : tr('Read them now')}</button></p>
 {:else}<p>{tr('Connect your calendars and your appointments appear in the Calendar widget of the deck and under the clock of the bar. Nexus only reads them.')}</p>{/if}
 
 {#if home}

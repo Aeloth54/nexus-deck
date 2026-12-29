@@ -71,6 +71,6 @@
   u { position: absolute; left: 0; right: 0; bottom: 1px; display: flex; justify-content: center; gap: 2px; text-decoration: none; }
   span u { bottom: -4px; }
   u i { width: 4px; height: 4px; border-radius: 50%; }
-  button.now u i { outline: 1px solid #1b1508; }
-  div > .now, div > .now:hover { background: var(--gold); color: #1b1508; border-radius: 6px; font-weight: 700; }
+  button.now u i { outline: 1px solid var(--ink); }
+  div > .now, div > .now:hover { background: var(--gold); color: var(--ink); border-radius: 6px; font-weight: 700; }
 </style>

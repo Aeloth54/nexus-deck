@@ -34,5 +34,14 @@ export function merge(base: unknown, mine: unknown, theirs: unknown, key = ''): 
     while (made.length && made.at(-1) === null) made.pop()
     return made
   }
+  // Lists of things with a name of their own, such as scenes and widgets: each one is merged by itself.
+  if ([base, mine, theirs].every(named)) {
+    const [b, m, t] = [base, mine, theirs].map((list) => Object.fromEntries((list as { id: string }[]).map((x) => [`:${x.id}`, x])))
+    return Object.values(merge(b, m, t))
+  }
   return mine
+}
+function named(list: unknown): boolean {
+  if (!Array.isArray(list) || !list.every((x) => plain(x) && typeof x.id === 'string')) return false
+  return new Set(list.map((x) => x.id)).size === list.length
 }

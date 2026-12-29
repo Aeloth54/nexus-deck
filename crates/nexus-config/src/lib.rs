@@ -9,14 +9,16 @@ mod screens;
 mod settings;
 pub mod snap;
 pub mod store;
+mod themes;
 pub mod widgets;
 
-pub use bar::{Bar, Edge, Look, Pin};
+pub use bar::{Bar, Edge, Look, Pin, Tile};
 use nexus_text::tr;
 pub use ready::Ready;
 pub use scenes::{Scene, Shape, Sound, Spot};
 pub use screens::{Panel, Place, Screens, View, WallSet};
 pub use settings::{ALWAYS, Ai, Ask, FADERS_MAX, Settings, Volumes};
+pub use themes::{THEMES, Themes};
 pub use widgets::Widget;
 
 use serde::{Deserialize, Serialize};

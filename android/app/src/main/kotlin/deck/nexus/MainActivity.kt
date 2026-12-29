@@ -17,6 +17,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
+import android.text.InputType
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.MotionEvent
@@ -32,6 +33,7 @@ import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
@@ -81,6 +83,13 @@ class MainActivity : Activity() {
 
     /** They claim to be a known PC, from another address and without proving it. */
     private val odd = LinkedHashMap<String, Pc>()
+
+    /** Found at an address written by hand: the search asks there too. */
+    @Volatile
+    private var typed: Pc? = null
+
+    /** The PC has a newer version of this app. */
+    private lateinit var dot: View
 
     /** The address the page really loaded; `null` if it couldn't. */
     private var loaded: String? = null
@@ -165,6 +174,12 @@ class MainActivity : Activity() {
             visibility = View.GONE
         }
         newWeb()
+        dot = View(this).apply {
+            background = shape(Look.GOLD)
+            contentDescription = getString(R.string.update_ready)
+            visibility = View.GONE
+        }
+        root.addView(dot, FrameLayout.LayoutParams(dp(8), dp(8), Gravity.TOP or Gravity.END).apply { setMargins(0, dp(5), dp(5), 0) })
         root.addView(off, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         root.addView(listPage, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         root.addView(panel, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.TOP))
@@ -570,6 +585,8 @@ class MainActivity : Activity() {
         wakeUntil = 0
         off.visibility = View.GONE
         web.visibility = View.VISIBLE
+        // Swiping from the top edge shows the button that installs it.
+        dot.visibility = if ((current?.app ?: 0) > version) View.VISIBLE else View.GONE
     }
 
     private fun offPage() = LinearLayout(this).apply {
@@ -639,7 +656,7 @@ class MainActivity : Activity() {
         finding = work.submit {
             while (!Thread.currentThread().isInterrupted) {
                 val (good, bad) = Pair(HashSet<String>(), HashSet<String>())
-                net.find(pcs, 1500) { seen ->
+                net.find(pcs + listOfNotNull(typed), 1500) { seen ->
                     val pc = seen.pc
                     val fine = pcs.none { it.id == pc.id && !seen.answersFor(it) }
                     if ((if (fine) good else bad).add(pc.id)) runOnUiThread {
@@ -694,6 +711,50 @@ class MainActivity : Activity() {
             getString(R.string.searching)
         else getString(R.string.searching_more)
         list.put(text(hint, 13f, Look.DIM), top = 14)
+        list.put(button(getString(R.string.by_hand), tap = ::askAddress), top = 10)
+    }
+
+    /** Some routers keep the phone's questions to themselves: there the address must be written. */
+    private fun askAddress() {
+        val field = EditText(this).apply {
+            hint = "192.168.1.20"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            setSingleLine()
+        }
+        val box = FrameLayout(this).apply {
+            setPadding(dp(24), dp(8), dp(24), 0)
+            addView(field)
+        }
+        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle(getString(R.string.by_hand))
+            .setMessage(getString(R.string.by_hand_note))
+            .setView(box)
+            .setNegativeButton(getString(R.string.cancel), null)
+            .setPositiveButton(getString(R.string.connect)) { _, _ -> reach(field.text.toString()) }
+            .show()
+    }
+
+    /** It answers as if it had been found: a known PC still has to prove who it is. */
+    private fun reach(address: String) {
+        val (ip, port) = placeOf(address, Net.PORT)
+            ?: return Toast.makeText(this, getString(R.string.by_hand_wrong), Toast.LENGTH_LONG).show()
+        work.execute {
+            val seen = net.at(ip, port, pcs)
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                if (seen == null) return@runOnUiThread Toast.makeText(this, getString(R.string.by_hand_none, ip), Toast.LENGTH_LONG).show()
+                typed = seen.pc
+                val old = pcs.find { it.id == seen.pc.id }
+                if (old == null || seen.answersFor(old)) {
+                    pcs = pcs.updated(seen)
+                    closeList()
+                    open(pcs.find { it.id == seen.pc.id } ?: seen.pc)
+                } else {
+                    odd[seen.pc.id] = seen.pc
+                    drawList()
+                }
+            }
+        }
     }
 
     private fun row(pc: Pc, state: String, action: String, on: Boolean, tap: () -> Unit): View {

@@ -16,8 +16,6 @@
   }
   let { id, icon, name, note, onopen, oncontextmenu, end }: Props = $props()
   const volume = $derived(pc.volumes[id])
-  // With the app closed and no value chosen it starts from 100, as Windows does.
-  const level = $derived(volume?.level ?? 100)
 </script>
 
 <li class={{ off: !volume?.active, muted: volume?.muted }} {oncontextmenu}>
@@ -25,7 +23,7 @@
   {#if onopen}<button class="name" onclick={onopen}><b>{name}</b>{#if note}<small title={note}>{note}</small>{/if}</button>
   {:else}<div class="name"><b>{name}</b>{#if note}<small title={note}>{note}</small>{/if}</div>{/if}
   <input
-    type="range" min="0" max="100" value={level} disabled={!volume} aria-label={tr('Volume of {0}', name)}
+    type="range" min="0" max="100" value={volume?.level ?? 0} disabled={!volume} aria-label={tr('Volume of {0}', name)}
     oninput={(e) => dragVolume(id, +e.currentTarget.value)} onchange={() => endDrag(id)} onblur={() => endDrag(id)}
   />
   <span class="value">{volume?.level ?? '–'}</span>

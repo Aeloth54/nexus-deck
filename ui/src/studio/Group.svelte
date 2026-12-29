@@ -35,7 +35,7 @@
       {#each colors as c (c)}<button style:background={c} onclick={() => set('iconColor', c)} aria-label={tr('Color {0}', c)}></button>{/each}
       <input id="gcolor" type="color" value={plain[0].iconColor || '#6fb4f8'} oninput={(e) => set('iconColor', e.currentTarget.value)} />
     </div>
-    <label class="check"><input type="checkbox" checked={plain.every((b) => b.showLabel ?? true)} onchange={(e) => set('showLabel', e.currentTarget.checked)} /> {tr('Show the labels')}</label>
+    <label class="check"><input type="checkbox" checked={plain.every((b) => b.showLabel ?? true)} indeterminate={new Set(plain.map((b) => b.showLabel ?? true)).size > 1} onchange={(e) => set('showLabel', e.currentTarget.checked)} /> {tr('Show the labels')}</label>
   {/if}
   <button class="full bad" onclick={() => remove()}><i class="fa-solid fa-trash"></i> {tr('Delete')} {count(all.length)}</button>
   <p>{tr('Drag one to move them all. Ctrl+click adds or removes one.')}</p>

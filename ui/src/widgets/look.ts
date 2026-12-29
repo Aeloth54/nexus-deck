@@ -48,6 +48,8 @@ const OWN: Record<Kind, Partial<Look>> = {
   stats: { style: 'rings', weight: 500 },
   agenda: { fill: 72, align: 'left' },
   lyrics: { style: 'lines', weight: 600 },
+  weather: { style: 'now', weight: 300 },
+  media: { style: 'card', fill: 72, align: 'left' },
 }
 /** The drawings of each kind. */
 export const STYLES: Partial<Record<Kind, string[]>> = {
@@ -56,11 +58,26 @@ export const STYLES: Partial<Record<Kind, string[]>> = {
   voice: ['bars', 'rise', 'blocks', 'line', 'ring'],
   stats: ['rings', 'bars', 'numbers'],
   lyrics: ['lines', 'one'],
+  weather: ['now', 'hours', 'days'],
+  media: ['card', 'cover', 'text'],
 }
 
-export function full(widget: Pick<Widget, 'kind' | 'look'>): Look {
+/** The colors of the theme. `other`: the one of the waves next to the main one. */
+export interface Paints { accent: string; other: string; back: string; color: string; light: boolean }
+function dressed(kind: Kind, look: Partial<Look>, from: Paints): Partial<Look> {
+  const filled = (look.fill ?? OWN[kind].fill ?? COMMON.fill) >= 50
+  // Dark on the wallpaper it couldn't be read: only those with a background follow a light theme.
+  if (from.light && !filled) return {}
+  return {
+    accent: kind === 'voice' ? from.other : from.accent, back: from.back,
+    ...(kind === 'sound' && { second: from.other }), ...(from.light && { color: from.color }),
+  }
+}
+
+export function full(widget: Pick<Widget, 'kind' | 'look'>, from?: Paints): Look {
   const chosen = Object.entries(widget.look ?? {}).filter(([, value]) => value != null)
-  const look: Look = { ...COMMON, ...OWN[widget.kind], ...Object.fromEntries(chosen) }
+  const own = Object.fromEntries(chosen) as Partial<Look>
+  const look: Look = { ...COMMON, ...OWN[widget.kind], ...(from && dressed(widget.kind, own, from)), ...own }
   const styles = STYLES[widget.kind]
   if (styles && !styles.includes(look.style)) look.style = styles[0]
   return look
@@ -71,7 +88,7 @@ export const tinted = (look: Look, media: { accent: string | null; second: strin
   look.tint && media?.accent ? { ...look, accent: media.accent, second: look.second && (media.second ?? media.accent) } : look
 
 /** These grow until they fill their place, so their size can only go down. */
-export const fills = (kind: Kind, style: string) => kind === 'clock' || (kind === 'stats' && style !== 'bars')
+export const fills = (kind: Kind, style: string) => kind === 'clock' || (kind === 'stats' && style !== 'bars') || (kind === 'weather' && style === 'now')
 
 /** What a ready look changes; the drawing, the size and the options stay. */
 const PAINT = ['font', 'weight', 'spacing', 'color', 'accent', 'second', 'back', 'fill', 'round', 'border', 'shadow', 'opacity'] as const

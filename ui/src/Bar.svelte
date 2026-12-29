@@ -5,25 +5,31 @@
   import { clock } from './clock.svelte'
   import Forecast from './Forecast.svelte'
   import Icon from './Icon.svelte'
-  import { connect, coverScreen, dragVolume, endDrag, keepAwake, lookAtLights, lookAtScreens, mute, pc, turnScreen, wheel } from './link.svelte'
+  import { connect, coverScreen, dragVolume, endDrag, keepAwake, lookAtLights, lookAtScreens, mute, pc, playFrom, turnScreen, wheel } from './link.svelte'
   import Meter from './Meter.svelte'
   import Player from './Player.svelte'
-  import { act, apps, askMenu, bar, chooseMenu, deskName, icons, readAi, readLink, room, shape, toggleIcon, togglePin, wantIcon, type MenuItem, type Touch, type App, type Task, type TrayIcon } from './bar/host.svelte'
+  import { act, apps, askMenu, bar, canPower, chooseMenu, closeShell, deskName, jump, jumps, readQuick, readUser, shellMenu, tongues, icons, kept, readAi, readLink, room, shape, toggleIcon, togglePin, wantIcon, type MenuItem, type Touch, type App, type Task, type TrayIcon, type Jump, type Tongue } from './bar/host.svelte'
   import Ai from './bar/Ai.svelte'
   import Clips from './bar/Clips.svelte'
   import Peek from './bar/Peek.svelte'
   import { Arranger } from './bar/arrange.svelte'
+  import { home, modules, ZONES } from './bar/modules'
+  import Levels from './bar/Levels.svelte'
   import Net from './bar/Net.svelte'
   import Phone from './bar/Phone.svelte'
   import Scenes from './bar/Scenes.svelte'
-  import Start, { type Item } from './bar/Start.svelte'
+  import Context, { divider, type Item } from './bar/Context.svelte'
+  import { ending, ofClock, ofNet, ofNotices, ofStart, ofVolume, ofWindow, ofWindows, tidy } from './bar/menus'
+  import Quick from './bar/Quick.svelte'
+  import Start from './bar/Start.svelte'
   import Switch from './bar/Switch.svelte'
   import TrayButton from './bar/TrayButton.svelte'
   import TrayMenu from './bar/TrayMenu.svelte'
   import Zones, { type On, type Open } from './bar/Zones.svelte'
   import { api, attempt } from './studio/store.svelte'
-  import { nameOf, tongues } from './tongue'
+  import { nameOf, tongues as languages } from './tongue'
   import Words from './Words.svelte'
+  import { theme } from './theme.svelte'
   import { tint } from './tint.svelte'
 
   connect(true)
@@ -47,7 +53,9 @@
   $effect(() => (has('net') ? every(5, readLink) : undefined))
   $effect(() => (has('ai') ? every(30, readAi) : undefined))
   let open = $state<Open | null>(null)
-  let arranging = $state(false)
+  /** The pieces are being moved: those that aren't on the bar are in the panel. */
+  const arranging = $derived(open?.what === 'pieces')
+  let out = $state<HTMLElement>()
   let from: { getBoundingClientRect(): DOMRect } | undefined
   let panel = $state<HTMLElement>()
   let spot = $state({ x: 0, y: 0 })
@@ -78,7 +86,30 @@
   let asked = $state<{ icon: TrayIcon; touch: Touch; items: MenuItem[]; x: number; y: number } | null>(null)
   let paper = $state<HTMLElement>()
   /** A menu of Nexus, in the same place. */
-  let own = $state<{ items: Item[]; x: number; y: number } | null>(null)
+  let own = $state.raw<{ items: Item[]; x: number; y: number; reading?: boolean } | null>(null)
+  /** Whether the menu of Windows waits for an answer; and which question is the last. */
+  let waiting = false
+  let offer = $state(0)
+  /** A menu of Nexus. With a `path`, what Windows has for it comes right after. */
+  async function offered(e: { clientX: number; clientY: number; shiftKey?: boolean }, items: Item[], path?: string) {
+    const mine = ++offer
+    asked = null
+    const { clientX: x, clientY: y } = e
+    own = { items, x, y, reading: !!path }
+    if (!path) return
+    const found = await shellMenu(path, !!e.shiftKey).catch(() => null)
+    if (mine !== offer || !own) return closeShell()
+    waiting = !!found
+    // An installer installs, and Windows says it with its own word.
+    const word = found?.find((m) => m.verb === 'open')?.name
+    if (word && items[0]?.name === tr('Open')) items = [{ ...items[0], name: word }, ...items.slice(1)]
+    own = { items: tidy([...items, divider, ...ofWindows(found ?? [], path, () => ((waiting = false), shut()))]), x, y }
+  }
+  $effect(() => {
+    if (own || !waiting) return
+    waiting = false
+    closeShell()
+  })
   const over = $derived(asked ?? own)
   let switching = $state<{ tasks: Task[]; on: number } | null>(null)
   /** While the app has the keyboard for its menu, the panel stays. Counts the questions. */
@@ -118,7 +149,7 @@
   /** Between a bar and its edge. */
   const gap = $derived(bar.look === 'fixed' ? 0 : 6)
   $effect(() => {
-    void bar.edge
+    void [bar.edge, theme.id]
     if (!box) return
     if (gone && !going) {
       // Only the edge, for the mouse to find.
@@ -129,7 +160,14 @@
     // While its pieces move the bar is whole.
     const parts = bar.look === 'pieces' && !arranging ? zones : [box]
     // While it moves, what counts is where it will be.
-    const tell = () => shape(gap && !bar.hide ? parts.filter((p) => p.childElementCount).map((p) => { const r = p.getBoundingClientRect(); return [r.x, r.y, r.width, r.height] }) : [])
+    const tell = () => {
+      const seen = parts.filter((p) => p.childElementCount)
+      type Place = [number, number, number, number]
+      const { offsetLeft: x, offsetTop: y } = box!
+      // Also while it slides in or out: the glass doesn't slide.
+      const still = seen.map((p): Place => [p === box ? x : x + p.offsetLeft, p === box ? y : y + p.offsetTop, p.offsetWidth, p.offsetHeight])
+      shape(gap && !bar.hide ? seen.map((p): Place => { const r = p.getBoundingClientRect(); return [r.x, r.y, r.width, r.height] }) : [], still)
+    }
     const watch = new ResizeObserver(tell)
     for (const one of [box, ...zones]) watch.observe(one)
     // Music starts and ends without the size of the zone changing first.
@@ -156,14 +194,33 @@
   let startKey = $state<HTMLElement>()
   // The Win key, and Win+R for a command: the program calls it after bringing the bar to the front.
   Object.assign(window, {
-    nexusStart: (run: boolean) => {
-      if (open?.what === 'start' && !!open.run === run) {
+    nexusStart: (run: boolean, bare = false) => {
+      if (open?.what === 'start' && !!open.run === run && !!open.bare === bare) {
         shut()
         return act({ t: 'back' })
       }
       asked = null
       from = startKey
-      open = { what: 'start', run }
+      open = { what: 'start', run, bare }
+    },
+    /** Win+X, Win+A, Win+N, Win+T and Win+B. */
+    nexusKey: (what: 'power' | 'quick' | 'notices' | 'apps' | 'tray') => {
+      clearTimeout(passing)
+      const same = what === 'power' ? !!own : open?.what === what
+      shut()
+      if (same) return act({ t: 'back' })
+      if (what === 'power') {
+        const r = (startKey ?? box)!.getBoundingClientRect()
+        return void offered({ clientX: r.left, clientY: bar.edge === 'top' ? r.bottom : r.top }, startItems())
+      }
+      if (what === 'quick' || what === 'notices') {
+        from = [...(box?.querySelectorAll('[data-zone="end"] button') ?? [])].at(-1) ?? box
+        return void (open = { what })
+      }
+      reach(true)
+      document.documentElement.classList.add('keys')
+      const first = (where: string) => box?.querySelector<HTMLElement>(`${where} button`)
+      ;(first(what === 'apps' ? '.apps' : '.icons') ?? first(what === 'apps' ? '.zone' : '[data-zone="end"]'))?.focus()
     },
     /** Alt+Tab, at every step; nothing when it's over. */
     nexusSwitch: (now: typeof switching) => {
@@ -234,7 +291,7 @@
     if (open && 'path' in open && !chosen) open = null
   })
   /** In the middle of the screen. */
-  const middling = $derived((open?.what === 'start' && (bar.search || open.about !== undefined || !!open.picture)) || open?.what === 'clips' || open?.what === 'switch')
+  const middling = $derived((open?.what === 'start' && (bar.search || !!open.run || open.about !== undefined || !!open.picture)) || open?.what === 'clips' || open?.what === 'switch')
   /** Next to what was touched, without going out of the window. */
   function settle() {
     if (!panel || !from) return tellRoom()
@@ -274,14 +331,14 @@
     room(all)
   }
   $effect(() => {
-    void [over, bar.edge, gap]
+    void [over, bar.edge, gap, theme.id]
     if (!paper) return untrack(tellRoom)
     const watch = new ResizeObserver(tellRoom)
     watch.observe(paper)
     return () => watch.disconnect()
   })
   $effect(() => {
-    void [open, bar.edge, gap]
+    void [open, bar.edge, gap, theme.id]
     if (!panel) return untrack(tellRoom)
     const watch = new ResizeObserver(settle)
     watch.observe(panel)
@@ -339,21 +396,59 @@
     const now = await attempt(api<{ bar: object }>('bar'))
     if (now) attempt(api('bar', 'PUT', { ...now.bar, ...what }))
   }
-  const on: On = { show, menu, icon, shut, dictate, hover }
+  const startItems = () => {
+    readUser()
+    const start = (run: boolean) => () => ((from = startKey ?? box), (open = { what: 'start', run, bare: !run }))
+    return ofStart(start(false), start(true), canPower)
+  }
+  /** What Windows has with the right click on the same thing. */
+  async function menuOf(e: MouseEvent, id: string, app?: App) {
+    e.preventDefault()
+    e.stopPropagation()
+    open = null
+    const at = { clientX: e.clientX, clientY: e.clientY }
+    if (id === 'notices') return offered(at, ofNotices((await readQuick().catch(() => null))?.quiet ?? null))
+    offered(at, id === 'start' ? startItems() : id === 'volume' ? ofVolume() : id === 'net' ? ofNet() : id === 'clock' ? ofClock() : app ? ofWindow(app.tasks.find((t) => t.active) ?? app.tasks[0]) : [])
+  }
+  /** The last files of the app, and what it can do. */
+  let lists = $state.raw<Jump[]>([])
+  const chosenPath = $derived(open?.what === 'menu' ? open.path : '')
+  $effect(() => {
+    const path = chosenPath
+    lists = []
+    if (!path) return
+    const window = untrack(() => chosen?.tasks[0]?.id ?? null)
+    jumps(path, window).then((all) => {
+      if (chosenPath !== path) return
+      all.forEach((j) => j.file && wantIcon(j.path))
+      lists = all
+    }, () => {})
+  })
+  /** The languages of the keyboard. */
+  let spoken = $state.raw<Tongue[]>([])
+  $effect(() => {
+    if (open?.what === 'keys') tongues().then((all) => (spoken = all), () => {})
+  })
+  /** Do not disturb. */
+  let quiet = $state<boolean | null>(null)
+  $effect(() => {
+    if (open?.what === 'notices') readQuick().then((now) => (quiet = now?.quiet ?? null), () => {})
+  })
+  const on: On = { show, menu, about: menuOf, icon, shut, dictate, hover }
   function escape() {
     if (over) return (asked = own = null)
     shut()
-    arranging = false
     act({ t: 'back' })
   }
   const arrange = new Arranger({
-    now: () => bar, box: () => box, upright: () => upright,
+    now: () => bar, box: () => box, out: () => out, upright: () => upright,
     async save(layout) {
       Object.assign(bar, layout)
       const now = await api<{ bar: object }>('bar').catch(() => null)
       if (now) attempt(api('bar', 'PUT', { ...now.bar, ...layout }))
     },
   })
+  const unused = $derived(Object.keys(modules).filter((id) => !ZONES.some((z) => (arrange.layout ?? bar)[z].includes(id))))
   /** The city of the weather is being changed. */
   let moving = $state(false)
   $effect(() => {
@@ -366,6 +461,18 @@
     if (!now) return
     await attempt(api('bar', 'PUT', { ...now.bar, city }))
     moving = false
+  }
+  /** The menu of a notification. */
+  function about(e: MouseEvent, n: NonNullable<typeof bar.notices>[number]) {
+    e.preventDefault()
+    e.stopPropagation()
+    const same = (bar.notices ?? []).filter((o) => o.app === n.app)
+    offered(e, [
+      ...(n.path ? [{ icon: 'fa-arrow-up-right-from-square', name: tr('Open {0}', n.app), run: () => pick(() => (act({ t: 'launch', path: n.path }), act({ t: 'dismiss', id: n.id }))) }] : []),
+      { icon: 'fa-copy', name: tr('Copy the text'), run: () => void navigator.clipboard.writeText([n.title, n.text].filter(Boolean).join('\n')) },
+      { icon: 'fa-xmark', name: tr('Remove'), run: () => act({ t: 'dismiss', id: n.id }) },
+      ...(same.length > 1 ? [{ icon: 'fa-broom', name: tr('Remove all those of {0}', n.app), run: () => same.forEach((o) => act({ t: 'dismiss', id: o.id })) }] : []),
+    ])
   }
   function pick(run: () => void) {
     run()
@@ -382,18 +489,21 @@
 {/snippet}
 
 <svelte:document onpointerenter={() => reach(true)} onpointerleave={() => reach(false)} />
-<svelte:window onpointermove={arrange.move} onpointerup={arrange.up} onpointercancel={arrange.up} onblur={() => asking || shut()} oncontextmenu={(e) => e.preventDefault()} onkeydown={(e) => e.key === 'Escape' && escape()} onpointerdown={(e) => over && !paper?.contains(e.target as Node) && (asked = own = null)} />
+<svelte:window onpointermove={arrange.move} onpointerup={arrange.up} onpointercancel={arrange.up} onblur={() => (document.documentElement.classList.remove('keys'), asking || shut())} oncontextmenu={(e) => e.preventDefault()} onkeydown={(e) => e.key === 'Escape' && escape()} onpointerdown={(e) => (document.documentElement.classList.remove('keys'), over && !paper?.contains(e.target as Node) && (asked = own = null))} />
 
 
 <Zones {on} away={gone} bind:box bind:startKey opened={open?.what} edit={arranging ? arrange : undefined}>
-  {#if arranging}<button class="done" onclick={() => ((arranging = false), act({ t: 'back' }))}><i class="fa-solid fa-check"></i>{#if !upright}{tr('Done')}{/if}</button>{/if}
+  {#if arranging}<button class="done" onclick={() => (shut(), act({ t: 'back' }))}><i class="fa-solid fa-check"></i>{#if !upright}{tr('Done')}{/if}</button>{/if}
 </Zones>
 
 {#if open}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class={['panel', open.what, { center: middling }]} onpointerenter={() => clearTimeout(passing)} onpointerleave={() => hover(null)} bind:this={panel} style:left="{spot.x}px" style:top="{spot.y}px">
     {#if open.what === 'volume'}
-      <header><h2>{tr('Volume')}</h2><span>{pc.output ?? ''}</span></header>
+      <header><h2>{tr('Volume')}</h2>
+        {#if pc.outputs.length > 1}<select aria-label={tr('Audio output')} value={pc.outputs.find(([, name]) => name === pc.output)?.[0]} onchange={(e) => playFrom(e.currentTarget.value)}>{#each pc.outputs as [id, name] (id)}<option value={id}>{name}</option>{/each}</select>
+        {:else}<span>{pc.output ?? ''}</span>{/if}
+      </header>
       {#each channels as c (c.id)}
         {const v = $derived(pc.volumes[c.id])}
         <div class={['channel', { off: v.muted || !v.active }]}>
@@ -415,7 +525,7 @@
         <div class={['display', { away: s.off }]}>
           <div class="what">
             <b title={s.name}>{s.name}</b>
-            <button class={{ on: s.black }} aria-pressed={s.black} onclick={() => coverScreen(s.id, !s.black)} aria-label={tr('Only black: {0}', s.name)} title={tr('Only cover it in black: for monitors that lose their windows, or don’t turn on again')}><i class="fa-solid fa-square"></i></button>
+            <button class={{ on: s.black }} aria-pressed={s.black} onclick={() => coverScreen(s.id, !s.black)} aria-label={tr('Only black: {0}', s.name)} title={tr('Only cover it in black: for monitors that lose their windows, or don’t turn on again')}>{tr('Black')}</button>
             <button class="power" role="switch" aria-checked={!s.off} aria-label={s.name} title={s.off ? tr('Turn it on') : tr('Turn it off')} onclick={() => turnScreen(s.id, s.off)}><i class="fa-solid fa-power-off"></i>{s.off ? tr('Off') : tr('On')}</button>
           </div>
           {#if !s.off && pc.volumes[`light:${s.id}`]}{@render level(`light:${s.id}`, '')}{/if}
@@ -439,17 +549,18 @@
       <Meter icon="fa-solid fa-memory" name="RAM" value={pc.stats.ram} />
       {#if pc.stats.gpu_temp !== null}<Meter icon="fa-solid fa-temperature-half" name={tr('GPU temperature')} value={pc.stats.gpu_temp} unit="°" part={null} />{/if}
       <button class="line" onclick={() => pick(() => act({ t: 'launch', path: 'taskmgr.exe' }))}><i class="fa-solid fa-chart-line"></i>{tr('Task Manager')}</button>
-    {:else if open.what === 'start'}{#key open.about ?? open.picture}<Start onclose={shut} center={middling} run={open.run} about={open.about} cut={open.picture} onmenu={(e, items) => (own = { items, x: e.clientX, y: e.clientY })} />{/key}
+    {:else if open.what === 'start'}{#key open.about ?? open.picture}<Start onclose={shut} center={middling} run={open.run} bare={open.bare} about={open.about} cut={open.picture} onmenu={offered} />{/key}
     {:else if open.what === 'tray'}
       {#each bar.tray ?? [] as icon (icon.id)}
         <div class="window">
           <TrayButton {icon} named touched={ask} />
-          <button class={['x', { on: bar.icons.includes(icon.path) }]} onclick={() => toggleIcon(icon)} aria-label={tr('Always visible: {0}', icon.name)} aria-pressed={bar.icons.includes(icon.path)} title={tr('Always visible')}><i class="fa-solid fa-thumbtack"></i></button>
+          <button class={['x', { on: kept(icon) }]} onclick={() => toggleIcon(icon)} aria-label={tr('Always visible: {0}', icon.name)} aria-pressed={kept(icon)} title={tr('Always visible')}><i class="fa-solid fa-thumbtack"></i></button>
         </div>
       {/each}
     {:else if open.what === 'notices'}
       <header>
         <h2>{tr('Notifications')}</h2>
+        {#if quiet !== null}<button class={['all', 'calm', { quiet }]} aria-pressed={quiet} title={tr('Do not disturb')} aria-label={tr('Do not disturb')} onclick={() => ((quiet = !quiet), act({ t: 'quiet', on: quiet }))}><i class="fa-solid {quiet ? 'fa-bell-slash' : 'fa-bell'}"></i></button>{/if}
         {#if bar.notices?.length}<button class="all" onclick={() => act({ t: 'dismiss', id: null })}>{tr('Clear all')}</button>{/if}
       </header>
       {#if !bar.notices}
@@ -457,7 +568,7 @@
         <button class="line" onclick={() => pick(() => act({ t: 'launch', path: 'ms-settings:privacy-notifications' }))}><i class="fa-solid fa-gear"></i>{tr('Open the Windows settings')}</button>
       {/if}
       {#each bar.notices ?? [] as n (n.id)}
-        <div class="notice">
+        <div class="notice" role="presentation" oncontextmenu={(e) => about(e, n)}>
           <button class="body" disabled={!n.path} onclick={() => pick(() => (act({ t: 'launch', path: n.path }), act({ t: 'dismiss', id: n.id })))}>
             <small>{#if icons[n.path]}<img src={icons[n.path]} alt="" />{/if}{n.app}<time>{age(n.when)}</time></small>
             <b>{n.title}</b>
@@ -467,9 +578,20 @@
         </div>
       {:else}{#if bar.notices}<p>{tr('Nothing new')}</p>{/if}{/each}
     {:else if open.what === 'net'}<Net onclose={shut} />
+    {:else if open.what === 'quick'}<Quick onclose={shut} />
+    {:else if open.what === 'keys'}
+      {#each spoken as t (t.id)}<button class={['line', { on: t.on }]} onclick={() => pick(() => (act({ t: 'speak', id: t.id }), act({ t: 'back' })))}><b class="short">{t.short}</b><span>{t.name}</span></button>{/each}
+      <button class="line" onclick={() => pick(() => act({ t: 'launch', path: 'ms-settings:regionlanguage' }))}><i class="fa-solid fa-gear"></i>{tr('Language and region')}</button>
     {:else if open.what === 'ai'}<Ai />
-    {:else if open.what === 'clips'}<Clips onclose={shut} {age} />
+    {:else if open.what === 'clips'}<Clips onclose={shut} {age} onmenu={offered} />
     {:else if open.what === 'switch' && switching}<Switch tasks={switching.tasks} on={switching.on} {spot} />
+    {:else if open.what === 'pieces'}
+      <div class="out" bind:this={out} role="group" aria-label={tr('Not on the bar')}>
+        <p>{tr('Drag the pieces along the bar, or here to take them off.')}</p>
+        {#each unused as id (id)}
+          <button class={{ held: arrange.held === id }} onpointerdown={(e) => arrange.down(e, id)} onclick={() => unused.includes(id) && arrange.add(id, home(id))} aria-label={tr('Add {0}', modules[id][0])}><i class="fa-solid {modules[id][1]}"></i>{modules[id][0]}</button>
+        {:else}<small>{tr('Everything is on the bar.')}</small>{/each}
+      </div>
     {:else if open.what === 'said'}<p role="status">{said}</p>
     {:else if open.what === 'shot'}
       <button class="line" onclick={() => pick(() => act({ t: 'shot', film: false }))}><i class="fa-solid fa-camera"></i>{tr('Picture of the screen')}</button>
@@ -492,7 +614,7 @@
         <header><h2>{tr('Language you speak')}</h2></header>
         <select value={bar.tongue} aria-label={tr('Language you speak')} onchange={(e) => (change({ tongue: e.currentTarget.value }), shut(), act({ t: 'back' }))}>
           <option value="">{tr('The one of Nexus')}</option>
-          {#each tongues as tag (tag)}<option value={tag}>{nameOf(tag, locale)}</option>{/each}
+          {#each languages as tag (tag)}<option value={tag}>{nameOf(tag, locale)}</option>{/each}
         </select>
         <p>{tr('It needs its keyboard in Windows.')}</p>
       {/if}
@@ -520,7 +642,16 @@
       <Peek app={chosen} {spot} onpick={shut} />
     {:else if open.what === 'menu' && chosen}
       {const app = $derived(chosen)}
+      {#each lists as j, i (i)}
+        {#if j.group !== lists[i - 1]?.group || j.file !== lists[i - 1]?.file}<h3>{j.file ? tr('Lately') : j.group || tr('What it can do')}</h3>{/if}
+        <button class="line" title={j.path} onclick={() => pick(() => jump(app.path, app.tasks[0]?.id ?? null, j))}>{#if j.file && icons[j.path]}<img src={icons[j.path]} alt="" />{:else}<i class="fa-solid {j.file ? 'fa-file' : 'fa-arrow-right'}"></i>{/if}<span>{j.name}</span></button>
+      {/each}
+      {#if lists.length}<hr />{/if}
       <button class="line" onclick={() => pick(() => act({ t: 'launch', path: app.path }))}><i class="fa-solid fa-plus"></i>{app.tasks.length ? tr('New window') : tr('Open')}</button>
+      {#if /^[a-z]:\\/i.test(app.path)}
+        <button class="line" onclick={() => pick(() => act({ t: 'run', text: app.path, admin: true }))}><i class="fa-solid fa-shield-halved"></i>{tr('Run as administrator')}</button>
+        <button class="line" onclick={() => pick(() => act({ t: 'reveal', path: app.path }))}><i class="fa-solid fa-folder-open"></i>{tr('Open its folder')}</button>
+      {/if}
       <button class="line" onclick={() => pick(() => (togglePin(app), act({ t: 'back' })))}><i class="fa-solid {app.pin ? 'fa-link-slash' : 'fa-thumbtack'}"></i>{app.pin ? tr('Remove from the bar') : tr('Keep on the bar')}</button>
       {#if app.tasks.length && bar.sends}
         {#each bar.desks.names as _, at (at)}
@@ -530,8 +661,10 @@
       {#if app.tasks.length}
         <button class="line" onclick={() => pick(() => app.tasks.forEach((t) => act({ t: 'close', id: t.id })))}><i class="fa-solid fa-xmark"></i>{app.tasks.length > 1 ? tr('Close all windows') : tr('Close#window')}</button>
       {/if}
+      <button class="line" onclick={(e) => offered(e, app.tasks.length === 1 ? [...ofWindow(app.tasks[0])] : app.tasks.length ? app.tasks.slice(0, 1).map(ending) : [], app.path)}><i class="fa-solid fa-ellipsis"></i>{tr('More…')}</button>
     {:else}
-      <button class="line" onclick={() => pick(() => (arranging = true))}><i class="fa-solid fa-arrows-left-right"></i>{tr('Move the pieces')}</button>
+      <button class="line" onclick={() => ((from = box), (open = { what: 'pieces' }))}><i class="fa-solid fa-arrows-left-right"></i>{tr('Move the pieces')}</button>
+      <button class="line" onclick={() => pick(() => act({ t: 'studio', page: 'bar' }))}><i class="fa-solid fa-sliders"></i>{tr('Change the bar')}</button>
       <button class="line" onclick={() => pick(() => act({ t: 'studio' }))}><i class="fa-solid fa-gear"></i>{tr('Open the Studio')}</button>
       <button class="line" onclick={() => pick(() => act({ t: 'launch', path: 'taskmgr.exe' }))}><i class="fa-solid fa-chart-line"></i>{tr('Task Manager')}</button>
     {/if}
@@ -541,9 +674,11 @@
   <div class="panel paper" bind:this={paper} style:left="{corner.x}px" style:top="{corner.y}px"><TrayMenu icon={asked.icon} items={asked.items} {choose} /></div>
 {:else if own}
   <div class="panel paper" bind:this={paper} style:left="{corner.x}px" style:top="{corner.y}px">
-    {#each own.items as item, i (i)}<button class={['line', { bad: item.bad }]} onclick={() => { if (!item.stays) own = null; item.run() }}><i class="fa-solid {item.icon}"></i><span>{item.name}</span></button>{/each}
+    {#key offer}<Context items={own.items} reading={own.reading} close={() => (own = null)} />{/key}
   </div>
 {/if}
+
+<Levels {gap} />
 
 {#snippet level(id: string, name: string)}
   {const now = $derived(pc.volumes[id]?.level ?? 0)}
@@ -556,12 +691,16 @@
 
 <style>
   :global(html), :global(body) { background: transparent; font-size: 13px; }
-  .notices header { position: sticky; top: -14px; margin: -14px -14px 0; padding: 14px 14px 8px; background: var(--s1); }
+  /* Windows blurs what is behind, with its own corners. */
+  :global(:root.real) { --sheet: transparent; }
+  :global(:root.real) :is(.panel, .notices header, :global(.floating, .pieces .zone)) { border-radius: 8px; }
+  :global(:root.real) :is(.panel.paper, .notices header) { background: rgb(38 48 68 / 0.6); backdrop-filter: blur(24px); }
+  .notices header { position: sticky; top: -14px; margin: -14px -14px 0; padding: 14px 14px 8px; background: var(--sheet); }
   .net.panel { width: 340px; }
   .ai.panel { width: 300px; }
   button { border-radius: 7px; }
-  .done { height: 26px; align-self: center; margin-left: 6px; padding: 0 10px; display: flex; align-items: center; justify-content: center; gap: 7px; background: var(--gold); color: #1b1508; font-weight: 600; }
-  .panel { position: fixed; width: 260px; max-height: calc(100vh - 56px); overflow-y: auto; scrollbar-width: none; padding: 14px; border-radius: 12px; background: var(--s1); border: 1px solid var(--s3); }
+  .done { height: 26px; align-self: center; margin-left: 6px; padding: 0 10px; display: flex; align-items: center; justify-content: center; gap: 7px; background: var(--gold); color: var(--ink); font-weight: 600; }
+  .panel { position: fixed; width: 260px; max-height: calc(100vh - 56px); overflow-y: auto; scrollbar-width: none; padding: 14px; border-radius: 12px; background: var(--sheet); border: 1px solid var(--s3); }
   .volume.panel { width: 330px; }
   .media.panel { display: block; width: 330px; padding: 4px; }
   .track { height: 114px; }
@@ -572,10 +711,19 @@
   .lines { height: 170px; margin: 2px 9px 9px; border-top: 1px solid var(--s3); text-align: center; font-size: 15px; font-weight: 600; --sung: var(--gold); }
   .clock.panel { width: 300px; }
   .weather.panel { width: 330px; }
+  .volume select { min-width: 0; max-width: 220px; height: 30px; padding: 0 8px; border-radius: 8px; background: var(--s2); border: 1px solid var(--s3); color: var(--tx); font: inherit; }
+  .pieces.panel { width: 420px; }
+  .out { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 60px; }
+  .out p { width: 100%; margin-bottom: 4px; color: var(--dim); }
+  .out button { height: 32px; padding: 0 12px; display: flex; align-items: center; gap: 8px; background: var(--s2); cursor: grab; touch-action: none; }
+  .out button:hover { background: var(--s3); }
+  .out i { width: 16px; text-align: center; color: var(--blue); }
+  .out .held { outline: 2px solid var(--gold); outline-offset: -2px; }
+  .out small { color: var(--dim); }
   .city { display: flex; gap: 8px; margin: 4px 0 8px; }
   .city input { flex: 1; min-width: 0; height: 36px; padding: 0 12px; border-radius: 8px; background: var(--s2); border: 1px solid var(--s3); color: var(--tx); font: inherit; outline: none; }
   .city input:focus { border-color: var(--blue); }
-  .city button { padding: 0 14px; border-radius: 8px; background: var(--gold); color: #1b1508; font-weight: 600; }
+  .city button { padding: 0 14px; border-radius: 8px; background: var(--gold); color: var(--ink); font-weight: 600; }
   .weather small { font-size: 11px; color: var(--dim); }
   .weather p { color: var(--dim); margin-bottom: 8px; }
   .light.panel { width: 320px; padding: 14px 8px 8px; }
@@ -584,6 +732,7 @@
   .what { display: flex; align-items: center; gap: 6px; }
   .what b { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .what button { height: 28px; min-width: 28px; color: var(--dim); }
+  .what button:not(.power) { padding: 0 9px; font-size: 12px; }
   .what button:hover { background: var(--s3); }
   .what .on, .what [aria-checked='true'] { color: var(--gold); }
   .what .power { display: flex; align-items: center; justify-content: center; gap: 7px; min-width: 84px; background: var(--s3); }
@@ -609,11 +758,20 @@
   .user img { width: 18px; height: 18px; }
   .user span { flex: 1; }
   .user [title] { color: var(--gold); }
-  .panel.paper { width: max-content; min-width: 200px; max-width: 320px; padding: 6px; background: var(--s2); }
+  .quick.panel { width: 380px; }
+  .keys { padding: 6px; }
+  .short { width: 26px; font-size: 12px; color: var(--dim); }
+  .calm { margin-left: auto; color: var(--dim); }
+  .calm.quiet { color: var(--gold); }
+  .menu.panel { width: 290px; }
+  .menu h3 { padding: 8px 10px 4px; font-size: 11px; font-weight: 600; color: var(--dim); }
+  .menu hr { height: 1px; margin: 5px 10px; border: none; background: var(--s3); }
+  .menu img { width: 16px; height: 16px; }
+  .panel.paper { width: max-content; min-width: 200px; max-width: 320px; padding: 6px; background: linear-gradient(var(--s2) 0 0), var(--sheet); }
   .panel.windows { width: max-content; max-width: min(964px, calc(100vw - 16px)); }
   .panel.clips { width: 560px; height: auto; max-height: min(520px, 50vh); display: flex; flex-direction: column; padding: 0; overflow: hidden; }
-  .panel.start { width: 360px; height: 560px; display: flex; flex-direction: column; padding: 0; overflow: hidden; }
-  .panel.start.center { width: 640px; height: auto; max-height: min(520px, 50vh); }
+  .panel.start { width: 420px; height: 620px; display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+  .panel.start.center { width: 640px; height: auto; max-height: min(640px, 66vh); }
   .tray { width: 300px; padding: 6px; }
   .tray .window { align-items: center; gap: 6px; }
   .tray .x { height: 34px; }

@@ -32,7 +32,10 @@
       const source = set?.sources[from(key)]
       if (!source || lists.has(source)) continue
       lists.set(source, [])
-      api<string[]>(`screens/photos?${new URLSearchParams({ set: set.id, key: from(key) })}`).then((l) => lists.set(source, l)).catch(() => {})
+      api<string[]>(`screens/photos?${new URLSearchParams({ set: set.id, key: from(key) })}`).then((l) => lists.set(source, l)).catch((e: Error) => {
+        lists.delete(source)
+        toast(e.message)
+      })
     }
   })
   const photos = (key: string) => lists.get(set?.sources[from(key)] ?? '') ?? []
@@ -204,7 +207,7 @@
   function context(e: MouseEvent, s: WallSet) {
     const on = now.settings.active === s.id
     openMenu(e, [
-      on ? { icon: 'fa-solid fa-stop', name: tr('Stop'), run: () => use(null) } : { icon: 'fa-solid fa-play', name: tr('Use'), off: !Object.keys(s.sources).length, run: () => use(s.id) },
+      on ? { icon: 'fa-solid fa-stop', name: tr('Stop changing wallpapers'), run: () => use(null) } : { icon: 'fa-solid fa-play', name: tr('Use'), off: !Object.keys(s.sources).length, run: () => use(s.id) },
       null,
       { icon: 'fa-solid fa-pen', name: tr('Rename'), run: () => rename(s.id) },
       { icon: 'fa-solid fa-clone', name: tr('Duplicate'), run: () => add(s) },
@@ -266,7 +269,7 @@
     <input id="wname" class="grow" value={set.name} aria-label={tr('Group name')} onchange={(e) => { set.name = e.currentTarget.value.trim() || set.name; save() }} />
     <button aria-pressed={set.span} class="choice" onclick={() => { flush(); set.span = true; save() }}>{tr('One across all')}</button>
     <button aria-pressed={!set.span} class="choice" onclick={() => { flush(); set.span = false; save() }}>{tr('One per screen')}</button>
-    {#if active}<button onclick={() => use(null)}>{tr('Stop')}</button>
+    {#if active}<button onclick={() => use(null)}>{tr('Stop changing wallpapers')}</button>
     {:else}<button class="main" disabled={!Object.keys(set.sources).length} onclick={() => use(set.id)}>{tr('Use')}</button>{/if}
   </div>
 
@@ -327,7 +330,7 @@
     {/if}
   </article>
 {:else}<p>{tr('No groups yet. Create one and choose a picture or a folder.')}</p>{/if}
-<p>{tr('To change them from the phone add the “Change wallpapers” button to a page. If Superpaper is still open, close it.')}</p>
+<p>{tr('To change them from the phone add the “Change wallpapers” button to a page.')}</p>
 
 {#snippet screen(id: string, from: string, name: string, r: Place, file?: string)}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -352,7 +355,7 @@
   .out { opacity: 0.28; }
   .screen { position: absolute; overflow: hidden; border-radius: 3px; background: var(--s3); outline: 2px solid var(--dim); }
   .screen.on { outline-color: var(--gold); z-index: 1; }
-  .screen span { position: absolute; left: 6px; bottom: 6px; padding: 2px 7px; border-radius: 5px; background: rgb(10 12 16 / 0.8); font-size: 12px; }
+  .screen span { position: absolute; left: 6px; bottom: 6px; padding: 2px 7px; border-radius: 5px; background: color-mix(in srgb, var(--bg) 80%, transparent); font-size: 12px; }
   .size { margin-left: auto; display: flex; align-items: center; gap: 8px; color: var(--dim); }
   .value { width: 42px; text-align: right; font-variant-numeric: tabular-nums; }
   .path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

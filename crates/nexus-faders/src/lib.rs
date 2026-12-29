@@ -1,12 +1,14 @@
 //! Physical faders: the Pico over USB serial, one JSON line per message (firmware 4.2).
 
 pub mod flash;
+mod steady;
 
 use nexus_text::tr;
 use serde::{Deserialize, Serialize};
 use std::io::{ErrorKind, Read, Write};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
+use steady::Steady;
 use tokio::sync::watch;
 
 /// The Pico is recognized only by its USB code: the description changes from PC to PC.
@@ -59,6 +61,7 @@ pub enum Calibrate {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Command {
     Count(usize),
+    Flip(bool),
     /// Updates the firmware. With MicroPython inside: first sets up a new Pico.
     Flash(Option<Vec<u8>>),
     Calibrate(Calibrate),
@@ -72,8 +75,11 @@ pub struct Faders {
 
 impl Faders {
     /// Looks for the Pico and calls `moved(fader, value)` at every movement.
-    pub fn start(count: usize, moved: impl Fn(usize, u8) + Send + 'static) -> Self {
+    ///
+    /// `flipped`: the board is mounted the other way round, and its last fader is the first.
+    pub fn start(count: usize, flipped: bool, moved: impl Fn(usize, u8) + Send + 'static) -> Self {
         let (faders, mut worker) = channel(count, moved);
+        worker.flipped = flipped;
         std::thread::Builder::new()
             .name("fader".into())
             .spawn(move || {
@@ -95,6 +101,10 @@ impl Faders {
 
     pub fn set_count(&self, count: usize) {
         let _ = self.commands.send(Command::Count(count));
+    }
+
+    pub fn flip(&self, flipped: bool) {
+        let _ = self.commands.send(Command::Flip(flipped));
     }
 
     pub fn calibrate(&self, step: Calibrate) {
@@ -126,10 +136,12 @@ fn channel<F: Fn(usize, u8)>(count: usize, moved: F) -> (Faders, Worker<F>) {
         },
         Worker {
             count,
+            flipped: false,
             moved,
             inbox,
             status,
             install: None,
+            steady: vec![Steady::default(); count],
         },
     )
 }
@@ -148,21 +160,25 @@ struct Packet {
 
 struct Worker<F> {
     count: usize,
+    flipped: bool,
     moved: F,
     inbox: Receiver<Command>,
     status: watch::Sender<Status>,
     /// New Pico just set up: the firmware must be uploaded by this moment.
     install: Option<Instant>,
+    /// By the Pico's own numbers.
+    steady: Vec<Steady>,
 }
 
 impl<F: Fn(usize, u8)> Worker<F> {
     /// One connection attempt, which lasts as long as the Pico stays plugged in. `false` = nobody
     /// uses the faders any more.
     fn connect(&mut self) -> bool {
-        // Commands given while the Pico was missing no longer count, except the number of faders.
+        // Commands given while the Pico was missing no longer count, except how the faders are.
         loop {
             match self.inbox.try_recv() {
                 Ok(Command::Count(n)) => self.resize(n),
+                Ok(Command::Flip(to)) => self.flip(to),
                 Ok(Command::Calibrate(_)) => {}
                 Ok(Command::Flash(None)) => {
                     self.flashed(Err(tr!("The Pico is not connected").into()))
@@ -265,7 +281,25 @@ impl<F: Fn(usize, u8)> Worker<F> {
 
     fn resize(&mut self, count: usize) {
         self.count = count;
-        self.status.send_modify(|s| s.positions.resize(count, None));
+        self.forget();
+        self.status.send_modify(|s| {
+            // Counted from the other side they all change place: the Pico says them again.
+            if self.flipped {
+                s.positions.clear();
+            }
+            s.positions.resize(count, None);
+        });
+    }
+
+    fn forget(&mut self) {
+        self.steady = vec![Steady::default(); self.count];
+    }
+
+    /// No volume moves for this: only the names of the faders change.
+    fn flip(&mut self, flipped: bool) {
+        if std::mem::replace(&mut self.flipped, flipped) != flipped {
+            self.status.send_modify(|s| s.positions.reverse());
+        }
     }
 
     fn pump(&mut self, port: &mut (impl Read + Write)) -> std::io::Error {
@@ -273,15 +307,21 @@ impl<F: Fn(usize, u8)> Worker<F> {
         let mut chunk = [0u8; 256];
         // The number of faders is corrected only once: if the Pico doesn't accept it, don't insist.
         let mut asked = false;
+        self.forget();
         if let Err(e) = port.write_all(RESTART) {
             return e;
         }
         loop {
+            self.settle(Instant::now());
             while let Ok(command) = self.inbox.try_recv() {
                 let bytes: Vec<u8> = match command {
                     Command::Count(n) => {
                         self.resize(n);
                         count_command(n)
+                    }
+                    Command::Flip(to) => {
+                        self.flip(to);
+                        continue;
                     }
                     // A Pico already working already has MicroPython.
                     Command::Flash(_) => {
@@ -330,17 +370,38 @@ impl<F: Fn(usize, u8)> Worker<F> {
         }
     }
 
+    /// Jumps that lasted long enough to be real.
+    fn settle(&mut self, now: Instant) {
+        for fader in 0..self.steady.len() {
+            if let Some(value) = self.steady[fader].due(now) {
+                self.place(fader, value);
+            }
+        }
+    }
+
+    fn place(&self, fader: usize, value: u8) {
+        // The Pico keeps its own numbers, and the calibration saved with them.
+        let fader = if self.flipped {
+            self.count - 1 - fader
+        } else {
+            fader
+        };
+        (self.moved)(fader, value);
+        self.status.send_modify(|s| {
+            s.link = Link::Connected;
+            s.positions[fader] = Some(value);
+        });
+    }
+
     /// Returns `true` if the Pico has a number of faders different from the chosen one.
-    fn packet(&self, packet: &Packet) -> bool {
+    fn packet(&mut self, packet: &Packet) -> bool {
         if let (Some(fader), Some(value)) = (packet.fader, packet.value) {
             // During calibration the ends keep changing: the values mean nothing.
             if fader < self.count && value.is_finite() && !self.status.borrow().calibrating {
                 let value = (value.clamp(0.0, 1.0) * 100.0).round() as u8;
-                (self.moved)(fader, value);
-                self.status.send_modify(|s| {
-                    s.link = Link::Connected;
-                    s.positions[fader] = Some(value);
-                });
+                if let Some(value) = self.steady[fader].read(value, Instant::now()) {
+                    self.place(fader, value);
+                }
             }
         } else if packet.kind == "init" {
             self.status.send_modify(|s| {
@@ -349,6 +410,7 @@ impl<F: Fn(usize, u8)> Worker<F> {
             });
             return packet.count.is_some_and(|n| n != self.count);
         } else if packet.kind == "calibrating" {
+            self.forget();
             self.status
                 .send_modify(|s| s.calibrating = packet.active == Some(true));
         }
@@ -425,14 +487,14 @@ mod tests {
             INIT5,
             "{\"fader\": 2, \"pin\": null, \"va",
             "",
-            "lue\": 0.505}\r\n{\"fader\": 0, \"pin\": null, \"value\": 1.000}\r\n",
+            "lue\": 0.505}\r\n{\"fader\": 0, \"pin\": null, \"value\": 0.900}\r\n",
             "{\"fader\": 9, \"value\": 0.5}\n{rotto}\n",
         ];
         let (moves, status, heard) = talk(5, &says, &[]);
-        assert_eq!(moves, [(2, 51), (0, 100)]);
+        assert_eq!(moves, [(2, 51), (0, 90)]);
         assert_eq!(status.link, Link::Connected);
         assert_eq!(status.firmware, "4.1");
-        assert_eq!(status.positions, [Some(100), None, Some(51), None, None]);
+        assert_eq!(status.positions, [Some(90), None, Some(51), None, None]);
         assert_eq!(
             heard, "",
             "with the right number the Pico's memory is not rewritten"
@@ -444,6 +506,52 @@ mod tests {
         let (_, status, heard) = talk(6, &[INIT5, INIT5], &[]);
         assert_eq!(heard, "{\"cmd\":\"set_num_faders\",\"count\":6}\n");
         assert_eq!(status.positions.len(), 6);
+    }
+
+    #[test]
+    fn on_a_board_turned_around_the_last_fader_is_the_first() {
+        let says = [
+            "{\"fader\": 0, \"value\": 0.3}\n{\"fader\": 5, \"value\": 0.9}\n{\"fader\": 6, \"value\": 1}\n",
+        ];
+        let (moves, status, heard) = talk(6, &says, &[Command::Flip(true)]);
+        assert_eq!(moves, [(5, 30), (0, 90)]);
+        assert_eq!(status.positions[0], Some(90));
+        assert_eq!(status.positions[5], Some(30));
+        assert_eq!(heard, "", "nothing changes on the Pico");
+    }
+
+    #[test]
+    fn turning_the_order_around_moves_no_volume() {
+        let (faders, mut worker) = channel(3, |_, _| panic!("a volume moved"));
+        worker
+            .status
+            .send_modify(|s| s.positions = vec![Some(1), None, Some(3)]);
+        worker.flip(true);
+        worker.flip(true);
+        assert_eq!(faders.status.borrow().positions, [Some(3), None, Some(1)]);
+    }
+
+    #[test]
+    fn a_contact_missing_for_a_moment_moves_no_volume() {
+        let says = [
+            "{\"fader\": 1, \"value\": 0.2}\n",
+            "{\"fader\": 1, \"value\": 0.99}\n",
+            "{\"fader\": 1, \"value\": 0.22}\n",
+        ];
+        let (moves, status, _) = talk(3, &says, &[]);
+        assert_eq!(moves, [(1, 20), (1, 22)]);
+        assert_eq!(status.positions, [None, Some(22), None]);
+    }
+
+    #[test]
+    fn a_lever_that_stays_at_the_top_arrives_there_by_itself() {
+        let (faders, mut worker) = channel(2, |_, _| {});
+        worker.flip(true);
+        let top = serde_json::from_str("{\"fader\": 0, \"value\": 1}").unwrap();
+        worker.packet(&top);
+        assert_eq!(faders.status.borrow().positions, [None, None]);
+        worker.settle(Instant::now() + steady::WAIT);
+        assert_eq!(faders.status.borrow().positions, [None, Some(100)]);
     }
 
     #[test]

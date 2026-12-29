@@ -651,6 +651,14 @@ async fn faders_are_reassigned_from_the_pc() {
     assert_eq!(first["faders"][1]["target"], "music");
 
     assert_eq!(first["faders"][5]["target"], "mic");
+    assert_eq!(first["flipped"], false);
+    say(&mut pc, json!({"t": "flip", "on": true})).await;
+    let turned = next(&mut pc, "faders").await;
+    assert_eq!(turned["flipped"], true);
+    assert_eq!(
+        turned["faders"][1]["target"], "music",
+        "each number keeps its own"
+    );
     say(&mut pc, json!({"t": "count", "n": 7})).await;
     assert_eq!(next(&mut pc, "faders").await["faders"][6]["target"], "");
     say(

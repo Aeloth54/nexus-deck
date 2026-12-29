@@ -97,8 +97,9 @@ pub fn tell(title: &str, text: &str, open: Option<&Path>) {
         let page = XmlDocument::new()?;
         page.LoadXml(&HSTRING::from(xml))?;
         let notice = ToastNotification::CreateToastNotification(&page)?;
-        // Ten photos in a row leave one notice, not ten.
-        notice.SetTag(&HSTRING::from("phone"))?;
+        // Ten photos in a row leave one notice, not ten; a text doesn't take their place.
+        let kind: String = title.chars().take(60).collect();
+        notice.SetTag(&HSTRING::from(kind))?;
         let teller = ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(APP))?;
         teller.Show(&notice)
     };

@@ -11,7 +11,8 @@
   import PageSettings from './PageSettings.svelte'
   import Printers from './Printers.svelte'
   import type { Program } from './ProgramPicker.svelte'
-  import { api, attempt, commit, grid, remove, selected, studio } from './store.svelte'
+  import { api, attempt, commit, grid, remove, selected, size, studio } from './store.svelte'
+  import City from './City.svelte'
   import TryIt from './TryIt.svelte'
 
   let { onopen }: { onopen: (i: number) => void } = $props()
@@ -117,9 +118,11 @@
         </select>
         {#if sensors === null}<p>{tr('The sensor service is not running: CPU temperature and fans can’t be read.')}</p>{/if}
       {:else if b.elementType === 'weather'}
-        <label for="what">{tr('City')}</label>
-        <input id="what" value={data} onchange={(e) => set('widgetData', e.currentTarget.value.trim())} />
-        <p>{tr('The city name is sent to open-meteo.com.')}</p>
+        {#if pc.city || data}
+          <label for="what">{tr('City')}</label>
+          <input id="what" value={data} placeholder={pc.city} onchange={(e) => set('widgetData', e.currentTarget.value.trim())} />
+          <p>{pc.city ? `${tr('Leave it empty for {0}, the city of the bar and of the widgets.', pc.city)} ` : ''}{tr('The city name is sent to open-meteo.com.')}</p>
+        {:else}<City />{/if}
       {:else if b.elementType === 'hours'}
         <p>{tr('It has to be turned on in Games and apps, Time.')}</p>
       {:else if b.elementType === 'lyrics'}
@@ -169,8 +172,8 @@
       {:else if b.elementType === 'folder' && b.folder}
         <button class="full" onclick={() => onopen(studio.selected!)}>{tr('Open the folder')}</button>
         <div class="two">
-          <div><label for="fr">{tr('Rows')}</label><input id="fr" type="number" min="1" max="10" value={b.folder.rows} onchange={(e) => { b.folder.rows = +e.currentTarget.value; commit() }} /></div>
-          <div><label for="fc">{tr('Columns')}</label><input id="fc" type="number" min="1" max="10" value={b.folder.cols} onchange={(e) => { b.folder.cols = +e.currentTarget.value; commit() }} /></div>
+          <div><label for="fr">{tr('Rows')}</label><input id="fr" type="number" min="1" max="10" value={b.folder.rows} onchange={(e) => { size(b.folder, 'rows', +e.currentTarget.value, 10); e.currentTarget.value = `${b.folder.rows}` }} /></div>
+          <div><label for="fc">{tr('Columns')}</label><input id="fc" type="number" min="1" max="10" value={b.folder.cols} onchange={(e) => { size(b.folder, 'cols', +e.currentTarget.value, 10); e.currentTarget.value = `${b.folder.cols}` }} /></div>
         </div>
       {/if}
 

@@ -6,14 +6,16 @@ fn main() {
     let Some(home) = words.next() else { return };
     let start = Instant::now();
     nexus_files::start(home.into());
-    while !nexus_files::find("", &[]).ready && start.elapsed() < Duration::from_secs(900) {
+    while !nexus_files::find("", &[], Default::default()).ready
+        && start.elapsed() < Duration::from_secs(900)
+    {
         std::thread::sleep(Duration::from_millis(500));
     }
     println!("ready after {} s", start.elapsed().as_secs());
     for text in words {
         for _ in 0..2 {
             let start = Instant::now();
-            let found = nexus_files::find(&text, &[]).list;
+            let found = nexus_files::find(&text, &[], Default::default()).list;
             println!(
                 "{text}: {} in {} ms",
                 found.len(),

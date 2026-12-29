@@ -175,7 +175,7 @@
 <style>
   .desk { position: relative; width: min(60%, 330px); margin: 4px auto 14px; }
   .small { position: absolute; height: auto; min-width: 0; padding: 0 2px; border: 2px solid var(--s1); border-radius: 7px; background: var(--s2); color: var(--dim); font-size: 12px; line-height: 1.2; overflow: hidden; }
-  .small[aria-pressed='true'] { background: var(--s3); color: var(--text); outline: 2px solid var(--gold); outline-offset: -4px; }
+  .small[aria-pressed='true'] { background: var(--s3); color: var(--tx); outline: 2px solid var(--gold); outline-offset: -4px; }
   .view { display: flex; flex-direction: column; margin: 0 auto; border-radius: 10px; overflow: hidden; background: linear-gradient(120deg, #22344a, #3b2f4a 60%, #4a3a2c); }
   .view.bottom { flex-direction: column-reverse; }
   .view.left { flex-direction: row; }
@@ -192,11 +192,11 @@
   .held { opacity: 0.45; }
   .x { position: absolute; top: -9px; right: -9px; width: 20px; height: 20px; padding: 0; border-radius: 50%; background: var(--s3); font-size: 10px; opacity: 0; }
   .lay:hover .x, .x:focus-visible, .grab:focus-visible + .x { opacity: 1; }
-  .ghost { position: absolute; border: 2px solid var(--gold); border-radius: 8px; background: rgb(220 181 102 / 0.35); pointer-events: none; }
+  .ghost { position: absolute; border: 2px solid var(--gold); border-radius: 8px; background: color-mix(in srgb, var(--gold) 35%, transparent); pointer-events: none; }
   .column { position: absolute; height: auto; padding: 3px; display: flex; flex-direction: column; gap: 6px; background: none; }
   .column:hover { background: none; }
-  .column i { flex: 1; width: 100%; border: 2px solid var(--gold); border-radius: 8px; background: rgb(220 181 102 / 0.28); }
-  .column:hover i { background: rgb(220 181 102 / 0.42); }
+  .column i { flex: 1; width: 100%; border: 2px solid var(--gold); border-radius: 8px; background: color-mix(in srgb, var(--gold) 28%, transparent); }
+  .column:hover i { background: color-mix(in srgb, var(--gold) 42%, transparent); }
   .line { position: absolute; top: 0; bottom: 0; width: 16px; height: auto; padding: 0; translate: -50%; background: none; cursor: ew-resize; touch-action: none; }
   .line:hover { background: none; }
   .line::after { content: ''; position: absolute; inset: 36% 5px; border-radius: 3px; background: #fff; }
@@ -207,6 +207,6 @@
   .rest .grab:hover { opacity: 1; }
   .tools { gap: 6px; margin-top: 10px; }
   .tools span { margin: 0 14px 0 4px; color: var(--dim); }
-  .tools [aria-pressed='true'], .tools .primary, .tools .primary:hover { background: var(--gold); color: #1b1508; font-weight: 600; }
+  .tools [aria-pressed='true'], .tools .primary, .tools .primary:hover { background: var(--gold); color: var(--ink); font-weight: 600; }
   small { color: var(--dim); }
 </style>

@@ -66,6 +66,8 @@ const words: [RegExp, string][] = [
 
 /** The value, or nothing if it isn't a sum. `count`: how many operations it has. */
 function sum(text: string, comma: boolean): { value: number; count: number } | null {
+  // 21:30 is a time, not a division.
+  if (/(?<!\d)([01]?\d|2[0-3]):[0-5]\d(?!\d)/.test(text)) return null
   // The per cent before the "per".
   let line = text.replace(/\bper ?cento\b/g, '%')
   for (const [word, sign] of words) line = line.replace(word, sign)

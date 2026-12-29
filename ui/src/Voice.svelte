@@ -51,7 +51,7 @@
 </div>
 
 <style>
-  .voice { position: fixed; inset: 0; z-index: 4; background: var(--bg); display: flex; flex-direction: column; }
+  .voice { position: fixed; inset: 0; z-index: 4; background: var(--page); display: flex; flex-direction: column; }
   form { flex: none; display: flex; align-items: center; gap: 10px; padding: 8px 14px 8px 0; }
   .back { height: 48px; padding: 0 16px 0 20px; color: var(--gold); font-weight: 600; white-space: nowrap; }
   input { flex: 1; min-width: 0; height: 48px; padding: 0 16px; border: 0; border-radius: 12px; background: var(--s1); color: var(--tx); font: inherit; font-size: 16px; }

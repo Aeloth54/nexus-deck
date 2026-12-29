@@ -1,6 +1,7 @@
 //! A strip along an edge that maximized windows leave free. The window is bigger than the strip,
 //! to have room for the panels, but only the strip and the open panel can be seen and touched.
 
+use crate::glass::Plates;
 use nexus_config::Edge;
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -14,7 +15,7 @@ use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Shell::{
     ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS,
     ABM_WINDOWPOSCHANGED, ABN_FULLSCREENAPP, ABN_POSCHANGED, APPBARDATA, DefSubclassProc,
-    SHAppBarMessage, SetWindowSubclass,
+    QUNS_RUNNING_D3D_FULL_SCREEN, SHAppBarMessage, SHQueryUserNotificationState, SetWindowSubclass,
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::w;
@@ -25,8 +26,8 @@ const STANDING: i32 = 56;
 /// Around a bar that floats.
 pub(crate) const GAP: i32 = 6;
 /// Room for the panels.
-const DEEP: i32 = 600;
-const WIDE: i32 = 400;
+const DEEP: i32 = 760;
+const WIDE: i32 = 440;
 
 /// Dots per point on the screen that has this pixel.
 pub fn scale(x: i32, y: i32) -> f64 {
@@ -67,6 +68,11 @@ pub struct Strip {
     shapes: Vec<RECT>,
     /// The open panels inside the window.
     panels: Vec<RECT>,
+    /// Something shown for a moment without being asked, and whether it's of glass.
+    hint: Option<(RECT, bool)>,
+    /// Where the bar and its panels are of glass.
+    glass: [Vec<RECT>; 2],
+    plates: Plates,
     changed: Box<dyn Fn()>,
 }
 
@@ -143,6 +149,9 @@ impl Strip {
             bar: RECT::default(),
             shapes: Vec::new(),
             panels: Vec::new(),
+            hint: None,
+            glass: Default::default(),
+            plates: Plates::default(),
             changed: Box::new(changed),
         });
         // SAFETY: the window is of this thread; the box is freed only when it's destroyed.
@@ -184,11 +193,44 @@ impl Strip {
     }
 
     /// The open panels, in points inside the page.
-    pub fn open(window: isize, panels: &[[f64; 4]]) {
+    pub fn open(window: isize, panels: &[[f64; 4]], glass: bool) {
         with(window, |strip| {
             strip.panels = panels.iter().map(|p| strip.pixels(*p)).collect();
+            strip.glass[1] = if glass {
+                strip.panels.clone()
+            } else {
+                Vec::new()
+            };
             strip.cut();
         });
+    }
+
+    /// Something to show for a moment, in points inside the page. Above a game it's there without the
+    /// bar, and without taking the keyboard.
+    pub fn hint(window: isize, place: Option<[f64; 4]>, glass: bool) {
+        with(window, |strip| {
+            strip.hint = place.map(|p| (strip.pixels(p), glass));
+            let covered = strip.covered();
+            // A game that has the screen for itself could be thrown out of it.
+            if covered && strip.hint.is_some() && alone_on_screen() {
+                strip.hint = None;
+            }
+            let over = strip.hint.is_some();
+            if covered && !over {
+                stack(strip.window, HWND_BOTTOM);
+            }
+            strip.cut();
+            if covered && over {
+                rise(strip.window);
+            }
+        });
+    }
+
+    /// Behind a full screen window, and not in use.
+    fn covered(&self) -> bool {
+        let all = COVERED.lock().unwrap_or_else(PoisonError::into_inner);
+        // SAFETY: no pointers.
+        all.contains(&(self.window.0 as isize)) && unsafe { GetForegroundWindow() } != self.window
     }
 
     /// Points inside the page, as pixels inside the window.
@@ -199,8 +241,10 @@ impl Strip {
     }
 
     /// The parts of the bar, in points inside the page: between them the mouse goes through.
-    pub fn shape(window: isize, shapes: &[[f64; 4]]) {
+    /// `glass`: those with the blur of Windows behind.
+    pub fn shape(window: isize, shapes: &[[f64; 4]], glass: &[[f64; 4]]) {
         with(window, |strip| {
+            strip.glass[0] = glass.iter().map(|s| strip.pixels(*s)).collect();
             strip.shapes = shapes.iter().map(|s| strip.pixels(*s)).collect();
             strip.cut();
         });
@@ -309,6 +353,8 @@ impl Strip {
         // The bar is on the outer side: at the bottom and on the right the room is before it.
         self.bar = shift(bar, all.left, all.top);
         self.panels.clear();
+        self.hint = None;
+        self.glass[1].clear();
         // SAFETY: a window of this thread.
         let _ = unsafe {
             SetWindowPos(
@@ -325,24 +371,61 @@ impl Strip {
     }
 
     /// Leaves only the bar and the panel. The page draws the round corners: outside them it's clear.
-    fn cut(&self) {
+    fn cut(&mut self) {
         let whole = [self.bar];
         let bar = if self.shapes.is_empty() {
             &whole[..]
         } else {
             &self.shapes
         };
+        // Above a game only the hint is seen.
+        let hint = self.hint.as_ref().map(|(place, _)| place);
+        let (bar, panels) = if hint.is_some() && self.covered() {
+            (&whole[..0], &self.panels[..0])
+        } else {
+            (bar, &self.panels[..])
+        };
         // SAFETY: the regions are ours; the last one passes to the window, the other is freed.
         unsafe {
             let region = CreateRectRgn(0, 0, 0, 0);
-            for r in bar.iter().chain(&self.panels) {
+            for r in bar.iter().chain(panels).chain(hint) {
                 let more = CreateRectRgn(r.left, r.top, r.right, r.bottom);
                 CombineRgn(Some(region), Some(region), Some(more), RGN_OR);
                 let _ = DeleteObject(more.into());
             }
             SetWindowRgn(self.window, Some(region), true);
         }
+        self.glaze();
     }
+}
+
+impl Strip {
+    fn glaze(&mut self) {
+        let mut at = RECT::default();
+        // SAFETY: a window of this thread and a pointer valid for the call.
+        let seen = unsafe {
+            IsWindowVisible(self.window).as_bool() && GetWindowRect(self.window, &mut at).is_ok()
+        };
+        let hint = self.hint.as_ref();
+        let [bar, panels] = &self.glass;
+        // See `cut`.
+        let whole = hint.is_none() || !self.covered();
+        let bar = bar.iter().map(|r| (r, self.form.floats));
+        let all = bar.chain(panels.iter().map(|r| (r, true)));
+        let hint = hint.filter(|(_, glass)| *glass).map(|(r, _)| (r, true));
+        let all = all.filter(|_| whole).chain(hint);
+        let places: Vec<_> = all
+            .filter(|_| seen)
+            .map(|(r, round)| (shift(*r, -at.left, -at.top), round))
+            .collect();
+        self.plates.put(self.window, &places);
+    }
+}
+
+/// Whether a game has taken the whole screen from Windows, and isn't just a window as big as it.
+fn alone_on_screen() -> bool {
+    // SAFETY: no arguments.
+    unsafe { SHQueryUserNotificationState() }.is_ok_and(|s| s == QUNS_RUNNING_D3D_FULL_SCREEN)
 }
 
 /// Above or below the other windows, without touching anything else.
@@ -350,6 +433,18 @@ fn stack(window: HWND, place: HWND) {
     let still = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
     // SAFETY: no pointers.
     let _ = unsafe { SetWindowPos(window, Some(place), 0, 0, 0, 0, still) };
+}
+
+/// Just above the window in use. From behind a full screen window, asking to be on top of all of them
+/// does nothing.
+fn rise(window: HWND) {
+    // SAFETY: no pointers; without a window above that one there is nothing to do.
+    let above = unsafe { GetWindow(GetForegroundWindow(), GW_HWNDPREV) };
+    if let Ok(above) = above
+        && above != window
+    {
+        stack(window, above);
+    }
 }
 
 fn with(window: isize, work: impl FnOnce(&mut Strip)) {
@@ -392,14 +487,20 @@ unsafe extern "system" fn hear(
                 ABN_FULLSCREENAPP => {
                     let id = window.0 as isize;
                     let mut all = COVERED.lock().unwrap_or_else(PoisonError::into_inner);
-                    if long.0 != 0 {
-                        all.insert(id);
+                    let new = if long.0 != 0 {
+                        all.insert(id)
                     } else {
-                        all.remove(&id);
-                    }
+                        all.remove(&id)
+                    };
                     drop(all);
                     if long.0 == 0 {
                         stack(window, HWND_TOPMOST);
+                        whole(strip);
+                    } else if (*strip).hint.is_some() {
+                        // Windows says it again when the hint goes above the game: it stays there.
+                        if new {
+                            (*strip).cut();
+                        }
                     } else if GetForegroundWindow() != window {
                         stack(window, HWND_BOTTOM);
                     }
@@ -417,6 +518,12 @@ unsafe extern "system" fn hear(
             WM_WINDOWPOSCHANGED => {
                 let mut data = (*strip).data();
                 SHAppBarMessage(ABM_WINDOWPOSCHANGED, &mut data);
+                let how = (*(long.0 as *const WINDOWPOS)).flags;
+                if how.contains(SWP_SHOWWINDOW) || how.contains(SWP_HIDEWINDOW) {
+                    (*strip).glaze();
+                } else if !how.contains(SWP_NOZORDER) {
+                    (*strip).plates.follow(window);
+                }
             }
             // Showing the window would make it an app like the others, also for Alt+Tab.
             WM_STYLECHANGING if wide.0 as i32 == GWL_EXSTYLE.0 => {
@@ -443,6 +550,7 @@ unsafe extern "system" fn hear(
                 if covered {
                     let away = wide.0 as u32 & 0xffff == WA_INACTIVE;
                     stack(window, if away { HWND_BOTTOM } else { HWND_TOPMOST });
+                    whole(strip);
                 }
             }
             WM_DISPLAYCHANGE => ((*strip).changed)(),
@@ -476,6 +584,15 @@ unsafe extern "system" fn hear(
             _ => {}
         }
         DefSubclassProc(window, what, wide, long)
+    }
+}
+
+/// Without a hint, which could have left only itself to be seen.
+unsafe fn whole(strip: *mut Strip) {
+    // SAFETY: see `hear`.
+    let strip = unsafe { &mut *strip };
+    if strip.hint.take().is_some() {
+        strip.cut();
     }
 }
 

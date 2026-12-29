@@ -1,5 +1,5 @@
 //! The Win key pressed alone, and Ctrl+Esc and Win+S, that do the same; Win+R, for a command; Win+V,
-//! for what was copied; Win+Q, for the selected text, and Win+Shift+Q, for a piece of the screen; Win+Shift+T and Win+Shift+C, for its text and its colors; Win+1 to Win+9, for the apps on the bar; Alt+Tab. Other keys stay with Windows.
+//! for what was copied; Win+X, Win+A, Win+N, Win+T and Win+B, for what Windows has on its taskbar; Win+Q, for the selected text, and Win+Shift+Q, for a piece of the screen; Win+Shift+T and Win+Shift+C, for its text and its colors; Win+1 to Win+9, for the apps on the bar; Alt+Tab. Other keys stay with Windows.
 
 use std::sync::Mutex;
 use std::sync::PoisonError;
@@ -8,15 +8,27 @@ use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT,
-    KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, SendInput, VIRTUAL_KEY, VK_C,
-    VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_INSERT, VK_LEFT, VK_LMENU, VK_LWIN, VK_MENU, VK_Q, VK_R,
-    VK_RIGHT, VK_RMENU, VK_RWIN, VK_S, VK_SHIFT, VK_T, VK_TAB, VK_UP, VK_V,
+    KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, SendInput, VIRTUAL_KEY, VK_A, VK_B,
+    VK_C, VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_INSERT, VK_LEFT, VK_LMENU, VK_LWIN, VK_MENU, VK_N,
+    VK_Q, VK_R, VK_RIGHT, VK_RMENU, VK_RWIN, VK_S, VK_SHIFT, VK_T, VK_TAB, VK_UP, VK_V, VK_X,
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Wanted {
     Menu,
+    /// Win+S.
+    Search,
+    /// Win+X: the menu of the Start button.
+    Power,
+    /// Win+A.
+    Quick,
+    /// Win+N.
+    Notices,
+    /// Win+T: the keyboard goes to the apps.
+    Apps,
+    /// Win+B: to the icons next to the clock.
+    Icons,
     /// Win+R.
     Command,
     /// Win+V.
@@ -223,7 +235,12 @@ pub fn picture(film: bool) {
 /// What a key does together with Win.
 fn with_win(key: u32) -> Option<Wanted> {
     match VIRTUAL_KEY(key as u16) {
-        VK_S => Some(Wanted::Menu),
+        VK_S => Some(Wanted::Search),
+        VK_X => Some(Wanted::Power),
+        VK_A => Some(Wanted::Quick),
+        VK_N => Some(Wanted::Notices),
+        VK_T => Some(Wanted::Apps),
+        VK_B => Some(Wanted::Icons),
         VK_R => Some(Wanted::Command),
         VK_V => Some(Wanted::Clips),
         VK_Q => Some(Wanted::Ask),

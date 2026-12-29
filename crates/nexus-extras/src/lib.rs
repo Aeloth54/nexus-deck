@@ -10,13 +10,15 @@ mod media;
 pub mod radios;
 pub mod sensors;
 mod stats;
+mod tones;
 mod wallpaper;
 
 pub use batteries::Battery;
 pub use media::{Media, MediaCommand};
 pub use radios::{Radio, Radios};
 pub use stats::Stats;
-pub use wallpaper::{Wallpaper, list as images_in};
+pub use tones::Tones;
+pub use wallpaper::{Wallpaper, current as wallpaper_file, list as images_in};
 
 use images::Images;
 use std::collections::{BTreeMap, BTreeSet};

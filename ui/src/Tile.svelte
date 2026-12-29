@@ -138,6 +138,8 @@
   let rolled = $state(0)
   const roll = () => (rolled = 1 + Math.floor(Math.random() * (Number(item.target) || 6)))
   const muted = $derived(item.mutes ? (pc.volumes[item.mutes]?.muted ?? false) : false)
+  /** A color that doesn't come from the theme. */
+  const own = (color?: string | null) => (color ? `color-mix(in oklab, ${color} var(--keep), #000)` : undefined)
 </script>
 
 <div
@@ -146,7 +148,7 @@
   style:--w={item.w}
   style:--h={item.h}
   style:--scale={item.scale}
-  style:--c={item.color}
+  style:--c={own(item.color)}
 >
   {#if camera}
     <button
@@ -168,7 +170,7 @@
       aria-pressed={item.mutes ? muted : item.shows === 'like' ? !!pc.liked : (radio ?? undefined)}
       aria-label={face.name || item.name}
     >
-      <span class="icon" style:color={face.color || undefined}><Icon icon={face.icon} /></span>
+      <span class="icon" style:--c={own(face.color)}><Icon icon={face.icon} /></span>
       {#if item.label || asking}<span class="label">{face.name}</span>{/if}
       {#if face.state && !asking}<span class="label state">{face.state}</span>{/if}
       {#if face.badge}<b class="badge">{face.badge}</b>{/if}
@@ -224,7 +226,7 @@
   {:else if item.kind === 'hours'}
     <Hours />
   {:else if item.kind === 'lyrics'}
-    <div class="lyrics" style:--sung={pc.media?.accent}><Words /></div>
+    <div class="lyrics" style:--sung={own(pc.media?.accent)}><Words /></div>
   {:else if item.kind === 'battery'}
     <div class="list">
       {#each batteries as b (b.id)}
@@ -242,8 +244,8 @@
       <span class="icon"><Icon icon={item.icon} /></span>
       <span class="label roll" aria-live="polite">{rolled || item.name}</span>
     </button>
-  {:else if item.kind === 'weather' && item.target}
-    <Weather city={item.target} />
+  {:else if item.kind === 'weather'}
+    <Weather city={item.target || pc.city} />
   {:else if item.kind === 'printer'}
     <Printer {item} />
   {:else if item.kind === 'timer' || item.kind === 'stopwatch'}
@@ -313,7 +315,7 @@
   .desktop rect { fill: var(--s3); }
   .wall span {
     max-width: calc(100% - 14px); overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
-    position: absolute; right: 7px; bottom: 7px; padding: 3px 7px; border-radius: 6px; background: rgb(10 12 16 / 0.75);
+    position: absolute; right: 7px; bottom: 7px; padding: 3px 7px; border-radius: 6px; background: color-mix(in srgb, var(--bg) 75%, transparent);
     font-size: 11px; font-variant-numeric: tabular-nums;
   }
   .bad .icon, .bad .label { color: var(--bad); }

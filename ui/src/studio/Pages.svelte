@@ -1,10 +1,11 @@
 <script lang="ts">
   import { tr } from '../tr'
+  import { toast } from '../link.svelte'
   import Icon from '../Icon.svelte'
   import { backdrop } from '../backdrop'
   import Tiles from '../Tiles.svelte'
   import BoardPicker from './BoardPicker.svelte'
-  import { library } from './catalog'
+  import { library, type Kind } from './catalog'
   import Inspector from './Inspector.svelte'
   import { tick } from 'svelte'
   import { openMenu } from './context.svelte'
@@ -20,6 +21,9 @@
   // All of it fits: dragging an item there needs no scrolling.
   const zoom = $derived(Math.min(1.6, Math.max(0.35, Math.min((room - 40) / W, (tall - 16) / H))))
 
+  const fitsHere = (k: { id: string }) => studio.folder === null || k.id !== 'folder'
+  let seek = $state('')
+  const sought = $derived(seek.trim().toLowerCase())
   const shelves = [...library.map((s) => s.title), 'Home Assistant']
   let shelf = $state(shelves[0])
 
@@ -133,16 +137,25 @@
     const writing = (e.target as Element).closest('input, textarea, select, dialog')
     if (writing || document.querySelector('dialog[open]')) return
     const some = studio.picked.length > 0
+    // With Caps Lock on they are capitals.
+    const letter = e.key.toLowerCase()
     const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]
     if (e.key === 'Delete' && some) remove()
     else if (e.key === 'Escape') some ? (studio.selected = null) : (studio.folder = null)
-    else if (e.ctrlKey && e.key === 'a' && g) studio.picked = g.buttons.flatMap((b, i) => (b ? [i] : []))
-    else if (e.ctrlKey && e.key === 'c' && some) copy()
-    else if (e.ctrlKey && e.key === 'v' && copied) paste(copied)
-    else if (e.ctrlKey && e.key === 'd' && some) paste(JSON.stringify(chosen()))
+    else if (e.key === 'F2') some ? pen('#name') : renamePage(studio.page)
+    else if (e.ctrlKey && letter === 'a' && g) studio.picked = g.buttons.flatMap((b, i) => (b ? [i] : []))
+    else if (e.ctrlKey && letter === 'c' && some) copy()
+    else if (e.ctrlKey && letter === 'v' && copied) paste(copied)
+    else if (e.ctrlKey && letter === 'd' && some) paste(JSON.stringify(chosen()))
     else if (step && some) moveBy(step[0], step[1])
     else return
     e.preventDefault()
+  }
+  const pen = (field: string) => document.querySelector<HTMLInputElement>(field)?.select()
+  async function renamePage(name: string) {
+    go(name)
+    await tick()
+    pen('#pname')
   }
   /** In the chosen cell, which is then no longer needed. */
   function put(make: Partial<Btn>) {
@@ -160,7 +173,7 @@
     const b = group[0]
     // The state of a two-action button must not be shared with its copy.
     if (b.altId) b.altId = crypto.randomUUID()
-    if (b.folder && studio.folder !== null) return
+    if (b.folder && studio.folder !== null) return toast(tr('A folder can’t be inside another folder'))
     put(b)
   }
 
@@ -205,12 +218,7 @@
     const first = studio.config!.active_page === name
     openMenu(e, [
       {
-        icon: 'fa-solid fa-pen', name: tr('Rename'),
-        run: async () => {
-          go(name)
-          await tick()
-          document.querySelector<HTMLInputElement>('#pname')?.select()
-        },
+        icon: 'fa-solid fa-pen', name: tr('Rename'), keys: 'F2', run: () => renamePage(name),
       },
       { icon: 'fa-solid fa-clone', name: tr('Duplicate'), run: () => copyPage(name) },
       { icon: 'fa-solid fa-flag', name: first ? tr('Already opens first') : tr('Open first'), off: first, run: () => { studio.config!.active_page = name; commit() } },
@@ -317,26 +325,30 @@
 
     <div class="shelf">
       <div class="tabs">
-        {#each shelves as title (title)}<button aria-pressed={shelf === title} onclick={() => (shelf = title)}>{title}</button>{/each}
+        {#each shelves as title (title)}<button aria-pressed={!sought && shelf === title} onclick={() => ((shelf = title), (seek = ''))}>{title}</button>{/each}
+        <input class="seek" type="search" bind:value={seek} placeholder={tr('Search')} aria-label={tr('Search the items to add')} />
       </div>
       <!-- One on top of the other: the height doesn't change going from one to the next, and the grid stands still. -->
       <div class="stack">
         {#each library as section (section.title)}
-          <div class={['library', { shut: shelf !== section.title }]}>
+          <div class={['library', { shut: sought || shelf !== section.title }]}>
             {#each section.groups as group (group.title)}
             <div class="kinds" role="group" aria-label={group.title}>
             <small>{group.title}</small>
-            {#each group.kinds.filter((k) => studio.folder === null || k.id !== 'folder') as kind (kind.id)}
-              <button draggable="true" ondragstart={(e) => e.dataTransfer?.setData('text/plain', kind.id)} onclick={() => put(kind.make)}
-                oncontextmenu={(e) => openMenu(e, [{ icon: 'fa-solid fa-plus', name: spot ? tr('Put in the selected cell') : tr('Add to the page'), run: () => put(kind.make) }])}>
-                <span class="icon"><Icon icon={kind.icon} /></span><span>{kind.name}</span>
-              </button>
-            {/each}
+            {#each group.kinds.filter(fitsHere) as kind (kind.id)}{@render piece(kind)}{/each}
             </div>
             {/each}
           </div>
         {/each}
-        <div class={['library', { shut: shelf !== 'Home Assistant' }]}>
+        <div class={['library', { shut: !sought }]}>
+          {#if sought}
+            <div class="kinds" role="group" aria-label={tr('Found')}>
+              <small>{tr('Found')}</small>
+              {#each [...new Set(library.flatMap((s) => s.kinds.filter((k) => fitsHere(k) && `${k.name} ${s.title}`.toLowerCase().includes(sought))))] as kind (kind.id)}{@render piece(kind)}{:else}<small>{tr('Nothing with this name.')}</small>{/each}
+            </div>
+          {/if}
+        </div>
+        <div class={['library', { shut: sought || shelf !== 'Home Assistant' }]}>
           <button class="from" onclick={() => (boards = true)}><i class="fa-solid fa-house-signal"></i><span>{tr('Choose from the dashboards…')}</span></button>
         </div>
       </div>
@@ -346,9 +358,17 @@
   <aside class="right"><Inspector onopen={open} /></aside>
 </div>
 
+{#snippet piece(kind: Kind)}
+              <button draggable="true" ondragstart={(e) => e.dataTransfer?.setData('text/plain', kind.id)} onclick={() => put(kind.make)}
+                oncontextmenu={(e) => openMenu(e, [{ icon: 'fa-solid fa-plus', name: spot ? tr('Put in the selected cell') : tr('Add to the page'), run: () => put(kind.make) }])}>
+                <span class="icon"><Icon icon={kind.icon} /></span><span>{kind.name}</span>
+              </button>
+{/snippet}
+
 {#if boards}<BoardPicker onpick={put} onpage={fill} onclose={() => (boards = false)} />{/if}
 
 <style>
+  .seek { width: 130px; height: 30px; margin-left: auto; padding: 0 10px; font-size: 13px; }
   .editor { height: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 300px; }
   .right { overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 10px; border-left: 1px solid var(--s2); }
   .desk { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
@@ -392,11 +412,11 @@
     grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); grid-template-rows: repeat(var(--rows), minmax(0, 1fr));
   }
   .item { position: relative; padding: 0; height: auto; background: none; border-radius: var(--r); cursor: grab; touch-action: none; }
-  .board .item.item:hover { background: rgb(255 255 255 / 0.05); }
+  .board .item.item:hover { background: color-mix(in srgb, var(--tx) 5%, transparent); }
   .item.on { outline: 2px solid var(--gold); }
   .corner { position: absolute; right: -5px; bottom: -5px; width: 16px; height: 16px; border-radius: 5px; background: var(--gold); cursor: nwse-resize; }
-  .band { position: absolute; border: 1px solid var(--gold); background: rgb(220 184 104 / 0.12); border-radius: 4px; pointer-events: none; z-index: 2; }
-  .ghost { border-radius: var(--r); background: rgb(236 127 120 / 0.3); pointer-events: none; }
-  .ghost.ok { background: rgb(111 180 248 / 0.3); }
+  .band { position: absolute; border: 1px solid var(--gold); background: color-mix(in srgb, var(--gold) 12%, transparent); border-radius: 4px; pointer-events: none; z-index: 2; }
+  .ghost { border-radius: var(--r); background: color-mix(in srgb, var(--bad) 30%, transparent); pointer-events: none; }
+  .ghost.ok { background: color-mix(in srgb, var(--blue) 30%, transparent); }
   .spot { border-radius: var(--r); border: 2px dashed var(--gold); display: grid; place-items: center; color: var(--gold); pointer-events: none; }
 </style>

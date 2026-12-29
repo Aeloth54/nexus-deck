@@ -87,7 +87,7 @@
 </div>
 
 <style>
-  .picker { position: fixed; inset: 0; background: var(--bg); display: flex; flex-direction: column; }
+  .picker { position: fixed; inset: 0; background: var(--page); display: flex; flex-direction: column; }
   header { height: var(--bar); flex: none; display: flex; gap: 4px; padding: 0 8px; }
   header button { height: 100%; flex: none; padding: 0 12px; color: var(--dim); font-weight: 500; }
   header button[aria-pressed='true'] { color: var(--gold); }

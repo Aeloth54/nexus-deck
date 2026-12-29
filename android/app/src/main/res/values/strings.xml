@@ -63,4 +63,9 @@
     <string name="gift_file">%1$s, in Downloads</string>
     <string name="gift_failed">%1$s didn’t arrive: send it again from the PC</string>
     <string name="gift_no_app">No app on this phone opens it</string>
+    <string name="by_hand">Type the address of the PC</string>
+    <string name="by_hand_note">If the PC isn’t found by itself. The address is in Nexus Studio, on the Phone page.</string>
+    <string name="by_hand_wrong">It isn’t an address of the home network, such as 192.168.1.20</string>
+    <string name="by_hand_none">Nexus doesn’t answer at %1$s. Check the address and that the PC is on</string>
+    <string name="update_ready">There is a new version of the app: swipe from the top edge</string>
 </resources>

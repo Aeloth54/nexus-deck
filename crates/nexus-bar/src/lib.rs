@@ -5,24 +5,34 @@ pub mod clips;
 pub mod desks;
 pub mod dropper;
 pub mod find;
+pub mod glass;
 pub mod ground;
 pub mod guard;
 pub mod helper;
+pub mod jump;
+pub mod lately;
 pub mod live;
+pub mod marks;
 pub mod menu;
 pub mod net;
 pub mod notices;
 pub mod ocr;
 mod one;
+mod over;
+pub mod paint;
 pub mod pick;
 pub mod post;
 pub mod press;
+pub mod quick;
 pub mod ready;
 mod reg;
 pub mod remove;
 pub mod rim;
 pub mod run;
 pub mod scene;
+pub mod session;
+pub mod settings;
+pub mod shell;
 pub mod snap;
 pub mod snapbar;
 pub mod start;
@@ -37,8 +47,9 @@ pub mod win;
 pub use one::{is_open, only_one, quit};
 pub use strip::{Form, Strip, scale};
 pub use tasks::{
-    Task, close, described, desktop, focus, full_screen, give_back, has_keyboard, icon, icon_file,
-    launch, leave, list, minimize, recent, reveal, show_above, toggle, used, watch,
+    Move, Task, close, described, desktop, focus, full_screen, give_back, has_keyboard, icon,
+    icon_file, kill, launch, leave, list, minimize, recent, reveal, show_above, system, toggle,
+    used, watch,
 };
 pub use tray::mouse_at;
 

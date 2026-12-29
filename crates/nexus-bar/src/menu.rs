@@ -17,7 +17,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{Interface, PWSTR};
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, serde::Deserialize)]
 pub struct Item {
     pub name: String,
     /// Its shortcut.
@@ -27,6 +27,9 @@ pub struct Item {
     pub on: bool,
     pub off: bool,
     pub items: Vec<Item>,
+    /// What a program calls it, whatever the language. Only in the menus of Windows.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub verb: String,
 }
 
 #[derive(Debug, Default, Serialize)]
@@ -325,6 +328,7 @@ fn read(menu: HMENU, window: Option<HWND>, deep: usize) -> Option<Vec<Item>> {
             on: info.fState.contains(MFS_CHECKED),
             off: info.fState.0 & MFS_DISABLED.0 != 0,
             items,
+            verb: String::new(),
         })
     };
     (0..count as u32).map(one).collect()
@@ -346,7 +350,7 @@ fn drawn(menu: HWND, at: u32) -> Option<String> {
 }
 
 /// Without the marks of the keys: `&Open` is Open, and `&&` a real &.
-fn plain(name: &str) -> String {
+pub(crate) fn plain(name: &str) -> String {
     let mut out = String::new();
     let mut all = name.trim().chars();
     while let Some(c) = all.next() {

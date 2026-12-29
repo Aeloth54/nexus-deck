@@ -43,6 +43,7 @@ pub fn router() -> Router<Arc<App>> {
         .route("/api/links", get(links).put(secrets))
         .route("/api/links/test", post(test_link))
         .route("/api/links/open", post(open_link))
+        .route("/api/guide", post(guide))
         .route("/api/calendars", put(set_calendars).post(read_calendars))
         .route("/api/calendars/home", get(home_calendars))
         .route("/api/phone/screen", post(phone_screen))
@@ -83,9 +84,11 @@ pub fn router() -> Router<Arc<App>> {
                 .delete(crate::hours::clear),
         )
         .route("/api/hours/icon", get(crate::hours::icon))
+        .route("/api/theme", get(themes).put(set_theme))
         .route("/api/sound", get(sound).put(set_sound))
         .route("/api/phone/qr.svg", get(phone_code))
         .route("/api/phone/forget", post(forget_phones))
+        .route("/api/phone/name", post(name_phone))
         .route("/api/phone/send", post(crate::bridge::send))
         .route("/api/phone/share", get(share_now).post(open_received))
         .layer(axum::middleware::from_fn(only_here))
@@ -958,6 +961,39 @@ struct Screen {
     on: bool,
 }
 
+/// Where the guide talks about each page of the Studio.
+fn guide_for(page: &str) -> &'static str {
+    match page {
+        "pages" | "phone" => "install",
+        "bar" => "a-bar-for-the-pc",
+        "widgets" => "widgets-on-the-desktop",
+        "screens" => "one-photo-on-every-screen",
+        "audio" => "a-volume-for-every-app",
+        "scenes" => "scenes-of-the-pc",
+        "tools" => "ready-texts",
+        "games" => "time-at-the-pc",
+        "links" => "ask-an-ai-from-the-search",
+        "system" => "if-something-goes-wrong",
+        _ => "nexus",
+    }
+}
+
+#[derive(Deserialize)]
+struct Guide {
+    page: String,
+}
+
+/// In the browser: the Studio only shows itself.
+async fn guide(Json(Guide { page }): Json<Guide>) -> Answer {
+    let part = guide_for(&page);
+    let page = format!("https://github.com/Aeloth54/nexus-deck#{part}");
+    let open = nexus_actions::Action::Open(page);
+    blocking(move || nexus_actions::run(&open))
+        .await?
+        .map_err(oops)?;
+    Ok(Json(json!({})))
+}
+
 async fn phone_screen(State(app): Shared, Json(Screen { on }): Json<Screen>) -> Answer {
     app.desk.links.phone_screen(on).await?;
     Ok(Json(json!({})))
@@ -1053,6 +1089,17 @@ struct Forget {
     id: Option<String>,
 }
 
+#[derive(Deserialize)]
+struct Named {
+    id: String,
+    name: String,
+}
+
+async fn name_phone(State(app): Shared, Json(it): Json<Named>) -> Answer {
+    app.known.rename(&it.id, &it.name).map_err(oops)?;
+    Ok(Json(json!({ "phones": app.phone_list() })))
+}
+
 async fn forget_phones(State(app): Shared, Json(which): Json<Forget>) -> Answer {
     app.known.forget(which.id.as_deref()).map_err(oops)?;
     Ok(Json(json!({ "phones": app.phone_list() })))
@@ -1096,6 +1143,29 @@ async fn open_folder(State(app): Shared) -> Answer {
     blocking(move || nexus_actions::run(&folder))
         .await?
         .map_err(oops)?;
+    Ok(Json(json!({})))
+}
+
+/// What was chosen, and each theme as it would be now, to choose from.
+async fn themes(State(app): Shared) -> Json<Value> {
+    let chosen = app.desk.settings().borrow().theme.clone();
+    let now = app.desk.theme().borrow().id.clone();
+    let desk = app.clone();
+    let tones = tokio::task::spawn_blocking(move || desk.desk.tones()).await;
+    let tones = tones.unwrap_or_default();
+    let all: Vec<_> = nexus_config::THEMES
+        .iter()
+        .map(|id| {
+            let accent = chosen.colors.get(*id).map(String::as_str);
+            nexus_core::theme::wear(id, accent, tones.as_ref())
+        })
+        .collect();
+    Json(json!({ "chosen": chosen, "now": now, "all": all }))
+}
+
+async fn set_theme(State(app): Shared, Json(new): Json<nexus_config::Themes>) -> Answer {
+    let done = tokio::task::spawn_blocking(move || app.desk.set_theme(new)).await;
+    done.map_err(oops)??;
     Ok(Json(json!({})))
 }
 

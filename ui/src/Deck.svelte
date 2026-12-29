@@ -149,8 +149,8 @@
         <i class="fa-solid {pc.volumes.master?.muted ? 'fa-volume-xmark' : 'fa-volume-high'}"></i>
         {pc.volumes.master?.level ?? '–'}
       </button>
-    {:else if item.kind === 'weather' && item.city && pc.weather[item.city]}
-      {@render sky(item.city, pc.weather[item.city])}
+    {:else if item.kind === 'weather' && pc.weather[item.city || pc.city]}
+      {@render sky(item.city || pc.city, pc.weather[item.city || pc.city])}
     {:else if item.kind === 'date'}
       <span>{clock.day.toLocaleDateString(locale, { weekday: 'short', day: 'numeric', month: 'short' })}</span>
     {:else if item.kind === 'clock'}
@@ -203,6 +203,7 @@
     </div>
   {/if}
 {/if}
+{#if pc.status === 'connecting' && !pc.resting && (open !== null || pc.panelFor || pc.picker || pc.cameraFor)}<div class="lost" role="status">{tr('Connecting to the PC…')}</div>{/if}
 {#if pc.resting}
   <!-- svelte-ignore a11y_consider_explicit_label -->
   <button class="dark" aria-label={tr('Turn the screens on')} onpointerdown={(e) => { e.preventDefault(); e.stopPropagation() }} onclick={wake}></button>
@@ -218,10 +219,12 @@
 {/snippet}
 
 <style>
+  /* Over what is open: a folder covers the bar that would say it. */
+  .lost { position: fixed; z-index: 20; top: 8px; left: 50%; transform: translateX(-50%); padding: 7px 16px; border-radius: 16px; background: var(--s3); color: var(--gold); font-weight: 500; }
   :global(html.tint body) {
     background:
       radial-gradient(90% 110% at 0% 100%, color-mix(in srgb, var(--gold) 26%, transparent), transparent 70%),
-      radial-gradient(90% 110% at 100% 0%, color-mix(in srgb, var(--glow) 22%, transparent), transparent 70%), var(--bg);
+      radial-gradient(90% 110% at 100% 0%, color-mix(in srgb, var(--glow) 22%, transparent), transparent 70%), var(--page);
   }
   header { height: var(--bar); display: flex; align-items: center; gap: 14px; padding: 0 14px; }
   nav { display: flex; gap: 4px; flex: 1; min-width: 0; }
@@ -242,14 +245,14 @@
   .song span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .sky i { color: var(--blue); }
   .page { background: center / cover; flex: 0 0 100%; min-width: 0; height: 100%; contain: strict; }
-  .folder { position: fixed; inset: 0; background: var(--bg); display: flex; flex-direction: column; }
+  .folder { position: fixed; inset: 0; background: var(--page); display: flex; flex-direction: column; }
   .close { height: var(--bar); flex: none; align-self: flex-start; padding: 0 20px; color: var(--gold); font-weight: 600; }
   .agenda { padding: 0 20px 14px; }
   .inside { flex: 1; min-height: 0; }
   .link { color: var(--gold); }
   .dark { position: fixed; inset: 0; z-index: 9; background: #000; outline: none; cursor: none; }
   .cam { position: fixed; inset: 0; z-index: 5; background: #000; }
-  .cam button { position: absolute; top: 8px; left: 8px; height: 44px; padding: 0 16px; border-radius: 12px; background: rgb(10 12 16 / 0.75); color: var(--gold); font-weight: 600; }
+  .cam button { position: absolute; top: 8px; left: 8px; height: 44px; padding: 0 16px; border-radius: 12px; background: color-mix(in srgb, var(--bg) 75%, transparent); color: var(--gold); font-weight: 600; }
   main { height: calc(100% - var(--bar)); overflow: hidden; touch-action: none; }
   .stale { opacity: 0.5; }
   .track { display: flex; height: 100%; will-change: transform; transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); }

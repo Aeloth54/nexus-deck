@@ -26,6 +26,24 @@
   }
   const marks: Record<Step['stage'], string> = { waiting: 'fa-spinner fa-spin', opening: 'fa-spinner fa-spin', done: 'fa-check', missing: 'fa-triangle-exclamation', stuck: 'fa-triangle-exclamation', failed: 'fa-triangle-exclamation' }
   const start = (id: string, only?: number) => attempt(api('scenes/start', 'POST', { id, only }))
+  /** The name of the new one, while it's being written. */
+  let naming = $state<string | null>(null)
+  let busy = $state(false)
+  let note = $state('')
+  async function keep(e: SubmitEvent) {
+    e.preventDefault()
+    busy = true
+    try {
+      const now = await api<object>('scenes/now')
+      const { scenes } = await api<{ scenes: object[] }>('scenes')
+      await api('scenes', 'PUT', [...scenes, { ...now, id: crypto.randomUUID(), name: naming!.trim(), icon: 'fa-solid fa-clapperboard' }])
+      note = tr('“{0}” saved', naming!.trim())
+      naming = null
+    } catch (e) {
+      note = (e as Error).message
+    }
+    busy = false
+  }
   function back() {
     attempt(api('scenes/back', 'POST'))
     onclose()
@@ -50,10 +68,20 @@
 {#each others as s (s.id)}
   <button class="line" onclick={() => start(s.id)}><span class="face"><Icon icon={s.icon || 'fa-solid fa-clapperboard'} /></span>{s.name}</button>
 {/each}
-{#if !pc.scenes.list.length}<p>{tr('A scene puts windows, volume and brightness back as you like them. They are saved in Nexus, in Scenes.')}</p>{/if}
-<button class="line" onclick={() => (onclose(), act({ t: 'studio' }))}><i class="fa-solid fa-gear"></i>{tr('Open the Studio')}</button>
+{#if naming !== null}
+  <form class="new" onsubmit={keep}>
+    <input bind:value={naming} maxlength="60" spellcheck="false" disabled={busy} placeholder={tr('Name of the scene')} aria-label={tr('Name of the scene')} {@attach (e) => (e as HTMLInputElement).focus()} />
+    <button disabled={busy || !naming.trim()}>{tr('Save')}</button>
+  </form>
+{:else}<button class="line" onclick={() => (naming = '')}><i class="fa-solid fa-camera"></i>{tr('New: save how it is now')}</button>{/if}
+{#if note}<p role="status">{note}</p>{/if}
+{#if !pc.scenes.list.length}<p>{tr('A scene puts windows, volume and brightness back as you like them. Save how the PC is now to make the first one.')}</p>{/if}
+<button class="line" onclick={() => (onclose(), act({ t: 'studio', page: 'scenes' }))}><i class="fa-solid fa-gear"></i>{tr('Edit the scenes')}</button>
 
 <style>
+  .new { display: flex; gap: 8px; padding: 6px 8px; }
+  .new input { flex: 1; min-width: 0; height: 34px; padding: 0 10px; border-radius: 8px; background: var(--s2); border: 1px solid var(--s3); color: var(--tx); font: inherit; outline: none; }
+  .new button { padding: 0 14px; border-radius: 8px; background: var(--gold); color: var(--ink); font-weight: 600; }
   header { display: flex; align-items: center; gap: 12px; padding: 8px 10px; }
   header span, .face { color: var(--gold); }
   h2 { font-size: 15px; font-weight: 650; }
@@ -62,7 +90,7 @@
   li span { flex: 1; min-width: 0; padding: 4px 0; line-height: 1.3; overflow-wrap: anywhere; }
   i { width: 16px; text-align: center; }
   .mark { color: var(--blue); }
-  .done .mark { color: var(--good, #5fce86); }
+  .done .mark { color: var(--good); }
   :is(.missing, .stuck, .failed) .mark { color: var(--gold); }
   .what { color: var(--dim); font-size: 13px; }
   img { width: 16px; height: 16px; object-fit: contain; }

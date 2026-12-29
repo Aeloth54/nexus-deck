@@ -412,7 +412,7 @@ fn page_takes() -> Vec<(&'static str, bool, Value)> {
 fn widget_takes() -> Vec<(&'static str, bool, Value)> {
     let part = json!({ "type": "number", "minimum": 0, "maximum": 1 });
     let word = json!({ "type": "string" });
-    let look = json!({ "type": "object", "description": "Only what changes. style: clock big, side, stack, day, analog; sound and voice bars, rise, blocks, line, ring; stats rings, bars, numbers; lyrics lines, one. color, accent, second, back: #rrggbb. fill, opacity, size: percentages. round, border: pixels. font: a family of the PC. shadow: none, soft, glow. align: left, center, right. seconds, twelve, date, flip, tint (accent from the cover of the music): true or false" });
+    let look = json!({ "type": "object", "description": "Only what changes. style: clock big, side, stack, day, analog; sound and voice bars, rise, blocks, line, ring; stats rings, bars, numbers; lyrics lines, one; weather now, hours, days; media card, cover, text. color, accent, second, back: #rrggbb. fill, opacity, size: percentages. round, border: pixels. font: a family of the PC. shadow: none, soft, glow. align: left, center, right. seconds, twelve, date, flip, tint (accent from the cover of the music): true or false" });
     let mut one = json!({ "screen": word, "x": part, "y": part, "w": part, "h": part, "look": look, "text": { "type": "string", "description": "Only for notes" } });
     let mut add = one.clone();
     add["kind"] = json!({ "type": "string", "enum": nexus_config::widgets::KINDS });

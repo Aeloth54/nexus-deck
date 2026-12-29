@@ -787,6 +787,9 @@ fn kind_name(kind: &str) -> &'static str {
         "sound" => tr!("Sound wave"),
         "voice" => tr!("Microphone wave"),
         "stats" => tr!("CPU, GPU and RAM"),
+        "lyrics" => tr!("Lyrics"),
+        "weather" => tr!("Weather"),
+        "media" => tr!("Music"),
         _ => tr!("Appointments"),
     }
 }
@@ -799,6 +802,9 @@ fn start_size(kind: &str) -> (f64, f64) {
         "sound" => (460.0, 140.0),
         "voice" => (300.0, 100.0),
         "stats" => (260.0, 130.0),
+        "lyrics" => (420.0, 200.0),
+        "weather" => (300.0, 150.0),
+        "media" => (360.0, 130.0),
         _ => (280.0, 260.0),
     }
 }

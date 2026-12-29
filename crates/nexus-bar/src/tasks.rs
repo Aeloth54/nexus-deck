@@ -492,7 +492,7 @@ fn middle(window: HWND) -> (i32, i32) {
     (p.x, p.y)
 }
 
-fn store_id(window: HWND) -> Option<String> {
+pub(crate) fn store_id(window: HWND) -> Option<String> {
     let key: PROPERTYKEY = PKEY_AppUserModel_ID;
     // SAFETY: the key lives for the whole call; the value frees itself.
     let id = unsafe {
@@ -584,6 +584,58 @@ fn png_file(w: u32, h: u32, points: Vec<u8>, side: u32) -> Option<Vec<u8>> {
     let mut png = std::io::Cursor::new(Vec::new());
     small.write_to(&mut png, image::ImageFormat::Png).ok()?;
     Some(png.into_inner())
+}
+
+/// What the menu of a window does.
+#[derive(Debug, Clone, Copy, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Move {
+    Restore,
+    Move,
+    Size,
+    Minimize,
+    Maximize,
+}
+
+pub fn system(id: i64, what: Move) {
+    let command = match what {
+        Move::Restore => SC_RESTORE,
+        Move::Move => SC_MOVE,
+        Move::Size => SC_SIZE,
+        Move::Minimize => SC_MINIMIZE,
+        Move::Maximize => SC_MAXIMIZE,
+    };
+    // To move it with the arrows it needs the keyboard.
+    if !matches!(what, Move::Minimize) {
+        focus(id);
+    }
+    // SAFETY: the message carries only numbers.
+    let _ = unsafe {
+        let command = WPARAM(command as usize);
+        PostMessageW(Some(handle(id)), WM_SYSCOMMAND, command, LPARAM(0))
+    };
+}
+
+/// Ends the program of a window that doesn't answer any more: what wasn't saved is lost. Windows itself
+/// and Nexus are left alone.
+pub fn kill(id: i64) -> bool {
+    use windows::Win32::System::Threading::{PROCESS_TERMINATE, TerminateProcess};
+    let pid = pid_of(handle(id));
+    let file =
+        nexus_apps::exe_of(pid).and_then(|p| Some(p.file_name()?.to_string_lossy().to_lowercase()));
+    let safe = file.is_some_and(|f| !["explorer.exe", "applicationframehost.exe"].contains(&&*f));
+    if !safe || pid == std::process::id() {
+        return false;
+    }
+    // SAFETY: the handle is closed here.
+    unsafe {
+        let Ok(process) = OpenProcess(PROCESS_TERMINATE, false, pid) else {
+            return false;
+        };
+        let done = TerminateProcess(process, 1).is_ok();
+        let _ = CloseHandle(process);
+        done
+    }
 }
 
 fn handle(id: i64) -> HWND {
@@ -742,6 +794,9 @@ pub fn reveal(path: &str) {
 }
 
 pub fn launch(path: &str) -> bool {
+    if crate::settings::is_task(path) {
+        return crate::settings::open(path);
+    }
     // The games of Steam are in the list of apps under their address.
     let address = path.strip_prefix(STORE).filter(|p| p.contains("://"));
     let store = crate::start::in_store(path);

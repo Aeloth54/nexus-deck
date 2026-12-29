@@ -15,7 +15,7 @@
 </dialog>
 
 <style>
-  dialog { margin: auto; padding: 0; border: 0; border-radius: 14px; background: var(--s1); color: var(--tx); width: min(680px, 92vw); height: min(600px, 88vh); }
+  dialog { margin: auto; padding: 0; border: 0; border-radius: 14px; background: var(--sheet); color: var(--tx); width: min(680px, 92vw); height: min(600px, 88vh); }
   .small { width: min(460px, 92vw); height: fit-content; max-height: 88vh; }
   dialog::backdrop { background: rgb(0 0 0 / 0.6); }
   .box { height: 100%; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; }

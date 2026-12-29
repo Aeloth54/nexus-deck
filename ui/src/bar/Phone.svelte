@@ -26,7 +26,7 @@
       ;[said, bad] = [e instanceof Error ? e.message : String(e), true]
     }
   }
-  const studio = () => (onclose(), act({ t: 'studio' }))
+  const studio = () => (onclose(), act({ t: 'studio', page: 'phone' }))
 </script>
 
 {#if now}

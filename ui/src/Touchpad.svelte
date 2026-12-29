@@ -166,7 +166,7 @@
 </div>
 
 <style>
-  .pad { position: fixed; inset: 0; z-index: 6; display: flex; flex-direction: column; gap: 8px; padding: 0 14px 12px; background: var(--bg); touch-action: none; user-select: none; }
+  .pad { position: fixed; inset: 0; z-index: 6; display: flex; flex-direction: column; gap: 8px; padding: 0 14px 12px; background: var(--page); touch-action: none; user-select: none; }
   header { display: flex; align-items: center; gap: 12px; height: var(--bar); flex: none; }
   header button { height: var(--bar); padding: 0 12px; font-weight: 600; color: var(--dim); }
   header button:first-child { padding-left: 6px; color: var(--gold); }

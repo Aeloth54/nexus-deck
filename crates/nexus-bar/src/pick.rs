@@ -170,8 +170,23 @@ pub fn replace(text: &str, window: Option<i64>) {
     if !copy(text) {
         return tracing::warn!("the clipboard is busy");
     }
+    if reach(window) {
+        crate::win::press(&[VK_CONTROL, VK_V]);
+    }
+}
+
+/// Where the cursor is in that window. The clipboard goes back as it was.
+pub fn enter(text: &str, window: Option<i64>) {
+    if reach(window) {
+        insert(text);
+    }
+}
+
+/// Gives the keyboard back to that window, and waits until it has it.
+fn reach(window: Option<i64>) -> bool {
     let Some(window) = window else {
-        return crate::tasks::desktop();
+        crate::tasks::desktop();
+        return false;
     };
     crate::tasks::focus(window);
     let there = || {
@@ -179,10 +194,11 @@ pub fn replace(text: &str, window: Option<i64>) {
         let front = unsafe { GetForegroundWindow() };
         !front.is_invalid() && crate::tasks::pid_of(front) != std::process::id()
     };
-    if wait(PATIENCE, there) {
+    let done = wait(PATIENCE, there);
+    if done {
         std::thread::sleep(Duration::from_millis(40));
-        crate::win::press(&[VK_CONTROL, VK_V]);
     }
+    done
 }
 
 fn wait(most: Duration, mut done: impl FnMut() -> bool) -> bool {

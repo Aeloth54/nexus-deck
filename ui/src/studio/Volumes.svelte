@@ -2,7 +2,7 @@
   import { tr } from '../tr'
   import { tick } from 'svelte'
   import Icon from '../Icon.svelte'
-  import { mute, pc, toast } from '../link.svelte'
+  import { mute, pc, playFrom, toast } from '../link.svelte'
   import { openMenu, type Entry } from './context.svelte'
   import Habits from './Habits.svelte'
   import IconPicker from './IconPicker.svelte'
@@ -146,14 +146,20 @@
     <Level id="master" icon={categories.master?.icon || speaker} name={categories.master?.name || 'Master'} note={tr('Whole PC')} oncontextmenu={(e) => openMenu(e, [silence('master')])} />
     <Level id="mic" icon="fa-solid fa-microphone" name={tr('Microphone')} note={pc.mic ?? undefined} oncontextmenu={(e) => openMenu(e, [silence('mic')])} />
   </ol>
+  {#if pc.outputs.length}
+    <article class="rows">
+      <label><i class="fa-solid fa-headphones"></i><span><b>{tr('Audio output')}</b><small>{tr('Where the PC plays from')}</small></span>
+        <select value={pc.outputs.find(([, name]) => name === pc.output)?.[0]} onchange={(e) => playFrom(e.currentTarget.value)}>{#each pc.outputs as [id, name] (id)}<option value={id}>{name}</option>{/each}</select></label>
+    </article>
+  {/if}
   <h2>{tr('Groups of apps')}</h2>
-  <ol>
+  {#if groups.length}<ol>
     {#each groups as id (id)}
       <Level {id} icon={categories[id].icon || speaker} name={categories[id].name} note={count(id)} onopen={() => enter(id)} oncontextmenu={(e) => groupMenu(e, id)}>
         {#snippet end()}<button class="quiet" onclick={() => enter(id)} aria-label={tr('Open {0}', categories[id].name)}><i class="fa-solid fa-chevron-right"></i></button>{/snippet}
       </Level>
     {/each}
-  </ol>
+  </ol>{:else}<p>{tr('A group moves the volume of several apps together, such as the games or the calls.')}</p>{/if}
   <button onclick={create}><i class="fa-solid fa-plus"></i> {tr('New group')}</button>
   <Habits />
 {/if}

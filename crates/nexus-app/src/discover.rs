@@ -3,7 +3,7 @@
 //! with the key they share: whoever pretends to be this PC can't.
 
 use nexus_server::{Phones, valid_phone};
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::net::UdpSocket;
@@ -23,8 +23,9 @@ use windows::core::w;
 const QUESTION: &str = "nexus?2";
 
 /// Listens on the same port as the server, but UDP. If it can't, everything else still works.
-pub async fn answer(port: u16, phones: Arc<Phones>) {
-    let socket = match UdpSocket::bind((Ipv4Addr::UNSPECIFIED, port)).await {
+pub async fn answer(place: SocketAddrV4, phones: Arc<Phones>) {
+    let port = place.port();
+    let socket = match UdpSocket::bind(place).await {
         Ok(socket) => socket,
         Err(e) => {
             tracing::warn!("the phone app won't find this PC by itself: {e}");
@@ -201,7 +202,9 @@ mod tests {
         let phones = Arc::new(Phones::open(None).unwrap());
         let (nonce, known, other) = ("1".repeat(32), "a".repeat(32), "b".repeat(32));
         phones.approve(&known, "prova").unwrap();
-        tokio::spawn(answer(port, phones.clone()));
+        // Only this PC: on every address the firewall of Windows would ask, at each new build.
+        let here = SocketAddrV4::new(Ipv4Addr::LOCALHOST, port);
+        tokio::spawn(answer(here, phones.clone()));
         tokio::time::sleep(Duration::from_millis(200)).await;
         let phone = UdpSocket::bind("127.0.0.1:0").await.unwrap();
         let mut reply = [0u8; 512];

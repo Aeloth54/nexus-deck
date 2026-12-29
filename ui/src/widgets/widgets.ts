@@ -2,7 +2,7 @@
 
 import type { Chosen } from './look'
 
-export type Kind = 'clock' | 'note' | 'sound' | 'voice' | 'stats' | 'agenda' | 'lyrics'
+export type Kind = 'clock' | 'note' | 'sound' | 'voice' | 'stats' | 'agenda' | 'lyrics' | 'weather' | 'media'
 export interface Widget {
   id: string
   kind: Kind
@@ -30,6 +30,8 @@ export const SIZES: Record<Kind, { start: Size; least: Size }> = {
   stats: { start: { w: 260, h: 130 }, least: { w: 160, h: 110 } },
   agenda: { start: { w: 280, h: 260 }, least: { w: 180, h: 90 } },
   lyrics: { start: { w: 420, h: 200 }, least: { w: 160, h: 50 } },
+  weather: { start: { w: 300, h: 150 }, least: { w: 110, h: 50 } },
+  media: { start: { w: 360, h: 130 }, least: { w: 150, h: 60 } },
 }
 
 export const boxOf = (w: Widget, screen: Size): Box => ({ x: w.x * screen.w, y: w.y * screen.h, w: w.w * screen.w, h: w.h * screen.h })
@@ -45,6 +47,12 @@ export function move(b: Box, dx: number, dy: number, screen: Size): Box {
 
 export function resize(b: Box, dx: number, dy: number, screen: Size, least: Size): Box {
   return { ...b, w: within(step(b.w + dx), least.w, screen.w - b.x), h: within(step(b.h + dy), least.h, screen.h - b.y) }
+}
+
+/** Bigger or smaller around its middle, and still on the screen. */
+export function grown(b: Box, by: number, screen: Size, least: Size): Box {
+  const w = within(step(b.w * by), least.w, screen.w), h = within(step(b.h * by), least.h, screen.h)
+  return { x: within(b.x + (b.w - w) / 2, 0, screen.w - w), y: within(b.y + (b.h - h) / 2, 0, screen.h - h), w, h }
 }
 
 /** A line two things are aligned on: `x` is a vertical one. */
@@ -110,4 +118,10 @@ export function free(size: Size, taken: Box[], screen: Size): Box {
     for (let y = edge * 2; y + h + edge <= screen.h; y += gap)
       if (!taken.some((t) => x < t.x + t.w + gap && t.x < x + w + gap && y < t.y + t.h + gap && t.y < y + h + gap)) return { x: step(x), y: step(y), w, h }
   return { x: step((screen.w - w) / 2), y: step((screen.h - h) / 2), w, h }
+}
+
+/** Another one like it, in a free place of the same screen. */
+export const twin = (w: Widget, id: string, all: Widget[], screen: Size): Widget => {
+  const taken = all.filter((o) => o.screen === w.screen).map((o) => boxOf(o, screen))
+  return { ...w, id, look: { ...w.look }, ...partOf(free(boxOf(w, screen), taken, screen), screen) }
 }

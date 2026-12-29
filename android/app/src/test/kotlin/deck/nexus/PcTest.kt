@@ -34,6 +34,13 @@ class PcTest {
     }
 
     @Test
+    fun `an address written by hand is one of the home network`() {
+        assertEquals("192.168.1.20" to 8100, placeOf(" 192.168.1.20 ", 8100))
+        assertEquals("10.0.0.7" to 8200, placeOf("http://10.0.0.7:8200/", 8100))
+        for (bad in listOf("", "pc", "8.8.8.8", "192.168.1", "192.168.1.300", "192.168.1.2:0", "1:2:3")) assertNull(bad, placeOf(bad, 8100))
+    }
+
+    @Test
     fun `the signature is the standard one`() {
         // RFC 4231, case 2: the same test is in the engine and in the interface.
         assertEquals(

@@ -9,9 +9,12 @@
 :scope button:hover:enabled, :scope select:hover { background: var(--s3); }
 :scope button:disabled { opacity: 0.45; cursor: default; }
 :scope .quiet { background: none; color: var(--dim); padding: 0 8px; }
-:scope .main { background: var(--gold); color: #1b1508; font-weight: 600; }
-:scope .main:hover:enabled { background: #e6c886; }
+:scope .main { background: var(--gold); color: var(--ink); font-weight: 600; }
+:scope .main:hover:enabled { background: color-mix(in srgb, var(--gold) 82%, white); }
 :scope .bad { color: var(--bad); }
+/* What can't be undone. */
+:scope .danger { background: var(--bad); color: var(--on-bad); font-weight: 600; }
+:scope .danger:hover:enabled { background: color-mix(in srgb, var(--bad) 82%, white); }
 :scope input[type='checkbox'] { width: 16px; height: 16px; margin: 0; accent-color: var(--gold); flex: none; }
 :scope input[type='color'] { width: 44px; padding: 4px; }
 :scope input[type='range'] { padding: 0; background: none; accent-color: var(--blue); }
@@ -27,7 +30,9 @@
 :scope input[type='checkbox'].sw { appearance: none; flex: none; width: 42px; height: 24px; padding: 3px; border-radius: 12px; background: var(--s3); cursor: pointer; }
 :scope .sw::before { content: ''; display: block; width: 18px; height: 18px; border-radius: 50%; background: var(--tx); transition: transform 0.15s; }
 :scope input[type='checkbox'].sw:checked { background: var(--gold); }
-:scope .sw:checked::before { transform: translateX(18px); background: #1b1508; }
+:scope input[type='checkbox'].sw:disabled { background: var(--s3); opacity: 0.4; cursor: default; }
+:scope input[type='checkbox'].sw:disabled::before { background: var(--tx); }
+:scope .sw:checked::before { transform: translateX(18px); background: var(--ink); }
 /* One choice for each row: what it is, what it does, and the switch on the right. */
 :scope .rows { padding: 0; }
 :scope .rows > * + * { border-top: 1px solid var(--bg); }
@@ -36,7 +41,7 @@
 :scope .rows > :is(label, .line) > span:first-of-type { flex: 1; min-width: 0; display: grid; gap: 2px; }
 :scope .rows > :is(label, .line) > i:first-child { width: 20px; text-align: center; color: var(--blue); font-size: 15px; }
 /* What depends on the row above. */
-:scope .rows > .sub { padding-left: 54px; background: rgb(0 0 0 / 0.18); }
+:scope .rows > .sub { padding-left: 54px; background: var(--sunk); }
 :scope .rows b { font-weight: 600; }
 :scope .rows small { color: var(--dim); font-size: 13px; line-height: 1.5; }
 :scope .rows > .part { padding: 16px 18px; }

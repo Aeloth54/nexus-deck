@@ -3,22 +3,24 @@
   import { onDestroy } from 'svelte'
   import Desk from './Desk.svelte'
   import { desk, read, save } from './monitors.svelte'
+  import { parts } from './place.svelte'
+  import Reading from './Reading.svelte'
   import Walls from './Walls.svelte'
 
   read()
   const timer = setInterval(read, 2000)
   onDestroy(() => clearInterval(timer))
   const tabs = [['wallpapers', tr('Wallpapers')], ['arrangement', tr('Arrangement')]] as const
-  let tab = $state<(typeof tabs)[number][0]>('wallpapers')
+  const tab = parts('screens', ['wallpapers', 'arrangement'])
 </script>
 
 <section>
   <header><h1>{tr('Screens')}</h1></header>
   <div class="tabs">
-    {#each tabs as [id, name] (id)}<button aria-pressed={tab === id} onclick={() => (tab = id)}>{name}</button>{/each}
+    {#each tabs as [id, name] (id)}<button aria-pressed={tab.now === id} onclick={() => (tab.now = id)}>{name}</button>{/each}
   </div>
-  {#if !desk.now?.monitors.length}<p role="status">{tr('Reading the screens…')}</p>
-  {:else if tab === 'wallpapers'}<Walls />
+  {#if !desk.now?.monitors.length}<Reading text={tr('Reading the screens…')} why={desk.why} again={read} />
+  {:else if tab.now === 'wallpapers'}<Walls />
   {:else}
     <Desk />
     <h2>Mouse</h2>

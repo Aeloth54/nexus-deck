@@ -97,6 +97,19 @@ fun List<Pc>.updated(seen: Seen): List<Pc> = map {
     else seen.pc.copy(mac = seen.pc.mac ?: it.mac, key = it.key)
 }
 
+/** An address written by hand, such as `192.168.1.20` or `192.168.1.20:8100`. Only those of a home network. */
+fun placeOf(text: String, port: Int): Pair<String, Int>? {
+    val (ip, own) = text.trim().removePrefix("http://").removeSuffix("/").split(':').let {
+        if (it.size > 2) return null
+        it[0] to if (it.size == 2) (it[1].toIntOrNull() ?: return null) else port
+    }
+    val parts = ip.split('.').map { if (it.length in 1..3 && it.all(Char::isDigit)) it.toInt() else return null }
+    if (parts.size != 4 || parts.any { it > 255 } || own !in 1..65535) return null
+    val home = parts[0] == 10 || (parts[0] == 172 && parts[1] in 16..31) || (parts[0] == 192 && parts[1] == 168) ||
+        (parts[0] == 100 && parts[1] in 64..127)
+    return if (home) parts.joinToString(".") to own else null
+}
+
 fun macBytes(mac: String): ByteArray? {
     val parts = mac.split(':').map { if (it.length == 2) it.toIntOrNull(16) else null }
     if (parts.size != 6 || parts.any { it == null }) return null

@@ -60,7 +60,7 @@
 </div>
 
 <style>
-  .picker { position: fixed; inset: 0; background: var(--bg); display: flex; flex-direction: column; }
+  .picker { position: fixed; inset: 0; background: var(--page); display: flex; flex-direction: column; }
   header { height: var(--bar); flex: none; display: flex; gap: 4px; padding: 0 8px; }
   header button { padding: 0 12px; color: var(--dim); font-weight: 500; }
   header button[aria-pressed='true'] { color: var(--gold); }
@@ -68,7 +68,7 @@
   p { margin: auto; color: var(--dim); }
   .walls, .cards { flex: 1; overflow-y: auto; display: grid; gap: var(--gap); padding: 0 10px 10px; align-content: start; overscroll-behavior: contain; }
   .walls { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
-  .walls span { position: absolute; left: 7px; bottom: 7px; max-width: calc(100% - 14px); padding: 3px 7px; border-radius: 6px; background: rgb(10 12 16 / 0.75); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .walls span { position: absolute; left: 7px; bottom: 7px; max-width: calc(100% - 14px); padding: 3px 7px; border-radius: 6px; background: color-mix(in srgb, var(--bg) 75%, transparent); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .walls button { position: relative; aspect-ratio: 16 / 9; border-radius: var(--r); overflow: hidden; background: var(--s1); }
   .walls img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .cards { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }

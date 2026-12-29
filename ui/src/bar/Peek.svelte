@@ -65,7 +65,7 @@
   .name span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .name .away { color: var(--dim); }
   .x { width: 28px; height: 28px; color: var(--dim); border-radius: 7px; }
-  .x:hover { background: var(--bad); color: #1b0d0b; }
+  .x:hover { background: var(--bad); color: var(--on-bad); }
   .view { position: relative; display: grid; place-items: center; width: 100%; height: 130px; border-radius: 6px; background: var(--bg); }
   /* Until the window is drawn over it. */
   .view img { width: 40px; height: 40px; opacity: 0.6; }

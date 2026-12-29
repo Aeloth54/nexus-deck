@@ -17,6 +17,7 @@ export const modules: Record<string, [string, string]> = {
   scenes: [tr('Scenes'), 'fa-clapperboard'],
   phone: [tr('Phone'), 'fa-mobile-screen'],
   dictate: [tr('Dictate'), 'fa-microphone-lines'],
+  quick: [tr('Quick settings'), 'fa-toggle-on'], keys: [tr('Keyboard language'), 'fa-keyboard'], desktop: [tr('Show the desktop'), 'fa-window-minimize'],
   notices: [tr('Notifications'), 'fa-bell'], clock: [tr('Clock'), 'fa-clock'],
 }
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { align, free, move, resize } from '../src/widgets/widgets.ts'
+import { grown, twin, align, free, move, resize } from '../src/widgets/widgets.ts'
 
 const screen = { w: 1000, h: 600 }
 
@@ -35,4 +35,18 @@ test('a new widget finds a free place', () => {
   assert.ok(second.x + second.w < first.x || second.y > first.y + first.h)
   const full = { x: 0, y: 0, ...screen }
   assert.deepEqual(free(size, [full], screen), { x: 350, y: 200, w: 300, h: 200 })
+})
+
+test('from the desktop a widget grows and gets a twin, always on the screen', () => {
+  const screen = { w: 1920, h: 1080 }, least = { w: 100, h: 60 }
+  const corner = { x: 1700, y: 1000, w: 200, h: 80 }
+  const big = grown(corner, 1.5, screen, least)
+  assert.ok(big.w > corner.w && big.x + big.w <= screen.w && big.y + big.h <= screen.h)
+  const small = grown({ x: 0, y: 0, w: 110, h: 64 }, 0.2, screen, least)
+  assert.deepEqual([small.w >= least.w, small.h >= least.h], [true, true])
+  const one = { id: 'a', kind: 'clock', screen: 's', x: 0.1, y: 0.1, w: 0.2, h: 0.2, look: { color: '#fff' }, text: '' } as const
+  const other = twin({ ...one, look: { ...one.look } }, 'b', [{ ...one, look: { ...one.look } }], screen)
+  assert.equal(other.id, 'b')
+  assert.deepEqual(other.look, one.look)
+  assert.ok(other.x !== one.x || other.y !== one.y)
 })

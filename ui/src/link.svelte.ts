@@ -2,6 +2,7 @@
 import type { Event } from './agenda'
 import { tr } from './tr'
 import { hmac } from './hmac'
+import { receive, type Theme } from './theme.svelte'
 
 export interface Grid {
   rows: number
@@ -180,14 +181,18 @@ export interface Faders {
   /** Version of the firmware inside Nexus and last upload. */
   bundled: string
   flash: { percent: number; done: boolean; error: string | null } | null
+  /** From the left. */
   faders: { target: string; v: number | null }[]
+  /** The board is the other way round. */
+  flipped: boolean
   choices: Choice[]
 }
 type FromPc =
   | { t: 'layout'; n: number; active: string; files?: string; pages: Page[] }
   | { t: 'vol'; id: string; v: number | null; m: boolean; on: boolean; ask?: boolean }
   | { t: 'volgone'; id: string }
-  | { t: 'audio'; output: string | null; mic: string | null }
+  | { t: 'audio'; output: string | null; mic: string | null; outputs?: [string, string][] }
+  | { t: 'city'; name: string }
   | ({ t: 'faders' } & Faders)
   | { t: 'mixer'; faders: (Choice | null)[] }
   | ({ t: 'stats' } & Stats)
@@ -215,6 +220,7 @@ type FromPc =
   | { t: 'heard'; n: number }
   | ({ t: 'answer'; n: number } & Reply)
   | { t: 'screen'; on: boolean }
+  | ({ t: 'theme' } & Theme)
   | { t: 'rest'; on: boolean; tint: boolean }
   | { t: 'lyrics'; song: Lyrics | null }
   | { t: 'hours'; today: { minutes: number; top: [string, number][] } | null }
@@ -263,6 +269,8 @@ export const pc = $state({
   start: 0,
   volumes: {} as Record<string, Volume>,
   output: null as string | null,
+  /** Id and name: only in the Studio and on the bar. */
+  outputs: [] as [string, string][],
   mic: null as string | null,
   faders: null as Faders | null,
   /** One channel per fader; null = free. */
@@ -305,6 +313,8 @@ export const pc = $state({
   /** OBS commands of the buttons that are active now. */
   obs: [] as string[],
   weather: {} as Record<string, Weather>,
+  /** Of the weather, where no other one is chosen. */
+  city: '',
   /** Of every connected calendar, in order. */
   events: [] as Event[],
   printers: {} as Record<string, PrinterState>,
@@ -418,6 +428,7 @@ export function connect(studio = false) {
       delete pc.volumes[m.id]
     } else if (m.t === 'audio') {
       pc.output = m.output
+      pc.outputs = m.outputs ?? []
       pc.mic = m.mic
     } else if (m.t === 'faders') {
       pc.faders = m
@@ -474,6 +485,10 @@ export function connect(studio = false) {
       pc.panel = m
     } else if (m.t === 'obs') {
       pc.obs = m.on
+    } else if (m.t === 'theme') {
+      receive(m)
+    } else if (m.t === 'city') {
+      pc.city = m.name
     } else if (m.t === 'weather') {
       pc.weather = m.list
     } else if (m.t === 'agenda') {
@@ -556,6 +571,8 @@ export const press = (page: string, i: number, sub?: number, hold = false) => se
 export const media = (c: 'toggle' | 'next' | 'previous') => send({ t: 'media', c })
 /** The brightness of the monitors is on screen: their keys may have changed it. */
 export const lookAtLights = () => send({ t: 'lights' })
+/** Where the PC plays from. */
+export const playFrom = (id: string) => send({ t: 'output', id })
 /** A touch on the dark deck: the screens of the PC turn on too. */
 export function wake() {
   pc.resting = false
@@ -571,6 +588,7 @@ export const coverScreen = (screen: string, on: boolean) => send({ t: 'black', s
 export const lookAtScreens = () => send({ t: 'turned' })
 export const mute = (id: string) => send({ t: 'mute', id })
 export const assign = (fader: number, target: string) => send({ t: 'assign', fader, target })
+export const flipFaders = (on: boolean) => send({ t: 'flip', on })
 export const setCount = (n: number) => send({ t: 'count', n })
 export const calibrate = (step: 'start' | 'finish' | 'cancel') => send({ t: 'calibrate', step })
 
@@ -644,11 +662,13 @@ export function endDrag(id: string, drop = false) {
   if (drop) return forget()
   // The PC takes note of the request: it moves only if the same one arrives a second time.
   send({ t: 'vol', ...pc.sure })
+  sureFrom = Date.now()
   sureTimer = window.setTimeout(forget, 3000)
 }
 /** The real value of the sliders that ask for confirmation. */
 const real: Record<string, number | null> = {}
 let sureTimer = 0
+let sureFrom = 0
 function forget(back = true) {
   clearTimeout(sureTimer)
   if (back && pc.sure && pc.volumes[pc.sure.id]) pc.volumes[pc.sure.id].level = real[pc.sure.id] ?? null
@@ -656,7 +676,8 @@ function forget(back = true) {
 }
 /** The second tap. */
 export function confirmVolume() {
-  if (!pc.sure) return
+  // The PC doesn't take two taps in a hurry for a yes.
+  if (!pc.sure || Date.now() - sureFrom < 450) return
   send({ t: 'vol', ...pc.sure })
   forget(false)
 }

@@ -36,6 +36,16 @@ class Net(context: Context, private val me: String) {
         return found
     }
 
+    /** Who has Nexus at that address, for when the search on the whole network can't get there. */
+    fun at(ip: String, port: Int, known: List<Pc>): Seen? {
+        var found: Seen? = null
+        ask(listOf(InetSocketAddress(ip, port)), known, 2500) {
+            if (it.pc.ip == ip) found = it
+            found != null
+        }
+        return found
+    }
+
     /**
      * Everything goes through the home network, even when Android would rather use the mobile one:
      * it does so when the Wi-Fi has no Internet, as after a power cut.
@@ -138,9 +148,9 @@ class Net(context: Context, private val me: String) {
         return all
     }
 
-    private companion object {
+    companion object {
         /** The same in the engine: `crates/nexus-app/src/discover.rs` and `engine.rs`. */
-        const val QUESTION = "nexus?2"
+        private const val QUESTION = "nexus?2"
         const val PORT = 8100
     }
 }

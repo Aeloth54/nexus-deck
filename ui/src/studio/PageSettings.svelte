@@ -1,8 +1,10 @@
 <script lang="ts">
+  import { theme } from '../theme.svelte'
   import { tr } from '../tr'
-  import { toast } from '../link.svelte'
+  import { pc } from '../link.svelte'
+  import City from './City.svelte'
   import ProgramPicker from './ProgramPicker.svelte'
-  import { api, attempt, commit, copyPage, dropPage, rename, studio } from './store.svelte'
+  import { api, attempt, commit, copyPage, dropPage, rename, size, studio } from './store.svelte'
 
   const page = $derived(studio.config?.pages[studio.page])
   let apps = $state(false)
@@ -10,13 +12,6 @@
   function set(key: string, value: unknown) {
     page![key] = value
     commit()
-  }
-  /** A smaller grid must not hide items. */
-  function size(key: 'rows' | 'cols', value: number) {
-    const [at, span] = key === 'rows' ? (['y', 'h'] as const) : (['x', 'w'] as const)
-    const need = Math.max(1, ...page!.buttons.filter((b) => b).map((b) => b![at] + (b![span] || 1)))
-    if (value < need) toast(tr('There are items up to {0}: move them first', need))
-    set(key, Math.min(20, Math.max(need, Math.round(value) || 1)))
   }
   function back(key: string, value: unknown) {
     set('background', { ...page!.background, [key]: value })
@@ -47,8 +42,8 @@
     <label for="pname">{tr('Name')}</label>
     <input id="pname" value={studio.page} onchange={(e) => { rename(studio.page, e.currentTarget.value); e.currentTarget.value = studio.page }} />
     <div class="two">
-      <div><label for="rows">{tr('Rows')}</label><input id="rows" type="number" min="1" max="20" value={page.rows} onchange={(e) => { size('rows', +e.currentTarget.value); e.currentTarget.value = `${page.rows}` }} /></div>
-      <div><label for="cols">{tr('Columns')}</label><input id="cols" type="number" min="1" max="20" value={page.cols} onchange={(e) => { size('cols', +e.currentTarget.value); e.currentTarget.value = `${page.cols}` }} /></div>
+      <div><label for="rows">{tr('Rows')}</label><input id="rows" type="number" min="1" max="20" value={page.rows} onchange={(e) => { size(page, 'rows', +e.currentTarget.value, 20); e.currentTarget.value = `${page.rows}` }} /></div>
+      <div><label for="cols">{tr('Columns')}</label><input id="cols" type="number" min="1" max="20" value={page.cols} onchange={(e) => { size(page, 'cols', +e.currentTarget.value, 20); e.currentTarget.value = `${page.cols}` }} /></div>
     </div>
     <div class="switches">
       <label><span><b>{tr('Opens first')}</b><small>{tr('It’s the one the phone starts with')}</small></span><input class="sw" type="checkbox" role="switch" checked={studio.config!.active_page === studio.page} onchange={(e) => { e.currentTarget.checked = true; studio.config!.active_page = studio.page; commit() }} /></label>
@@ -77,7 +72,7 @@
       {@render head('fa-image', tr('Background'), page.background?.image ? tr('A picture') : page.background ? tr('A color') : tr('The usual one'))}
       <div class="row">
         <button class="grow" onclick={image}>{tr('Choose a picture…')}</button>
-        <input type="color" aria-label={tr('Background color')} title={tr('Background color')} value={page.background?.color ?? '#0a0c10'} onchange={(e) => back('color', e.currentTarget.value)} />
+        <input type="color" aria-label={tr('Background color')} title={tr('Background color')} value={page.background?.color ?? theme.colors.bg} onchange={(e) => back('color', e.currentTarget.value)} />
       </div>
       {#if page.background?.image}
         <label for="dim">{tr('How much to darken the picture')}</label>
@@ -87,11 +82,11 @@
     </details>
 
     <details name="page">
-      {@render head('fa-window-maximize', tr('Top bar'), own ? tr('Only of this page') : tr('The same on every page'))}
+      {@render head('fa-window-maximize', tr('Phone bar'), own ? tr('Only of this page') : tr('The same on every page'))}
       <div class="switches">
         <label><span><b>{tr('Different only on this page')}</b></span><input class="sw" type="checkbox" role="switch" checked={own} onchange={(e) => set('top_bar', e.currentTarget.checked ? { ...$state.snapshot(bar), mode: 'custom', show: true } : undefined)} /></label>
       </div>
-      <div class="chips" role="group" aria-label={tr('Top bar')}>
+      <div class="chips" role="group" aria-label={tr('Phone bar')}>
         {#each kinds as [kind, name] (kind)}
           <button aria-pressed={!!has(kind)} onclick={() => { const on = !has(kind); editBar((items) => [...items.filter((i) => i.type !== kind), ...(on ? [{ type: kind, label: true }] : [])]) }}>{name}</button>
         {/each}
@@ -100,8 +95,11 @@
         <div class="switches"><label><span><b>{tr('Seconds in the clock')}</b></span><input class="sw" type="checkbox" role="switch" checked={has('clock').secs ?? false} onchange={(e) => { const on = e.currentTarget.checked; editBar((items) => items.map((i) => (i.type === 'clock' ? { ...i, secs: on } : i))) }} /></label></div>
       {/if}
       {#if has('weather')}
+        {#if !pc.city && !has('weather').city}<City />
+        {:else}
         <label for="city">{tr('City for the weather')}</label>
-        <input id="city" value={has('weather').city ?? ''} onchange={(e) => { const city = e.currentTarget.value.trim(); editBar((items) => items.map((i) => (i.type === 'weather' ? { ...i, city } : i))) }} />
+        <input id="city" placeholder={pc.city} value={has('weather').city ?? ''} onchange={(e) => { const city = e.currentTarget.value.trim(); editBar((items) => items.map((i) => (i.type === 'weather' ? { ...i, city } : i))) }} />
+        {/if}
       {/if}
     </details>
 

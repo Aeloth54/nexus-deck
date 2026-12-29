@@ -49,6 +49,14 @@ pub fn valid(id: &str) -> bool {
     id.len() == 32 && id.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f'))
 }
 
+fn tidy(name: &str) -> String {
+    let name: String = name.chars().filter(|c| !c.is_control()).take(40).collect();
+    match name.trim() {
+        "" => tr!("Phone").into(),
+        name => name.into(),
+    }
+}
+
 fn sign(key: &str, text: &str) -> String {
     #[allow(clippy::expect_used)]
     let mut mac = Hmac::<Sha256>::new_from_slice(key.as_bytes()).expect("HMAC takes any key");
@@ -118,14 +126,10 @@ impl Phones {
     pub fn approve(&self, id: &str, name: &str) -> Result<String, String> {
         let key = new_key().map_err(|e| e.to_string())?;
         let since = SystemTime::now().duration_since(UNIX_EPOCH);
-        let name: String = name.chars().filter(|c| !c.is_control()).take(40).collect();
         let phone = Phone {
             id: id.into(),
             key: key.clone(),
-            name: match name.trim() {
-                "" => tr!("Phone").into(),
-                name => name.into(),
-            },
+            name: tidy(name),
             since: since.map_or(0, |d| d.as_secs()),
         };
         self.change(|s| {
@@ -133,6 +137,16 @@ impl Phones {
             s.phones.push(phone);
         })?;
         Ok(key)
+    }
+
+    /// The name the Studio gives it.
+    pub fn rename(&self, id: &str, name: &str) -> Result<(), String> {
+        let name = tidy(name);
+        self.change(|s| {
+            for phone in s.phones.iter_mut().filter(|p| p.id == id) {
+                phone.name.clone_from(&name);
+            }
+        })
     }
 
     /// `None`: all of them.
@@ -198,6 +212,9 @@ mod tests {
         );
         assert!(!phones.right(&a, "altro", &sign(&key, "ciao")));
         assert!(!phones.right(&a, "ciao", ""));
+        phones.rename(&a, " Studio ").unwrap();
+        assert_eq!(phones.list()[0].name, "Studio");
+        assert!(phones.right(&a, "ciao", &sign(&key, "ciao")));
         phones.forget(Some(&a)).unwrap();
         assert!(!phones.has(&a) && phones.has(&b));
         phones.forget(None).unwrap();

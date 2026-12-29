@@ -1,6 +1,7 @@
 <!-- Scenes: the PC as it was when they were saved, ready to come back with one click. -->
 <script lang="ts">
-  import { tr } from '../tr'
+  import { tick } from 'svelte'
+  import { locale, tr } from '../tr'
   import Icon from '../Icon.svelte'
   import { icons, wantIcon } from '../bar/host.svelte'
   import { pc, toast } from '../link.svelte'
@@ -8,19 +9,25 @@
   import { house, refresh } from './home.svelte'
   import IconPicker from './IconPicker.svelte'
   import { around, desk, read, title, type Monitor } from './monitors.svelte'
-  import { isBrowser, kept, type Scene, type Spot } from './scenes'
-  import { api, attempt, note, pageNames, type Step } from './store.svelte'
+  import { openMenu } from './context.svelte'
+  import { scenes } from './kept.svelte'
+  import ProgramPicker, { type Program } from './ProgramPicker.svelte'
+  import Reading from './Reading.svelte'
+  import { empty, isBrowser, kept, shifted, sized, type Scene, type Spot } from './scenes'
+  import { api, attempt, pageNames } from './store.svelte'
 
   read()
-  let scenes = $state<Scene[] | null>(null)
+  scenes.read()
   let chosen = $state('')
   let picked = $state<number | null>(null)
   let painting = $state(false)
   let homes = $state(false)
   let busy = $state(false)
-  api<{ scenes: Scene[] }>('scenes').then((now) => (scenes = now.scenes), () => {})
+  let adding = $state(false)
+  /** The row whose values are open. */
+  let values = $state('')
 
-  const scene = $derived(scenes?.find((s) => s.id === chosen) ?? scenes?.[0])
+  const scene = $derived(scenes.now?.find((s) => s.id === chosen) ?? scenes.now?.[0])
   const spot = $derived(picked === null ? undefined : scene?.windows[picked])
   const monitors = $derived(desk.now?.monitors ?? [])
   const box = $derived(around(monitors.map((m) => m.place)))
@@ -28,44 +35,47 @@
   $effect(() => scene?.windows.forEach((w) => wantIcon(w.path)))
   $effect(() => void (scene?.home && refresh()))
 
-  let last: Promise<unknown> = Promise.resolve()
-  /** One at a time, or an older one could arrive last. */
-  function save() {
-    const all = $state.snapshot(scenes!)
-    last = last.then(() => attempt(api('scenes', 'PUT', all)))
-    return last
-  }
-  const back = (all: Scene[]): Step => async () => {
-    const now = $state.snapshot(scenes!)
-    scenes = all
-    picked = null
-    await save()
-    return back(now)
-  }
+  const save = scenes.save
   async function look() {
     busy = true
     // What was written a moment ago is still on its way.
-    await last
+    await scenes.settled()
     const now = await attempt(api<Scene>('scenes/now'))
     busy = false
     return now
   }
-  async function add() {
-    const now = await look()
-    if (!now) return
-    const names = scenes!.map((s) => s.name)
-    let name = tr('New scene')
-    for (let n = 2; names.includes(name); n++) name = tr('New scene {0}', n)
-    scenes!.push({ ...now, id: crypto.randomUUID(), name, icon: 'fa-solid fa-clapperboard' })
-    chosen = scenes!.at(-1)!.id
+  function put(fresh: Scene) {
+    scenes.now!.push(fresh)
+    chosen = fresh.id
     picked = null
     save()
+  }
+  function free(name: string) {
+    const names = scenes.now!.map((s) => s.name)
+    if (!names.includes(name)) return name
+    for (let n = 2; ; n++) if (!names.includes(`${name} ${n}`)) return `${name} ${n}`
+  }
+  async function add() {
+    const now = await look()
+    if (now) put({ ...empty(free(tr('New scene'))), windows: now.windows, audio: now.audio, lights: now.lights, walls: now.walls })
+  }
+  const copy = (s: Scene) => put({ ...($state.snapshot(s) as Scene), id: crypto.randomUUID(), name: free(tr('{0} copy', s.name)), at: null, days: [], boot: false })
+  function context(e: MouseEvent, s: Scene) {
+    chosen = s.id
+    picked = null
+    openMenu(e, [
+      { icon: 'fa-solid fa-play', name: tr('Start#scene'), run: () => start(s.id) },
+      null,
+      { icon: 'fa-solid fa-pen', name: tr('Rename'), run: () => tick().then(() => document.querySelector<HTMLInputElement>('#sname')?.select()) },
+      { icon: 'fa-solid fa-clone', name: tr('Duplicate'), run: () => copy(s) },
+      null,
+      { icon: 'fa-solid fa-trash', name: tr('Delete'), bad: true, run: drop },
+    ])
   }
   /** What is switched off stays off, and each app keeps the sites chosen for it. */
   async function renew() {
     const now = await look()
     if (!now || !scene) return
-    note(back($state.snapshot(scenes!)))
     Object.assign(scene, kept($state.snapshot(scene) as Scene, now))
     picked = null
     save()
@@ -88,15 +98,13 @@
     save()
   }
   function drop() {
-    const all = $state.snapshot(scenes!)
-    note(back(all))
-    scenes = all.filter((s) => s.id !== scene!.id)
+    scenes.now = scenes.now!.filter((s) => s.id !== scene!.id)
     picked = null
     save()
     toast(tr('Scene removed: Ctrl+Z brings it back'))
   }
   const start = async (id: string) => {
-    await last
+    await scenes.settled()
     attempt(api('scenes/start', 'POST', { id }))
   }
 
@@ -140,6 +148,105 @@
   const tints = ['#7c8cf8', '#5cc8f0', '#e6bd6a', '#5fce86', '#c38df0', '#f08a7c', '#7fd6c2', '#f0a35c']
   const tint = (w: Spot) => tints[[...(w.exe || w.path)].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7) % tints.length]
 
+  // --- Moving them
+  let held: { at: number; x: number; y: number; w: number; h: number; size: boolean; part: Spot['part']; moved: boolean } | null = null
+  let dropped = false
+  let map = $state<HTMLElement>()
+  function grab(e: PointerEvent, at: number, size = false) {
+    if (e.button) return
+    e.stopPropagation()
+    const w = scene!.windows[at]
+    const screen = (e.currentTarget as Element).closest('.glass')!.getBoundingClientRect()
+    held = { at, x: e.clientX, y: e.clientY, w: screen.width, h: screen.height, size, part: [...area(w)] as Spot['part'], moved: false }
+  }
+  function drag(e: PointerEvent) {
+    if (!held) return
+    const [dx, dy] = [e.clientX - held.x, e.clientY - held.y]
+    if (!held.moved && Math.hypot(dx, dy) < 5) return
+    const w = scene!.windows[held.at]
+    held.moved = true
+    picked = held.at
+    // One as big as the screen gets smaller, or there would be nowhere to move it.
+    if (w.state === 'full' && !held.size) held.part = [near((held.x - glass(w).left) / held.w - 0.3), 0, 0.6, 0.6]
+    w.state = 'normal'
+    const to = held.size ? null : under(e)
+    if (to && to.id !== w.screen) {
+      const r = to.box
+      w.screen = to.id
+      Object.assign(held, { x: e.clientX, y: e.clientY, w: r.width, h: r.height, part: shifted([(e.clientX - r.left) / r.width - w.part[2] / 2, (e.clientY - r.top) / r.height - 0.05, w.part[2], w.part[3]], 0, 0) })
+      w.part = held.part
+      return
+    }
+    w.part = (held.size ? sized : shifted)(held.part, dx / held.w, dy / held.h, e.altKey)
+  }
+  const glasses = () => [...(map?.querySelectorAll<HTMLElement>('.glass') ?? [])]
+  const glass = (w: Spot) => (glasses().find((g) => g.dataset.id === w.screen) ?? glasses()[0]).getBoundingClientRect()
+  function under(e: PointerEvent) {
+    for (const g of glasses()) {
+      const box = g.getBoundingClientRect()
+      if (e.clientX >= box.left && e.clientX < box.right && e.clientY >= box.top && e.clientY < box.bottom) return { id: g.dataset.id!, box }
+    }
+  }
+  function letGo() {
+    if (held?.moved) {
+      save()
+      // The click of letting go doesn't choose anything.
+      dropped = true
+      setTimeout(() => (dropped = false))
+    }
+    held = null
+  }
+  function arrows(e: KeyboardEvent, at: number) {
+    const by = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]
+    const w = scene!.windows[at]
+    if (e.key === 'Delete') take(at)
+    else if (by && w.state === 'normal') {
+      w.part = (e.shiftKey ? sized : shifted)(w.part, by[0] / 20, by[1] / 20, true)
+      save()
+    } else return
+    e.preventDefault()
+  }
+  function windowMenu(e: MouseEvent, at: number) {
+    picked = null
+    choose(at)
+    const w = scene!.windows[at]
+    openMenu(e, [
+      ...shapes.filter(([s]) => s !== w.state).map(([state, name, icon]) => ({ icon, name, run: () => { w.state = state; save() } })),
+      null,
+      { icon: 'fa-solid fa-xmark', name: tr('Take it out of the scene'), keys: tr('Del'), bad: true, run: () => take(at) },
+    ])
+  }
+  const shapes = [['normal', tr('In its place'), 'fa-regular fa-window-restore'], ['full', tr('As big as the screen'), 'fa-regular fa-window-maximize'], ['away', tr('Minimized'), 'fa-regular fa-window-minimize']] as const
+  function take(at: number) {
+    picked = null
+    scene!.windows.splice(at, 1)
+    save()
+  }
+  function bring(p: Program) {
+    const screen = (monitors.find((m) => m.primary) ?? monitors[0])?.id ?? ''
+    // Each one a little further, or it would hide the one before.
+    const step = (scene!.windows.length % 5) * 0.06
+    scene!.windows.unshift({ path: p.path, exe: p.exe, name: p.name, title: '', screen, part: [0.1 + step, 0.1 + step, 0.55, 0.6], state: 'normal', open: [], fresh: false })
+    picked = null
+    choose(0)
+    save()
+  }
+
+  // --- When it starts by itself
+  const week = Array.from({ length: 7 }, (_, d) => new Date(2024, 0, 1 + d).toLocaleDateString(locale, { weekday: 'short' }))
+  function day(d: number) {
+    const it = scene!
+    const now = it.days.length ? it.days : [0, 1, 2, 3, 4, 5, 6]
+    const next = now.includes(d) ? now.filter((n) => n !== d) : [...now, d].sort()
+    // All of them is the same as none; and at least one stays.
+    if (next.length) it.days = next.length === 7 ? [] : next
+    save()
+  }
+  function boot(on: boolean) {
+    for (const s of scenes.now!) s.boot = on && s.id === scene!.id
+    save()
+  }
+
   // --- The chosen window
   let sites = $state(false)
   function choose(at: number) {
@@ -167,11 +274,12 @@
     const said = all.map(([id, v]) => `${nameOf(id)} ${v}%`).join(', ')
     return [output && tr('Plays on: {0}.', output[1]), said].filter(Boolean).join(' ')
   })
+  const screenOf = (id: string) => { const m = monitors.find((o) => o.id === id); return m ? title(m) : tr('Disconnected screen') }
   const lights = $derived.by(() => {
     const all = Object.entries(scene?.lights ?? {})
     if (!scene?.lights) return tr('The brightness stays as it is')
-    if (new Set(all.map(([, v]) => v)).size === 1) return tr('Brightness {0}%', all[0][1])
-    return all.map(([id, v]) => { const m = monitors.find((o) => o.id === id); return `${m ? title(m) : tr('Disconnected screen')} ${v}%` }).join(', ')
+    if (all.length && new Set(all.map(([, v]) => v)).size === 1) return tr('Brightness {0}%', all[0][1])
+    return all.map(([id, v]) => `${screenOf(id)} ${v}%`).join(', ')
   })
 </script>
 
@@ -182,14 +290,16 @@
 <section class="scenes">
   <header>
     <h1>{tr('Scenes')}</h1>
-    <button class="main" disabled={busy || !scenes} onclick={add}><i class="fa-solid fa-camera"></i> {tr('New: save how it is now')}</button>
+    <span class="new"><button disabled={!scenes.now} onclick={() => put(empty(free(tr('New scene'))))}><i class="fa-solid fa-plus"></i> {tr('New, empty')}</button>
+    <button class="main" disabled={busy || !scenes.now} onclick={add}><i class="fa-solid fa-camera"></i> {tr('New: save how it is now')}</button></span>
   </header>
-  {#if scenes && !scenes.length}
+  {#if !scenes.now}<Reading text={tr('Reading the scenes…')} why={scenes.why} again={scenes.read} />
+  {:else if !scenes.now.length}
     <p>{tr('Put windows, volume and brightness the way you like them for something, such as work or a movie, then save. One click brings everything back: open apps go to their place, the others are opened.')}</p>
-  {:else if scenes && scene}
+  {:else if scene}
     <div class="cards">
-      {#each scenes as s (s.id)}
-        <button class={['card', { now: s === scene }]} aria-pressed={s === scene} onclick={() => { chosen = s.id; picked = null }}>
+      {#each scenes.now as s (s.id)}
+        <button class={['card', { now: s === scene }]} aria-pressed={s === scene} onclick={() => { chosen = s.id; picked = null }} oncontextmenu={(e) => context(e, s)}>
           <span class="face"><Icon icon={s.icon || 'fa-solid fa-clapperboard'} /></span>
           <span><b>{s.name || tr('Without a name')}</b><small>{summary(s)}</small></span>
         </button>
@@ -199,20 +309,24 @@
     <article class="map">
       <div class="row">
         <button class="face" onclick={() => (painting = true)} aria-label={tr('Change the icon')} title={tr('Change the icon')}><Icon icon={scene.icon || 'fa-solid fa-clapperboard'} /></button>
-        <input bind:value={scene.name} onchange={save} maxlength="60" aria-label={tr('Name of the scene')} placeholder={tr('Name of the scene')} spellcheck="false" />
+        <input id="sname" bind:value={scene.name} onchange={save} maxlength="60" aria-label={tr('Name of the scene')} placeholder={tr('Name of the scene')} spellcheck="false" />
         <span class="grow"></span>
+        <button class="quiet" onclick={() => copy(scene)} aria-label={tr('Duplicate')} title={tr('Duplicate')}><i class="fa-solid fa-clone"></i></button>
         <button class="quiet" onclick={drop} aria-label={tr('Remove the scene')} title={tr('Remove the scene')}><i class="fa-solid fa-trash"></i></button>
+        <button onclick={() => (adding = true)}><i class="fa-solid fa-plus"></i> {tr('Add an app')}</button>
         <button disabled={busy} onclick={renew}><i class="fa-solid fa-camera"></i> {tr('Update to how it is now')}</button>
         <button class="main" onclick={() => start(scene.id)}><i class="fa-solid fa-play"></i> {tr('Start#scene')}</button>
       </div>
       {#if monitors.length}
-        <div class="desk" style:aspect-ratio="{box.w} / {box.h}" style:width="min(100%, 900px, {Math.round((250 * box.w) / box.h)}px)">
+        <div class="desk" bind:this={map} style:aspect-ratio="{box.w} / {box.h}" style:width="min(100%, 900px, {Math.round((250 * box.w) / box.h)}px)">
           {#each monitors as m (m.id)}
             <div class="screen" style="left:{((m.place.x - box.x) / box.w) * 100}%;top:{((m.place.y - box.y) / box.h) * 100}%;width:{(m.place.w / box.w) * 100}%;height:{(m.place.h / box.h) * 100}%">
-              <div>
+              <div class="glass" data-id={m.id}>
                 {#each onScreen(m).filter(({ at }) => !hidden.has(at)).reverse() as { w, at } (at)}
-                  <button class={['window', { now: picked === at }]} style="{place(w)};--tint:{tint(w)}" aria-pressed={picked === at} title={w.title || w.name} onclick={() => choose(at)}>
+                  <button class={['window', { now: picked === at }]} style="{place(w)};--tint:{tint(w)}" aria-pressed={picked === at} title={w.title || w.name} onclick={() => dropped || choose(at)} oncontextmenu={(e) => windowMenu(e, at)}
+                    onpointerdown={(e) => grab(e, at)} onkeydown={(e) => arrows(e, at)}>
                     {@render picture(w)}<span>{w.name}</span>
+                    {#if picked === at && w.state === 'normal'}<i class="grip" role="presentation" onpointerdown={(e) => grab(e, at, true)}></i>{/if}
                   </button>
                 {/each}
               </div>
@@ -225,20 +339,34 @@
         <div class="others">
           <small>{tr('Behind the others or minimized')}</small>
           {#each scene.windows as w, at (at)}
-            {#if hidden.has(at)}<button class={{ now: picked === at }} aria-pressed={picked === at} title={w.title} onclick={() => choose(at)}>{@render picture(w)}<span>{w.name}</span></button>{/if}
+            {#if hidden.has(at)}<button class={{ now: picked === at }} aria-pressed={picked === at} title={w.title} onclick={() => choose(at)} oncontextmenu={(e) => windowMenu(e, at)}>{@render picture(w)}<span>{w.name}</span></button>{/if}
           {/each}
         </div>
       {/if}
-      <p>{scene.windows.length ? tr('Click a window to choose what it opens, or to take it out of the scene.') : tr('This scene moves no windows.')}</p>
+      <p>{scene.windows.length ? tr('Drag the windows where you want them, or click one to choose what it opens.') : tr('This scene moves no windows. Add an app to give it a place.')}</p>
     </article>
 
     <div class="under">
       <article class="rows">
         {#snippet row(icon: string, name: string, text: string, on: boolean, change: (on: boolean) => void)}
-          <label><i class="fa-solid {icon}"></i><span><b>{name}</b><small>{text}</small></span><input type="checkbox" class="sw" checked={on} disabled={busy} onchange={(e) => { const it = e.currentTarget; change(it.checked); queueMicrotask(() => (it.checked = on)) }} /></label>
+          <label><i class="fa-solid {icon}"></i><span><b>{name}</b><small>{text}</small></span><input type="checkbox" class="sw" role="switch" checked={on} disabled={busy} onchange={(e) => { const it = e.currentTarget; change(it.checked); queueMicrotask(() => (it.checked = on)) }} /></label>
+        {/snippet}
+        {#snippet more(which: string)}
+          <div class="part"><button class="quiet" aria-expanded={values === which} onclick={() => (values = values === which ? '' : which)}>{values === which ? tr('Hide the values') : tr('Change the values')}</button></div>
+        {/snippet}
+        {#snippet level(all: Record<string, number>, id: string, name: string)}
+          <div class="part value"><span title={name}>{name}</span><input type="range" min="0" max="100" value={all[id]} aria-label={name} oninput={(e) => (all[id] = +e.currentTarget.value)} onchange={save} /><b>{all[id]}%</b><button class="quiet" onclick={() => { delete all[id]; save() }} aria-label={tr('Leave {0} as it is', name)} title={tr('Leave {0} as it is', name)}><i class="fa-solid fa-xmark"></i></button></div>
         {/snippet}
         {@render row('fa-volume-high', 'Audio', sound, !!scene.audio, (on) => toggle('audio', on))}
+        {#if scene.audio}
+          {@render more('audio')}
+          {#if values === 'audio'}{#each Object.keys(scene.audio.levels).sort((a, b) => +(b === 'master') - +(a === 'master') || +a.startsWith('app:') - +b.startsWith('app:')) as id (id)}{@render level(scene.audio.levels, id, nameOf(id))}{/each}{/if}
+        {/if}
         {@render row('fa-sun', tr('Screens'), lights, !!scene.lights, (on) => toggle('lights', on))}
+        {#if scene.lights}
+          {@render more('lights')}
+          {#if values === 'lights'}{#each Object.keys(scene.lights) as id (id)}{@render level(scene.lights, id, screenOf(id))}{/each}{/if}
+        {/if}
         {@render row('fa-image', tr('Wallpapers'), scene.walls ? tr('Group {0}', groups.find((g) => g.id === scene.walls)?.name ?? tr('that no longer exists')) : tr('They stay as they are'), !!scene.walls, (on) => toggle('walls', on))}
         {#if scene.walls && groups.length > 1}
           <div class="part"><select bind:value={scene.walls} onchange={save} aria-label={tr('Wallpapers')}>{#each groups as g (g.id)}<option value={g.id}>{g.name}</option>{/each}</select></div>
@@ -249,6 +377,14 @@
         {/if}
         {@render row('fa-house', tr('Home'), scene.home ? (house.list.find((e) => e.id === scene.home)?.name ?? scene.home) : tr('A scene or a script of Home Assistant'), !!scene.home, (on) => toggle('home', on))}
         {@render row('fa-window-minimize', tr('Hide the other windows'), tr('Those that aren’t in the scene are minimized, not closed'), scene.alone, (on) => { scene.alone = on; save() })}
+        {@render row('fa-clock', tr('At a time'), scene.at ? tr('It starts by itself, if the PC is on') : tr('It starts only when you ask'), !!scene.at, (on) => { scene.at = on ? '20:00' : null; save() })}
+        {#if scene.at}
+          <div class="part days">
+            <input type="time" required value={scene.at} aria-label={tr('Time')} onchange={(e) => { if (e.currentTarget.value) { scene.at = e.currentTarget.value; save() } }} />
+            {#each week as name, d (d)}<button aria-pressed={!scene.days.length || scene.days.includes(d)} onclick={() => day(d)}>{name}</button>{/each}
+          </div>
+        {/if}
+        {@render row('fa-power-off', tr('When the PC is turned on'), tr('Right after you sign in to Windows. Only one scene does it'), scene.boot, boot)}
       </article>
 
       {#if spot}
@@ -271,13 +407,15 @@
             <span>{tr('What it opens')}</span>
             <button onclick={folder}>{spot.open[0] ?? tr('Choose a folder…')}</button>
           {/if}
+          <span>{tr('How it is')}</span>
+          <select value={spot.state} onchange={(e) => { spot.state = e.currentTarget.value as Spot['state']; save() }} aria-label={tr('How it is')}>{#each shapes as [state, name] (state)}<option value={state}>{name}</option>{/each}</select>
           <span>{tr('If it’s already open')}</span>
           <div class="tabs">
             <button aria-pressed={!spot.fresh} onclick={() => { spot.fresh = false; save() }}>{tr('Moves it')}</button>
             <button aria-pressed={spot.fresh} onclick={() => { spot.fresh = true; save() }}>{tr('Opens another one')}</button>
           </div>
           {#if sites && spot.open.length && !spot.fresh}<small>{tr('The sites are opened only when the browser is closed.')}</small>{/if}
-          <button class="quiet bad" onclick={() => { const at = picked!; picked = null; scene.windows.splice(at, 1); save() }}>{tr('Take it out of the scene')}</button>
+          <button class="quiet bad" onclick={() => take(picked!)}>{tr('Take it out of the scene')}</button>
         </article>
       {/if}
     </div>
@@ -285,9 +423,22 @@
 </section>
 
 {#if painting && scene}<IconPicker value={scene.icon} onpick={(icon) => { scene.icon = icon; save() }} onclose={() => (painting = false)} />{/if}
+{#if adding && scene}<ProgramPicker onpick={bring} onclose={() => (adding = false)} />{/if}
 {#if homes && scene}<HomePicker only={/^(scene|script)\./} onpick={(e) => { scene.home = e.id; save() }} onclose={() => (homes = false)} />{/if}
 
+<!-- Not on the window itself: going to another screen it's drawn again. -->
+<svelte:window onfocus={scenes.read} onpointermove={drag} onpointerup={letGo} onpointercancel={letGo} />
+
 <style>
+  .new { display: flex; gap: 8px; }
+  .grip { position: absolute; right: 0; bottom: 0; width: 14px; height: 14px; cursor: nwse-resize; touch-action: none; background: linear-gradient(135deg, transparent 50%, var(--gold) 50%); }
+  .window { touch-action: none; }
+  .rows .value { display: grid; grid-template-columns: 150px minmax(0, 1fr) 44px 34px; align-items: center; gap: 12px; }
+  .value span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+  .value b { text-align: right; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .days { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .days input { width: 110px; margin-right: 8px; }
+  .days button { height: 32px; padding: 0 10px; font-size: 13px; }
   .cards, .under { width: 100%; max-width: var(--wide); }
   .under article { background: var(--s1); border-radius: var(--r); }
   .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
@@ -304,7 +455,7 @@
   .map p { font-size: 13px; }
   .desk { position: relative; margin-bottom: 20px; }
   .screen { position: absolute; padding: 0 3px; }
-  .screen > div { position: relative; width: 100%; height: 100%; overflow: hidden; border-radius: 7px; background: var(--s2); border: 4px solid var(--s3); }
+  .screen > .glass { position: relative; width: 100%; height: 100%; overflow: hidden; border-radius: 7px; background: var(--s2); border: 4px solid var(--s3); }
   .screen > small { display: block; margin-top: 4px; text-align: center; font-size: 12px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   button.window { position: absolute; height: auto; padding: 4px; display: grid; place-content: center; justify-items: center; gap: 5px; overflow: hidden; border-radius: 5px; font-size: 12px; background: color-mix(in srgb, var(--tint) 28%, var(--s1)); border: 1px solid var(--s2); border-top: 3px solid var(--tint); }
   button.window:hover { background: color-mix(in srgb, var(--tint) 42%, var(--s1)); }

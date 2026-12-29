@@ -1,5 +1,6 @@
 // Screens and wallpapers, as Nexus keeps them on the PC.
-import { api, attempt } from './store.svelte'
+import { toast } from '../link.svelte'
+import { api, note, type Step } from './store.svelte'
 import { merge } from './merge'
 
 export interface Place { x: number; y: number; w: number; h: number }
@@ -24,29 +25,67 @@ interface Now {
   error: string | null
 }
 
-export const desk = $state({ now: null as Now | null })
+export const desk = $state({ now: null as Now | null, why: '' })
 // While editing, what comes from the PC must not overwrite.
 let busy = 0
 /** The settings on the PC this edit started from. */
 let base = { text: '{}', revision: '' }
+/** The last ones sent. */
+let last = ''
 function known(now: Now) {
   base = { text: JSON.stringify(now.settings), revision: now.revision }
+  last = base.text
   desk.now = now
 }
 export async function read() {
   if (busy) return
-  const fresh = await api<Now>('screens').catch(() => null)
-  if (fresh && !busy) known(fresh)
+  try {
+    const fresh = await api<Now>('screens')
+    if (!busy) known(fresh)
+    desk.why = ''
+  } catch (e) {
+    desk.why = (e as Error).message
+  }
 }
 export const hold = () => void busy++
 export const release = () => void busy--
 let turn: Promise<unknown> = Promise.resolve()
 export async function save() {
+  const [before, after] = [last, JSON.stringify(desk.now!.settings)]
+  if (before === after) return
+  last = after
+  const forget = note(back(before, after))
   hold()
   // One at a time: each starts from what the previous one left.
-  await (turn = turn.then(() => attempt(push())))
+  await (turn = turn.then(push).catch((e: Error) => {
+    forget()
+    toast(e.message)
+    if (last !== after) return
+    last = base.text
+    desk.now!.settings = JSON.parse(base.text)
+  }))
   release()
   setTimeout(read, 300)
+}
+/** Only that change is undone: the phone may have switched group since. */
+const back = (from: string, to: string): Step => async () => {
+  await turn
+  hold()
+  try {
+    const fresh = await api<Now>('screens')
+    const was = JSON.stringify(fresh.settings)
+    const next = merge(JSON.parse(to), JSON.parse(from), fresh.settings)
+    known(fresh)
+    desk.now!.settings = next
+    await push()
+    last = base.text
+    const walls = JSON.stringify([next.sets, next.active]) !== JSON.stringify([JSON.parse(was).sets, JSON.parse(was).active])
+    location.hash = walls ? 'screens' : 'screens/arrangement'
+    return back(was, base.text)
+  } finally {
+    release()
+    setTimeout(read, 300)
+  }
 }
 async function push() {
   for (let tries = 3; ; tries--) {

@@ -1,10 +1,15 @@
 <!-- The desktop of each screen, small: the widgets are added and moved here. -->
 <script lang="ts">
+  import { forWidgets } from '../theme.svelte'
   import { tr } from '../tr'
-  import { align, boxOf, free, move, partOf, resize, SIZES, STEP, type Box, type Guide, type Kind, type Widget as Item } from '../widgets/widgets'
+  import { align, boxOf, free, move, partOf, resize, SIZES, STEP, twin, type Box, type Guide, type Kind, type Widget as Item } from '../widgets/widgets'
   import { full, paint, type Look } from '../widgets/look'
   import Widget from '../widgets/Widget.svelte'
+  import City from './City.svelte'
+  import { openMenu } from './context.svelte'
   import Looks from './Looks.svelte'
+  import { place } from './place.svelte'
+  import Reading from './Reading.svelte'
   import { api, attempt, note, type Step } from './store.svelte'
 
   interface Monitor { id: string; name: string; primary: boolean; place: { x: number; y: number }; w: number; h: number }
@@ -16,6 +21,8 @@
     ['stats', tr('CPU, GPU and RAM'), 'fa-gauge-high'],
     ['agenda', tr('Appointments'), 'fa-calendar'],
     ['lyrics', tr('Lyrics'), 'fa-align-center'],
+    ['weather', tr('Weather'), 'fa-cloud-sun'],
+    ['media', tr('Music'), 'fa-compact-disc'],
   ]
   const nameOf = (kind: Kind) => kinds.find(([k]) => k === kind)![1]
 
@@ -37,10 +44,12 @@
   let held = $state.raw<{ id: string; x: number; y: number; size: boolean; from: Item; before: string } | null>(null)
   /** How the widgets were before the look being chosen now; empty if none is. */
   let trying = $state('')
+  let why = $state('')
   async function read() {
     if (saving || held || trying) return
-    const now = await api<{ widgets: Item[]; monitors: Monitor[] }>('widgets').catch(() => null)
+    const now = await api<{ widgets: Item[]; monitors: Monitor[] }>('widgets').catch((e: Error) => void (why = e.message))
     if (!now || saving || held || trying) return
+    why = ''
     widgets = now.widgets
     monitors = now.monitors.sort((a, b) => a.place.x - b.place.x || a.place.y - b.place.y)
   }
@@ -79,6 +88,29 @@
     change(() => widgets.push({ id, kind, screen: screen!.id, ...partOf(free(SIZES[kind].start, here.map((w) => boxOf(w, screen!)), screen!), screen!), look: {}, text: '' }))
     picked = id
   }
+  // The menu on the desktop brings here, to one of them.
+  $effect(() => {
+    const wanted = place.page === 'widgets' && place.part ? widgets.find((w) => w.id === place.part) : undefined
+    if (!wanted) return
+    ;[at, picked] = [wanted.screen, wanted.id]
+    place.part = ''
+    history.replaceState(null, '', '#widgets')
+  })
+  function copy(w: Item) {
+    const id = crypto.randomUUID()
+    change(() => widgets.push(twin($state.snapshot(w) as Item, id, widgets, screen!)))
+    picked = id
+  }
+  function context(e: MouseEvent, w: Item) {
+    picked = w.id
+    openMenu(e, [
+      { icon: 'fa-solid fa-clone', name: tr('Duplicate'), keys: 'Ctrl+D', run: () => copy(w) },
+      { icon: 'fa-solid fa-paint-roller', name: tr('All the widgets like this'), run: () => everywhere(w) },
+      ...monitors.filter((m) => m.id !== w.screen).map((m) => ({ icon: 'fa-solid fa-display', name: tr('Move to {0}', title(m)), run: () => send(w, m.id) })),
+      null,
+      { icon: 'fa-solid fa-trash', name: tr('Remove'), keys: tr('Del'), bad: true, run: () => remove(w.id) },
+    ])
+  }
   const remove = (id: string) => change(() => (widgets = widgets.filter((w) => w.id !== id)))
   function dress(w: Item, some: Partial<Look> | null, done: boolean) {
     trying ||= JSON.stringify(widgets)
@@ -90,7 +122,7 @@
     trying = ''
     if (before) save(before)
   }
-  const everywhere = (from: Item) => change(() => widgets.forEach((w) => w.id !== from.id && (w.look = { ...w.look, ...paint(full(from)) })))
+  const everywhere = (from: Item) => change(() => widgets.forEach((w) => w.id !== from.id && (w.look = { ...w.look, ...paint(full(from, forWidgets())) })))
   /** On another screen it keeps its size, not its part of the screen. */
   function send(w: Item, to: string) {
     const next = monitors.find((m) => m.id === to)!
@@ -149,6 +181,7 @@
     const by = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]
     if (by) change(() => Object.assign(w, shift(w, e.shiftKey, by[0] * STEP, by[1] * STEP)))
     else if (e.key === 'Delete') remove(w.id)
+    else if (e.ctrlKey && e.key === 'd') copy(w)
     else return
     e.preventDefault()
   }
@@ -160,7 +193,7 @@
 
 <section>
   <header><h1>{tr('Widgets')}</h1></header>
-  <p>{tr('They stay on the desktop, above the wallpaper and below the icons. Drag them where you want them; the corner changes their size. They align with the screen and with each other: hold Alt to place them freely.')}</p>
+  <p>{tr('They stay on the desktop, above the wallpaper and below the icons. Drag them where you want them; the corner changes their size. They align with the screen and with each other: hold Alt to place them freely. On the desktop, a right click on one opens its menu.')}</p>
   {#if screen}
   <div class="page"><div class="left">
     {#if monitors.length > 1}
@@ -179,7 +212,7 @@
             {const box = $derived(boxOf(w, screen))}
             <div class={['item', { picked: picked === w.id }]} style:left="{box.x}px" style:top="{box.y}px" style:width="{box.w}px" style:height="{box.h}px" style:--line="{2 / scale}px" style:--grip="{16 / scale}px">
               <div class="look" inert><Widget widget={w} sample /></div>
-              <button class="cover" aria-label={nameOf(w.kind)} aria-pressed={picked === w.id} onpointerdown={(e) => down(e, w, false)} onpointermove={drag} onpointerup={drop} onpointercancel={drop} onfocus={() => (picked = w.id)} onkeydown={(e) => key(e, w)}></button>
+              <button class="cover" aria-label={nameOf(w.kind)} aria-pressed={picked === w.id} oncontextmenu={(e) => context(e, w)} onpointerdown={(e) => down(e, w, false)} onpointermove={drag} onpointerup={drop} onpointercancel={drop} onfocus={() => (picked = w.id)} onkeydown={(e) => key(e, w)}></button>
               {#if picked === w.id}<span class="grip" onpointerdown={(e) => down(e, w, true)} onpointermove={drag} onpointerup={drop} onpointercancel={drop}></span>{/if}
             </div>
           {/each}
@@ -202,7 +235,7 @@
   </div>
   <aside class="fields" onfocusout={settle}>
     {#if chosen}
-      <div class="row"><h2 class="grow">{nameOf(chosen.kind)}</h2><button class="bad" title={tr('Remove')} aria-label={tr('Remove')} onclick={() => remove(chosen.id)}><i class="fa-solid fa-trash"></i></button></div>
+      <div class="row"><h2 class="grow">{nameOf(chosen.kind)}</h2><button title={tr('Duplicate')} aria-label={tr('Duplicate')} onclick={() => copy(chosen)}><i class="fa-solid fa-clone"></i></button><button class="bad" title={tr('Remove')} aria-label={tr('Remove')} onclick={() => remove(chosen.id)}><i class="fa-solid fa-trash"></i></button></div>
       {#if monitors.length > 1}
         <select aria-label={tr('Screen')} value={chosen.screen} onchange={(e) => send(chosen, e.currentTarget.value)}>
           {#each monitors as m (m.id)}<option value={m.id}>{title(m)}</option>{/each}
@@ -211,10 +244,11 @@
       <div class="places" role="group" aria-label={tr('Place on the screen')}>
         {#each places as [axis, part, name, icon] (icon)}<button title={name} aria-label={name} onclick={() => putAt(chosen, axis, part)}><i class="fa-solid {icon}"></i></button>{/each}
       </div>
+      {#if chosen.kind === 'weather'}<City />{/if}
       <Looks widget={chosen} onset={(some, done) => dress(chosen, some, done)} onall={() => everywhere(chosen)} />
     {:else}<p>{tr('Choose a widget to change its look: font, colors, background and more.')}</p>{/if}
   </aside></div>
-  {:else}<p role="status">{tr('Reading the screens…')}</p>{/if}
+  {:else}<Reading text={tr('Reading the screens…')} {why} again={read} />{/if}
 </section>
 
 <style>

@@ -1,5 +1,6 @@
 //! Takes a color from the screen: a lens follows the mouse, a click copies the code of the point.
 
+use crate::paint::{self, Part};
 use std::cell::Cell;
 use std::sync::Once;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -185,7 +186,8 @@ unsafe fn follow(lens: HWND) -> Option<COLORREF> {
             );
             let _ = DeleteObject(brush.into());
         }
-        fill(area(0, LENS, LENS, LENS + FOOT), 0x001F_1714);
+        let back = paint::of(Part::Back);
+        fill(area(0, LENS, LENS, LENS + FOOT), paint::reversed(back).0);
         fill(area(10, LENS + 9, 26, LENS + 25), color.0);
         let font = CreateFontW(
             17,
@@ -205,7 +207,7 @@ unsafe fn follow(lens: HWND) -> Option<COLORREF> {
         );
         let old = SelectObject(page, font.into());
         SetBkMode(page, TRANSPARENT);
-        SetTextColor(page, COLORREF(0x00F2_EDEA));
+        SetTextColor(page, paint::reversed(paint::text_on(back)));
         let text: Vec<u16> = code(color).encode_utf16().collect();
         let _ = TextOutW(page, 36, LENS + 8, &text);
         SelectObject(page, old);
@@ -213,7 +215,7 @@ unsafe fn follow(lens: HWND) -> Option<COLORREF> {
 
         let how = SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW;
         // Or on its own color the lens would have no edge.
-        let gray = CreateSolidBrush(COLORREF(0x0059_4F49));
+        let gray = CreateSolidBrush(paint::reversed(paint::of(Part::Zone)));
         let (w, h) = (LENS + 1, LENS + FOOT + 1);
         let edge = CreateRoundRectRgn(0, 0, w, h, 16, 16);
         let _ = FrameRgn(page, edge, gray, 2, 2);

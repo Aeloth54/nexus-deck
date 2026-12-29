@@ -1,6 +1,6 @@
 //! Settings of the new Nexus, in a file of its own: the Python app's `config.json` isn't touched.
 
-use crate::{Bar, Config, ConfigError, Ready, Scene, Screens, Widget};
+use crate::{Bar, Config, ConfigError, Ready, Scene, Screens, Themes, Widget};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::BTreeSet;
@@ -25,6 +25,9 @@ pub struct Settings {
     /// Use the Pico's faders: only one program at a time can.
     #[serde(default)]
     pub use_faders: bool,
+    /// The board is mounted the other way round: the first fader is the last one of the Pico.
+    #[serde(default)]
+    pub faders_flipped: bool,
     /// Installs new versions by itself, when nobody is using the PC.
     #[serde(default = "yes")]
     pub auto_update: bool,
@@ -43,6 +46,8 @@ pub struct Settings {
     /// The deck goes dark when Windows turns the screens off.
     #[serde(default)]
     pub deck_rests: bool,
+    #[serde(default)]
+    pub theme: Themes,
     /// The deck takes the colors of the music.
     #[serde(default)]
     pub tint: bool,
@@ -162,12 +167,14 @@ impl Settings {
             faders,
             lan: false,
             use_faders: false,
+            faders_flipped: false,
             language: None,
             screens: Screens::default(),
             bar: Bar::default(),
             widgets: Vec::new(),
             awake: None,
             deck_rests: false,
+            theme: Themes::default(),
             tint: false,
             share: false,
             hours: false,

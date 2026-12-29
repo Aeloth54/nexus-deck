@@ -11,3 +11,13 @@ export const pages: [string, string][] = [
   ['dateandtime', tr('Date and time')], ['regionlanguage', tr('Language and region')], ['gaming-gamemode', tr('Game mode')],
   ['privacy-microphone', tr('Microphone permissions')], ['privacy-webcam', tr('Camera permissions')], ['windowsupdate', tr('Windows Update')], ['about', tr('About this PC')],
 ]
+
+/** The pages of the Studio, with other words they may be looked for with after the slash. */
+export const studio: [string, string][] = [
+  ['pages', tr('Pages of the deck/buttons tiles')], ['phone', tr('Phone/deck connect QR touchpad')], ['bar', tr('Bar/taskbar start menu')],
+  ['bar/windows', tr('Places for the windows/snap')], ['widgets', tr('Widgets/desktop')], ['screens', tr('Wallpapers/screens background')],
+  ['screens/arrangement', tr('Arrangement of the screens/mouse monitors')], ['audio', tr('Audio/volumes groups output')], ['audio/fader', tr('Faders/mixer')],
+  ['scenes', tr('Scenes')], ['tools', tr('Shortcuts/tools keys')], ['tools/texts', tr('Ready texts/snippets')], ['games', tr('Games and apps/profiles time')],
+  ['themes', tr('Themes of Nexus/colors dark light black')],
+  ['links', tr('Connections/Home Assistant Spotify OBS calendar AI')], ['system', tr('Nexus settings/backups updates language')],
+]

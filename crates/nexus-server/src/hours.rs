@@ -104,6 +104,23 @@ impl Book {
         }
     }
 
+    fn forget(&mut self, gone: &Gone) {
+        match (&gone.exe, &gone.day) {
+            (None, None) => *self = Self::default(),
+            (None, Some(day)) => drop(self.days.remove(day)),
+            (Some(exe), day) => {
+                let on = |d: &String| day.as_ref().is_none_or(|day| day == d);
+                for (_, apps) in self.days.iter_mut().filter(|(d, _)| on(d)) {
+                    apps.remove(exe);
+                }
+                self.days.retain(|_, apps| !apps.is_empty());
+                if day.is_none() {
+                    self.apps.remove(exe);
+                }
+            }
+        }
+    }
+
     fn today(&self, day: &str) -> Today {
         let empty = BTreeMap::new();
         let apps = self.days.get(day).unwrap_or(&empty);
@@ -216,8 +233,15 @@ pub(crate) async fn set(State(app): Shared, Json(On { on }): Json<On>) -> Answer
     Ok(Json(json!({})))
 }
 
-pub(crate) async fn clear(State(app): Shared) -> Answer {
-    *app.hours.book() = Book::default();
+/// Without either, everything.
+#[derive(Deserialize)]
+pub(crate) struct Gone {
+    exe: Option<String>,
+    day: Option<String>,
+}
+
+pub(crate) async fn clear(State(app): Shared, Query(gone): Query<Gone>) -> Answer {
+    app.hours.book().forget(&gone);
     app.hours.write();
     let day = front::today();
     let on = app.desk.settings().borrow().hours;
@@ -265,5 +289,14 @@ mod tests {
         let today = book.today(day);
         assert_eq!(today.minutes, 62);
         assert_eq!(today.top, [("App B".to_owned(), 60), ("a.exe".into(), 2)]);
+        let gone = |exe: Option<&str>, day: Option<&str>| Gone {
+            exe: exe.map(Into::into),
+            day: day.map(Into::into),
+        };
+        book.forget(&gone(Some("b.exe"), None));
+        assert_eq!(book.today(day).minutes, 2);
+        assert!(!book.apps.contains_key("b.exe") && book.days.len() > 1);
+        book.forget(&gone(None, Some(day)));
+        assert!(!book.days.contains_key(day));
     }
 }

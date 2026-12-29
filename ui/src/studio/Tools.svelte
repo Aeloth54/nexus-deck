@@ -1,34 +1,49 @@
 <!-- The shortcuts of the bar, all here, and the texts written with a short word. -->
 <script lang="ts">
+  import { tick } from 'svelte'
   import { tr } from '../tr'
   import { toast } from '../link.svelte'
   import { edited, read, save as keep } from './bar.svelte'
+  import { openMenu, writable } from './context.svelte'
+  import { texts } from './kept.svelte'
+  import { parts } from './place.svelte'
+  import Reading from './Reading.svelte'
   import { api, attempt } from './store.svelte'
 
-  interface Ready { key: string; text: string }
-  let texts = $state<Ready[] | null>(null)
-  api<Ready[]>('texts').then((all) => (texts = all), () => {})
-
-  /** One still to be filled is kept here, but not saved. */
-  const whole = (t: Ready) => !!t.key.trim() && !!t.text
-  async function save() {
-    const sent = texts!.filter(whole)
-    const saved = await attempt(api<Ready[]>('texts', 'PUT', sent))
-    if (!saved) return
-    // Only the words change, or whoever is already in the next field would lose their place.
-    if (saved.length === sent.length) sent.forEach((t, i) => (t.key = saved[i].key))
-    else toast(tr('Two texts have the same short word: only the first one works'))
+  texts.read()
+  const all = $derived(texts.now)
+  const save = texts.save
+  let query = $state('')
+  /** With their place in the list: it's what is changed. */
+  const shown = $derived((all ?? []).map((t, at) => ({ t, at })).filter(({ t }) => `${t.key} ${t.text}`.toLowerCase().includes(query.trim().toLowerCase())))
+  async function add() {
+    query = ''
+    all!.push({ key: '', text: '' })
+    await tick()
+    document.querySelector<HTMLInputElement>('.text:last-child input')?.focus()
   }
-  function add(key = '', text = '') {
-    texts!.push({ key, text })
+  /** The short word is left to be chosen: two can't have the same. */
+  function twin(at: number) {
+    query = ''
+    all!.splice(at + 1, 0, { key: '', text: all![at].text })
   }
   function drop(at: number) {
-    texts!.splice(at, 1)
+    all!.splice(at, 1)
     save()
+  }
+  function menu(e: MouseEvent, at: number) {
+    if (writable(e.target)) return
+    const { text } = all![at]
+    openMenu(e, [
+      { icon: 'fa-solid fa-copy', name: tr('Copy the text'), off: !text, run: () => navigator.clipboard.writeText(text).then(() => toast(tr('Copied')), () => toast(tr('Can’t copy'))) },
+      { icon: 'fa-solid fa-clone', name: tr('Duplicate'), run: () => twin(at) },
+      null,
+      { icon: 'fa-solid fa-trash', name: tr('Delete'), bad: true, run: () => drop(at) },
+    ])
   }
 
   const tabs = [['keys', tr('Shortcuts')], ['texts', tr('Ready texts')]] as const
-  let tab = $state<(typeof tabs)[number][0]>('keys')
+  const tab = parts('tools', ['keys', 'texts'])
   const bar = $derived(edited.bar)
   read()
   let busy = $state(false)
@@ -53,10 +68,10 @@
 <section>
   <header><h1>{tr('Tools')}</h1></header>
   <div class="tabs">
-    {#each tabs as [id, name] (id)}<button aria-pressed={tab === id} onclick={() => (tab = id)}>{name}</button>{/each}
+    {#each tabs as [id, name] (id)}<button aria-pressed={tab.now === id} onclick={() => (tab.now = id)}>{name}</button>{/each}
   </div>
-  {#if tab === 'keys'}
-    {#if !bar}<p role="status">{tr('Reading…')}</p>
+  {#if tab.now === 'keys'}
+    {#if !bar}<Reading why={edited.why} again={read} />
     {:else}
       {#if !bar.on}<div class="row"><p>{tr('These keys work while the Nexus bar is on.')}</p><button onclick={() => (location.hash = 'bar')}>{tr('Open Bar')}</button></div>{/if}
       <h2>{tr('From the screen')}</h2>
@@ -80,27 +95,29 @@
     {/if}
   {:else}
   <p>{tr('Write the short word in any app and the text takes its place. The search of the bar finds them too. Don’t put passwords here.')}</p>
-  {#if texts}
-    {#if texts.length}
+  {#if all}
+    {#if all.length > 10}<input class="find" type="search" bind:value={query} placeholder={tr('Search a text')} aria-label={tr('Search a text')} />{/if}
+    {#if shown.length}
       <article class="rows">
-        {#each texts as t, at (at)}
-          <div class="text">
-            <input bind:value={t.key} onchange={save} maxlength="32" placeholder=";mail" aria-label={tr('Short word')} spellcheck="false" />
-            <textarea bind:value={t.text} onchange={save} rows={Math.min(6, t.text.split('\n').length)} maxlength="20000" placeholder={tr('The whole text')} aria-label={tr('The whole text')}></textarea>
+        {#each shown as { t, at } (at)}
+          <!-- svelte-ignore a11y_no_static_element_interactions -->
+          <div class="text" oncontextmenu={(e) => menu(e, at)}>
+            <input bind:value={texts.now![at].key} onchange={save} maxlength="32" placeholder=";mail" aria-label={tr('Short word')} spellcheck="false" />
+            <textarea bind:value={texts.now![at].text} onchange={save} rows={Math.min(6, t.text.split('\n').length)} maxlength="20000" placeholder={tr('The whole text')} aria-label={tr('The whole text')}></textarea>
             <button class="quiet" onclick={() => drop(at)} aria-label={tr('Remove {0}', t.key)} title={tr('Remove {0}', t.key)}><i class="fa-solid fa-xmark"></i></button>
           </div>
         {/each}
       </article>
-    {/if}
-    <button onclick={() => add()}><i class="fa-solid fa-plus"></i> {tr('Add a text')}</button>
-  {/if}
+    {:else}<p>{all.length ? tr('Nothing with this name.') : tr('No ready texts yet. The first could be your address, with a word such as ;home.')}</p>{/if}
+    <button onclick={add}><i class="fa-solid fa-plus"></i> {tr('Add a text')}</button>
+  {:else}<Reading why={texts.why} again={texts.read} />{/if}
   {/if}
 </section>
 
 <style>
   .keys { display: flex; gap: 4px; justify-content: flex-end; min-width: 132px; }
   kbd { padding: 3px 8px; border: 1px solid var(--s3); border-radius: 6px; background: var(--s2); font: inherit; font-size: 12px; font-weight: 600; }
-  .sw:disabled { opacity: 0.4; cursor: default; }
+  .find { width: min(100%, 320px); }
   .text { display: flex; align-items: flex-start; gap: 10px; padding: 12px 18px; }
   .text input { width: 130px; flex: none; }
   .text textarea { flex: 1; min-width: 0; min-height: 34px; line-height: 18px; }

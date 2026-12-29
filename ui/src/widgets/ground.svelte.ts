@@ -25,6 +25,9 @@ export function waves(list: object[]) {
 /** Above everything on the desktop, with the keyboard. */
 export const lift = () => void ask('ground_lift')
 
+/** The Studio, on the look of that widget. */
+export const dress = (id: string) => void ask('ground_studio', { id })
+
 export type Wave = 'sound' | 'voice'
 type Draw = (bars: number[]) => void
 /** Not state: 30 times a second, only the canvases have to know. */

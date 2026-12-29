@@ -42,6 +42,8 @@ class Studio {
   saving = $state<'saved' | 'waiting' | 'failed'>('saved')
   undo = $state(0)
   redo = $state(0)
+  /** Why the pages couldn't be read. */
+  why = $state('')
 
   /** The selected item, when there is only one. */
   get selected() {
@@ -87,6 +89,7 @@ export async function attempt<T>(work: Promise<T>): Promise<T | undefined> {
 }
 
 export async function load() {
+  studio.why = ''
   const now = await api<{ config: Config; revision: string; views: Page[] }>('config')
   revision = now.revision
   base = last = JSON.stringify(now.config)
@@ -128,10 +131,20 @@ function fresh() {
   count()
 }
 
-/** To call after a change to something else that can be undone. */
+/** To call after a change to something else that can be undone. Gives what takes the step away, if it couldn't be saved. */
 export function note(step: Step) {
   done.push(step)
   fresh()
+  return () => {
+    done = done.filter((s) => s !== step)
+    count()
+  }
+}
+/** Everything was put back as it was in a copy: undoing would write the old things over it. */
+export function forget() {
+  done = []
+  undone = []
+  count()
 }
 
 /** To call after every change to `studio.config`. */
@@ -252,6 +265,15 @@ export function free(x: number, y: number, w: number, h: number, except?: number
   const g = grid()
   if (!g || x < 0 || y < 0 || x + w > g.cols || y + h > g.rows) return false
   return !g.buttons.some((b, i) => b && i !== except && x < b.x + (b.w || 1) && b.x < x + w && y < b.y + (b.h || 1) && b.y < y + h)
+}
+
+/** The rows or columns of a grid: a smaller one must not hide items. */
+export function size(g: RawGrid, key: 'rows' | 'cols', wanted: number, most: number) {
+  const [at, span] = key === 'rows' ? (['y', 'h'] as const) : (['x', 'w'] as const)
+  const need = Math.max(1, ...g.buttons.filter((b) => b).map((b) => b![at] + (b![span] || 1)))
+  if (wanted < need) toast(tr('There are items up to {0}: move them first', need))
+  g[key] = Math.max(need, Math.min(most, Math.round(wanted) || 1))
+  commit()
 }
 
 /** The first free place, also trying to shrink the item. */

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-bar-quick"
+description = "Enables the bar_quick command without any pre-configured scope."
+commands.allow = ["bar_quick"]
+
+[[permission]]
+identifier = "deny-bar-quick"
+description = "Denies the bar_quick command without any pre-configured scope."
+commands.deny = ["bar_quick"]

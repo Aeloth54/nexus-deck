@@ -166,7 +166,8 @@ fn natural(a: &str, b: &str) -> Ordering {
     }
 }
 
-fn current() -> Option<PathBuf> {
+/// The picture Windows says it shows.
+pub fn current() -> Option<PathBuf> {
     let mut buffer = [0u16; 1024];
     // SAFETY: the size passed is that of the buffer, in characters.
     unsafe {

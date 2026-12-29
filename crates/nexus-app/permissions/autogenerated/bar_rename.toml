@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-bar-rename"
+description = "Enables the bar_rename command without any pre-configured scope."
+commands.allow = ["bar_rename"]
+
+[[permission]]
+identifier = "deny-bar-rename"
+description = "Denies the bar_rename command without any pre-configured scope."
+commands.deny = ["bar_rename"]

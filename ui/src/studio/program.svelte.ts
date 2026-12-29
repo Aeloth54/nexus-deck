@@ -15,10 +15,11 @@ class System {
   now = $state<Sys | null>(null)
   /** Something was asked about the updates: what arrives meanwhile is older. */
   busy = $state(false)
+  why = $state('')
 }
 export const system = new System()
 
-const read = () => api<Sys>('system').then((n) => (system.now = n), () => {})
+export const read = () => api<Sys>('system').then((n) => ((system.now = n), (system.why = '')), (e) => (system.why = e.message))
 /** To call from the pages that show it. */
 export function follow() {
   read()
@@ -37,6 +38,14 @@ export async function change() {
   const answer = await attempt(api<{ restart: boolean }>('system', 'PUT', { lan, faders, autostart, auto, rests, share, tint, language }))
   if (answer?.restart) restarting()
   if (!answer) read()
+}
+
+/** The deck works from the home network: it's turned on by whoever connects a phone. */
+export async function connectPhones() {
+  if (!system.now) await read()
+  if (!system.now || system.now.lan) return
+  system.now.lan = true
+  await change()
 }
 
 export function when(t: number) {

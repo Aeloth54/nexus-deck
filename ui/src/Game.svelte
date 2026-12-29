@@ -8,6 +8,7 @@
     const minutes = Math.max(0, Math.floor((clock.now - pc.gameSince) / 60_000))
     return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`
   })
+  const profile = $derived(/^(predefinito|default)$/i.test(pc.game?.profile ?? '') ? tr('Default').toLowerCase() : pc.game?.profile)
 </script>
 
 {#if pc.game}
@@ -16,7 +17,7 @@
     <div class="text">
       <b>{pc.game.title}</b>
       <span class="time">{time}</span>
-      <span>{tr('Profile')} {pc.game.profile.toLowerCase() === 'predefinito' ? 'predefinito' : pc.game.profile}</span>
+      <span>{tr('Profile')} {profile}</span>
     </div>
   </div>
 {:else}

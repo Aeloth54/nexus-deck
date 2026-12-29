@@ -3,6 +3,7 @@
 mod rules;
 mod runner;
 mod scenes;
+pub mod theme;
 
 pub use nexus_apps::now_ms;
 use nexus_text::tr;
@@ -14,9 +15,10 @@ use nexus_actions::{Action, ActionError};
 use nexus_apps::{Apps, Exe, Playing};
 use nexus_audio::{APP, Audio, Habits, Hush, MASTER, MIC, Target, Targets};
 use nexus_config::{
-    ALWAYS, Button, Config, ConfigError, FADERS_MAX, Settings, Volumes, Widget, store, widgets,
+    ALWAYS, Button, Config, ConfigError, FADERS_MAX, Settings, Themes, Volumes, Widget, store,
+    widgets,
 };
-use nexus_extras::{Extras, Needs, Radio, sensors};
+use nexus_extras::{Extras, Needs, Radio, Tones, sensors};
 use nexus_faders::Faders;
 use nexus_links::Links;
 use nexus_screens::Screens;
@@ -94,6 +96,9 @@ pub struct Desk {
     /// One change at a time, from the file all the way to the audio.
     changing: Arc<Mutex<()>>,
     settings: Arc<watch::Sender<Settings>>,
+    theme: watch::Sender<theme::Worn>,
+    /// The last wallpaper looked at, and what it's like.
+    backdrop: Mutex<Option<(String, Option<Tones>)>>,
 }
 
 /// The app of this PC, from its site or from the store.
@@ -108,6 +113,13 @@ impl nexus_links::Player for Spotify {
         nexus_actions::opens("spotify")
             && nexus_actions::run(&Action::Open("spotify:".into())).is_ok()
     }
+}
+
+/// Since midnight.
+pub fn minute() -> u16 {
+    let (time, _) = nexus_apps::front::clock();
+    let mut parts = time.split(':').map(|p| p.parse().unwrap_or(0));
+    parts.next().unwrap_or(0) * 60 + parts.next().unwrap_or(0)
 }
 
 fn mark(screens: &nexus_config::Screens) -> String {
@@ -132,7 +144,7 @@ impl Desk {
         } = parts;
         let config = Config::load(&config_path)?;
         let settings = Settings::load(&settings_path, &config)?;
-        let count = settings.faders.len();
+        let (count, flipped) = (settings.faders.len(), settings.faders_flipped);
         let settings = Arc::new(watch::Sender::new(settings));
         if !apps.is_fake() {
             links.spotify_player(Spotify);
@@ -140,7 +152,7 @@ impl Desk {
         let faders = if use_faders {
             let (settings, audio, links) = (settings.clone(), audio.clone(), links.clone());
             let lights = screens.lights.clone();
-            Faders::start(count, move |fader, level| {
+            Faders::start(count, flipped, move |fader, level| {
                 if let Some(target) = settings.borrow().faders.get(fader) {
                     if let Some(monitor) = target.strip_prefix(LIGHT) {
                         return lights.set(monitor, level);
@@ -215,6 +227,8 @@ impl Desk {
             settings_path,
             changing,
             settings,
+            theme: Default::default(),
+            backdrop: Mutex::default(),
         };
         desk.follow(&config);
         Ok(desk)
@@ -491,6 +505,61 @@ impl Desk {
         self.change(|s| s.hours = on)
     }
 
+    pub fn theme(&self) -> watch::Receiver<theme::Worn> {
+        self.theme.subscribe()
+    }
+
+    /// It blocks if the wallpaper has to be read.
+    pub fn set_theme(&self, new: Themes) -> Result<(), ConfigError> {
+        new.check()?;
+        self.change(|s| s.theme = new)?;
+        self.dress();
+        Ok(())
+    }
+
+    /// Wears the theme of this moment. It blocks if the wallpaper has to be read.
+    pub fn dress(&self) {
+        let themes = self.settings.borrow().theme.clone();
+        let new = theme::now(&themes, minute(), || self.tones());
+        self.theme.send_if_modified(|old| {
+            let changed = *old != new;
+            if changed {
+                *old = new;
+            }
+            changed
+        });
+    }
+
+    /// What the wallpaper of the main screen is like, read only when it changes.
+    pub fn tones(&self) -> Option<Tones> {
+        let state = self.screens.state();
+        let main = state.monitors.iter().find(|m| m.primary);
+        let shown = main.and_then(|m| state.shown.get(&m.id));
+        let shown = shown
+            .or(state.shown.get(""))
+            .or(state.shown.values().next());
+        let file = shown.is_none().then(nexus_extras::wallpaper_file).flatten();
+        let key = match (shown, &file) {
+            (Some(shown), _) => shown.id.clone(),
+            (None, Some(file)) => {
+                // Windows changes the picture under the same name.
+                let date = file.metadata().and_then(|m| m.modified()).ok();
+                format!("{} {date:?}", file.display())
+            }
+            _ => return None,
+        };
+        let mut known = self.backdrop.lock().unwrap_or_else(PoisonError::into_inner);
+        if known.as_ref().is_none_or(|(old, _)| *old != key) {
+            let tones = match (shown, file) {
+                (Some(shown), _) => Tones::of(&shown.small),
+                (None, Some(file)) => Tones::of_file(&file),
+                _ => None,
+            };
+            *known = Some((key, tones));
+        }
+        known.as_ref()?.1.clone()
+    }
+
     pub fn set_tint(&self, on: bool) -> Result<(), ConfigError> {
         self.change(|s| s.tint = on)
     }
@@ -698,6 +767,13 @@ impl Desk {
                 *slot = target.trim().to_owned();
             }
         })
+    }
+
+    /// What each one moves stays with its number.
+    pub fn flip_faders(&self, flipped: bool) -> Result<(), ConfigError> {
+        self.change(|s| s.faders_flipped = flipped)?;
+        self.faders.flip(flipped);
+        Ok(())
     }
 
     pub fn set_count(&self, count: usize) -> Result<(), ConfigError> {
@@ -1081,9 +1157,9 @@ fn link_needs(config: &Config, settings: &Settings) -> nexus_links::Needs {
         .entities
         .extend(settings.faders.iter().filter_map(|f| slider(f)));
     let bar = &settings.bar;
-    if bar.on && bar.has("weather") && !bar.city.is_empty() {
-        found.cities.insert(bar.city.clone());
-    }
+    // The city of Nexus, for everything that has none of its own.
+    let mut common =
+        (bar.on && bar.has("weather")) || settings.widgets.iter().any(|w| w.kind == "weather");
     found.lyrics = (bar.on && bar.words && bar.has("media"))
         || settings.widgets.iter().any(|w| w.kind == "lyrics");
     let mut bars: Vec<&Value> = config.extra.get("top_bar").into_iter().collect();
@@ -1093,9 +1169,8 @@ fn link_needs(config: &Config, settings: &Settings) -> nexus_links::Needs {
         rules::each_button(page, &mut |b| {
             let data = b.text("widgetData").unwrap_or_default();
             match b.element_type.as_str() {
-                "weather" if !data.trim().is_empty() => {
-                    found.cities.extend([data.trim().to_owned()])
-                }
+                "weather" if data.trim().is_empty() => common = true,
+                "weather" => found.cities.extend([data.trim().to_owned()]),
                 "printer" if !data.trim().is_empty() => {
                     found.printers.extend([data.trim().to_owned()])
                 }
@@ -1134,15 +1209,15 @@ fn link_needs(config: &Config, settings: &Settings) -> nexus_links::Needs {
         });
     }
     let items = bars.iter().filter_map(|b| b["items"].as_array()).flatten();
-    let cities = items
-        .filter(|i| i["type"] == "weather")
-        .filter_map(|i| i["city"].as_str());
-    found.cities.extend(
-        cities
-            .map(str::trim)
-            .filter(|c| !c.is_empty())
-            .map(str::to_owned),
-    );
+    for item in items.filter(|i| i["type"] == "weather") {
+        match item["city"].as_str().map(str::trim).unwrap_or_default() {
+            "" => common = true,
+            city => found.cities.extend([city.to_owned()]),
+        }
+    }
+    if common && !bar.city.is_empty() {
+        found.cities.insert(bar.city.clone());
+    }
     found
 }
 
@@ -1317,5 +1392,13 @@ mod tests {
         assert!(link_needs(&config, &settings).lyrics);
         settings.bar.on = false;
         assert!(!link_needs(&config, &settings).lyrics);
+
+        // Without the bar its city is still the one of the widgets.
+        assert!(!link_needs(&config, &settings).cities.contains("Torino"));
+        settings.widgets = vec![nexus_config::Widget {
+            kind: "weather".into(),
+            ..Default::default()
+        }];
+        assert!(link_needs(&config, &settings).cities.contains("Torino"));
     }
 }

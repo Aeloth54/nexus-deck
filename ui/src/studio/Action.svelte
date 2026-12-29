@@ -4,6 +4,7 @@
   import { actions, systems } from './catalog'
   import type { HomeEntity } from './home.svelte'
   import HomeAction from './HomeAction.svelte'
+  import Needs from './Needs.svelte'
   import ProgramPicker, { type Program } from './ProgramPicker.svelte'
   import { pc, type SceneName } from '../link.svelte'
   import { api, attempt, commit, pageNames } from './store.svelte'
@@ -61,6 +62,7 @@
   {#each actions.filter(([a]) => !deep || a === kind || !['sequence', 'change_page'].includes(a)) as [a, name] (a)}<option value={a}>{name}</option>{/each}
   {#if kind && !actions.some(([a]) => a === kind)}<option value={kind}>{kind}</option>{/if}
 </select>
+{#if kind === 'home_assistant'}<Needs service="home" />{:else if kind === 'obs'}<Needs service="obs" />{:else if kind === 'system' && value.startsWith('spotify_')}<Needs service="spotify" />{/if}
 
 {#if kind === 'exe'}
   <label for="{id}v">{tr('App, file or command')}</label>

@@ -56,9 +56,10 @@ export function edit(id: string, change: (p: Profile) => void) {
   commit()
 }
 
-export const steam = $state({ games: null as { exe: string; title: string; cover: boolean }[] | null })
+export const steam = $state({ games: null as { exe: string; title: string; cover: boolean }[] | null, why: '' })
 export function look() {
-  api('games').then((g) => (steam.games = g), () => (steam.games ??= []))
+  steam.why = ''
+  api('games').then((g) => (steam.games = g), (e) => (steam.why = e.message))
 }
 /** Those from Steam, those added by hand and those left in a profile. */
 const games = $derived.by(() => {
@@ -114,7 +115,7 @@ const walls = $state({ sets: [] as { id: string; name: string }[] })
 export function names() {
   const steps = list.flatMap((p) => [...(p.on_start ?? []), ...(p.on_end ?? [])])
   if (steps.some((s) => s.type === 'home_assistant') && !house.ready) refresh()
-  if (steps.some((s) => s.type === 'wallpapers') && !walls.sets.length) api('screens').then((s) => (walls.sets = s.settings.sets), () => {})
+  if (steps.some((s) => s.type === 'wallpapers')) api('screens').then((s) => (walls.sets = s.settings.sets), () => {})
 }
 const icons: Record<string, string> = {
   exe: 'window-maximize', url: 'globe', open_folder: 'folder', keys: 'keyboard', game_keys: 'gamepad', type_text: 'pen', system: 'desktop',

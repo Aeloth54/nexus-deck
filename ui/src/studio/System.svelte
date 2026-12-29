@@ -4,8 +4,9 @@
   import { toast } from '../link.svelte'
   import { openMenu } from './context.svelte'
   import Modal from './Modal.svelte'
-  import { api, attempt, load } from './store.svelte'
-  import { change, follow, restarting, system, when, type Update } from './program.svelte'
+  import Reading from './Reading.svelte'
+  import { api, attempt, forget, load } from './store.svelte'
+  import { change, follow, read, restarting, system, when, type Update } from './program.svelte'
 
   interface Copy { name: string; time: number; changes: string[] | null }
 
@@ -14,8 +15,10 @@
   let copies = $state<Copy[]>([])
   let picked = $state('')
   let asking = $state(false)
+  /** Why the copies couldn't be read. */
+  let lost = $state('')
   const copy = $derived(copies.find((c) => c.name === picked) ?? copies[0])
-  const list = () => api<Copy[]>('backups').then((n) => (copies = n), () => {})
+  const list = () => api<Copy[]>('backups').then((n) => ((copies = n), (lost = '')), (e) => (lost = e.message))
   list()
 
   async function restart() {
@@ -37,7 +40,8 @@
   }
   async function restore(c: Copy) {
     if (!(await attempt(api('backups', 'POST', { name: c.name })))) return
-    await load()
+    forget()
+    await attempt(load())
     await list()
     toast(tr('Backup restored. The previous one is still in the list.'))
   }
@@ -51,7 +55,8 @@
   }
   async function importFile() {
     if (!(await attempt(api<{ done: boolean }>('import', 'POST')))?.done) return
-    await load()
+    forget()
+    await attempt(load())
     await list()
     toast(tr('Configuration imported'))
   }
@@ -68,7 +73,7 @@
 
 <section>
   <header><h1>{tr('System')}</h1></header>
-  {#if !s}<p role="status">{tr('Reading the settings…')}</p>
+  {#if !s}<Reading text={tr('Reading the settings…')} why={system.why} again={read} />
   {:else}
     <h2>{tr('Startup and language')}</h2>
     <article class="rows">
@@ -93,7 +98,7 @@
           <small>
             {#if !s.installed}{tr('This is a test copy: it doesn’t update.')}
             {:else if s.update.installing}{tr('Installing version')} {s.update.version}{tr(': Nexus closes and opens again by itself.')}
-            {:else if s.update.error}{s.update.error}
+            {:else if s.update.error}<em>{s.update.error}</em>
             {:else if s.update.version}{tr('Ready to install: version')} {s.update.version}.
             {:else if s.update.checked}{tr('The latest version.')}{/if}
             {#if s.update.when}{tr('Checked:')} {when(s.update.when)}{/if}
@@ -148,6 +153,7 @@
           </div>
         </article>
       </div>
+    {:else if lost}<Reading why={lost} again={list} />
     {:else}<p>{tr('No backups yet.')}</p>{/if}
 
     <h2>{tr('If something goes wrong')}</h2>
@@ -161,11 +167,12 @@
 {#if asking && copy}
   <Modal small title={tr('Delete the backup?')} onclose={() => (asking = false)}>
     <p>{when(copy.time)}{tr('. It can’t be recovered. The current pages stay as they are.')}</p>
-    <div class="row"><button class="main" onclick={drop}>{tr('Delete')}</button><button onclick={() => (asking = false)}>{tr('Cancel')}</button></div>
+    <div class="row"><button class="danger" onclick={drop}>{tr('Delete')}</button><button onclick={() => (asking = false)}>{tr('Cancel')}</button></div>
   </Modal>
 {/if}
 
 <style>
+  em { font-style: normal; color: var(--bad); }
   .path { overflow-wrap: anywhere; user-select: text; }
   .text { white-space: pre-line; }
   summary { cursor: pointer; color: var(--dim); }

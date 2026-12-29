@@ -10,7 +10,7 @@ use nexus_screens::Screens;
 use nexus_server::{App, Host, Phones};
 use nexus_text::tr;
 use std::error::Error;
-use std::net::{Ipv4Addr, SocketAddr};
+use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -241,7 +241,7 @@ impl Engine {
     pub async fn run(self) -> std::io::Result<()> {
         if self.lan {
             tokio::spawn(crate::discover::answer(
-                self.app.port,
+                SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, self.app.port),
                 self.app.known.clone(),
             ));
         }

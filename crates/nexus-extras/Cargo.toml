@@ -11,6 +11,7 @@ workspace = true
 [dependencies]
 nexus-text.workspace = true
 getrandom = "0.4.4"
+base64 = "0.23"
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "bmp", "webp"] }
 nvml-wrapper = "0.13.0"
 serde = { workspace = true, features = ["derive"] }

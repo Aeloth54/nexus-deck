@@ -13,8 +13,8 @@ use nexus_bar::tray::{self, Icon, Touch};
 use nexus_bar::using::Using;
 use nexus_bar::win::Wanted;
 use nexus_bar::{
-    Form, Strip, Task, clips, desks, find, live, menu, pick, press, remove, rim, run, snap,
-    snapbar, taskbar, using, win,
+    Form, Strip, Task, clips, desks, find, jump, lately, live, menu, pick, press, quick, remove,
+    rim, run, session, settings, shell, snap, snapbar, taskbar, using, win,
 };
 use nexus_config::{Bar, Edge, Look, Screens, Widget};
 use serde::{Deserialize, Serialize};
@@ -31,11 +31,19 @@ use tokio::process::{Child, ChildStdin, Command};
 const FALLS: usize = 3;
 const FALLS_IN: Duration = Duration::from_secs(120);
 
+/// How many times in a row the bar started Nexus again: one passes it to the other. Without it Nexus
+/// was started from a terminal, and isn't started again.
+const RAISED: &str = "NEXUS_RAISED";
+const RAISES: u32 = 3;
+const RAISES_IN: Duration = Duration::from_secs(600);
+
 /// What Nexus writes to this program.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 struct Wish {
     bar: Bar,
     widgets: Vec<Widget>,
+    /// The colors of what the bar draws by itself.
+    paint: [u32; 4],
 }
 
 impl Wish {
@@ -71,6 +79,7 @@ pub struct Now {
     /// Nothing if Windows doesn't let them be read.
     notices: Option<Vec<Notice>>,
     using: Vec<Using>,
+    marks: nexus_bar::marks::Marks,
     desks: desks::Desks,
     /// Whether windows can go to another desktop.
     sends: bool,
@@ -90,6 +99,8 @@ struct View<'a> {
     edge: Edge,
     look: Look,
     search: bool,
+    bare: bool,
+    tiles: &'a [nexus_config::Tile],
     start: &'a [String],
     center: &'a [String],
     end: &'a [String],
@@ -107,6 +118,8 @@ struct View<'a> {
     menu: bool,
     /// It goes away until the mouse reaches its edge.
     hide: bool,
+    /// It shows what the physical faders move.
+    levels: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -182,6 +195,38 @@ enum Do {
     Replace {
         text: String,
     },
+    /// Where the cursor is, without leaving it on the clipboard.
+    Insert {
+        text: String,
+    },
+    /// What the menu of a window does.
+    System {
+        id: i64,
+        what: nexus_bar::Move,
+    },
+    /// Ends the program of a window that doesn't answer.
+    Kill {
+        id: i64,
+    },
+    /// The language of the keyboard.
+    Speak {
+        id: i64,
+    },
+    Night {
+        on: bool,
+    },
+    /// Do not disturb.
+    Quiet {
+        on: bool,
+    },
+    /// What the second screen shows.
+    Project {
+        what: quick::Show,
+    },
+    /// Something that only Windows has.
+    Windows {
+        what: quick::Ask,
+    },
     /// Without a number, all of them.
     Forget {
         id: Option<u32>,
@@ -202,7 +247,11 @@ enum Do {
     Dim,
     /// Gives the keyboard back to the window that had it.
     Back,
-    Studio,
+    /// The Studio, on one of its pages.
+    Studio {
+        #[serde(default)]
+        page: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, Deserialize)]
@@ -213,6 +262,11 @@ enum Power {
     Restart,
     Shutdown,
     SignOut,
+    Hibernate,
+    /// Another account comes in, this one stays open.
+    Switch,
+    /// Restarts and installs the updates that wait.
+    Update,
 }
 
 impl Shared {
@@ -237,6 +291,8 @@ impl Now {
             edge: spot.form.edge,
             look: self.bar.look,
             search: self.bar.start_center,
+            bare: self.bar.bare,
+            tiles: &self.bar.tiles,
             start: &self.bar.start,
             center: &self.bar.center,
             end: &self.bar.end,
@@ -249,6 +305,7 @@ impl Now {
             tasks: self.tasks.iter().filter(mine).collect(),
             menu: self.menu(label),
             hide: self.bar.hide,
+            levels: self.bar.levels,
         };
         serde_json::to_string(&view).ok()
     }
@@ -267,7 +324,7 @@ impl Now {
     }
 
     /// What the page shows, in pieces that change on their own.
-    fn pieces(&self, label: &str) -> Option<[String; 7]> {
+    fn pieces(&self, label: &str) -> Option<[String; 8]> {
         // Icons exist once: they stay on one bar.
         let tray = (self.first() == Some(label)).then_some(&self.tray);
         Some([
@@ -278,6 +335,7 @@ impl Now {
             serde_json::json!({ "using": self.using }).to_string(),
             serde_json::json!({ "desks": self.desks, "sends": self.sends }).to_string(),
             serde_json::json!({ "voice": self.voice }).to_string(),
+            serde_json::json!({ "marks": self.marks }).to_string(),
         ])
     }
 
@@ -348,11 +406,22 @@ async fn bar_icon(path: String) -> Option<String> {
 }
 
 #[tauri::command]
-fn bar_open(window: WebviewWindow, panels: Vec<[f64; 4]>) {
+fn bar_open(window: WebviewWindow, panels: Vec<[f64; 4]>, glass: bool) {
     let handle = raw(&window);
     let _ = window.run_on_main_thread(move || {
         if let Some(handle) = handle {
-            Strip::open(handle, &panels);
+            Strip::open(handle, &panels, glass);
+        }
+    });
+}
+
+/// The levels of the faders: where they are, or nothing.
+#[tauri::command]
+fn bar_hint(window: WebviewWindow, place: Option<[f64; 4]>, glass: bool) {
+    let handle = raw(&window);
+    let _ = window.run_on_main_thread(move || {
+        if let Some(handle) = handle {
+            Strip::hint(handle, place, glass);
         }
     });
 }
@@ -369,13 +438,13 @@ async fn bar_choose(id: u32, touch: Touch, path: Vec<(usize, String)>) -> Result
     away(move || menu::choose(id, touch, &path)).await
 }
 
-/// What can be seen of the bar.
+/// What can be seen of the bar. `glass`: where Windows blurs what is behind.
 #[tauri::command]
-fn bar_shape(window: WebviewWindow, shapes: Vec<[f64; 4]>) {
+fn bar_shape(window: WebviewWindow, shapes: Vec<[f64; 4]>, glass: Vec<[f64; 4]>) {
     let handle = raw(&window);
     let _ = window.run_on_main_thread(move || {
         if let Some(handle) = handle {
-            Strip::shape(handle, &shapes);
+            Strip::shape(handle, &shapes, &glass);
         }
     });
 }
@@ -410,12 +479,22 @@ fn bar_do(app: AppHandle, window: WebviewWindow, shared: tauri::State<'_, Shared
             });
         }
         Do::Power { what } => {
+            let other: Option<fn()> = match what {
+                Power::Hibernate => Some(session::hibernate),
+                Power::Switch => Some(session::switch),
+                Power::Update => Some(session::update),
+                _ => None,
+            };
+            if let Some(other) = other {
+                std::thread::spawn(other);
+                return;
+            }
             let action = match what {
                 Power::Lock => Action::Lock,
                 Power::Sleep => Action::Sleep,
                 Power::Restart => Action::Restart,
                 Power::Shutdown => Action::Shutdown,
-                Power::SignOut => Action::SignOut,
+                _ => Action::SignOut,
             };
             std::thread::spawn(move || {
                 if let Err(e) = nexus_actions::run(&action) {
@@ -478,13 +557,43 @@ fn bar_do(app: AppHandle, window: WebviewWindow, shared: tauri::State<'_, Shared
             let front = shared.now().front();
             std::thread::spawn(move || pick::replace(&text, front));
         }
-        Do::Forget { id } => clips::forget(id),
-        // A second start opens the Studio of the one already running.
-        Do::Studio => {
-            if let Ok(exe) = std::env::current_exe() {
-                let _ = std::process::Command::new(exe).spawn();
+        Do::Insert { text } => {
+            let front = shared.now().front();
+            std::thread::spawn(move || pick::enter(&text, front));
+        }
+        Do::System { id, what } => drop(std::thread::spawn(move || nexus_bar::system(id, what))),
+        Do::Kill { id } => drop(std::thread::spawn(move || nexus_bar::kill(id))),
+        Do::Speak { id } => {
+            if let Some(front) = shared.now().front() {
+                quick::speak(front, id);
             }
         }
+        Do::Night { on } => drop(std::thread::spawn(move || quick::set_night(on))),
+        Do::Quiet { on } => drop(std::thread::spawn(move || quick::set_quiet(on))),
+        Do::Project { what } => drop(std::thread::spawn(move || quick::show(what))),
+        Do::Windows { what } => {
+            std::thread::spawn(move || {
+                // First the bar gives the keyboard back.
+                std::thread::sleep(Duration::from_millis(120));
+                quick::ask(what);
+            });
+        }
+        Do::Forget { id } => clips::forget(id),
+        // A second start opens the Studio of the one already running.
+        Do::Studio { page } => studio(page.as_deref()),
+    }
+}
+
+pub fn studio(page: Option<&str>) {
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    let mut nexus = std::process::Command::new(exe);
+    if let Some(page) = page {
+        nexus.args([crate::tray::OPEN, page]);
+    }
+    if let Err(e) = nexus.spawn() {
+        tracing::error!("the Studio doesn't open: {e}");
     }
 }
 
@@ -701,10 +810,16 @@ fn nothing() -> Bar {
 
 /// Turns on only what the bar shows.
 fn services(app: &AppHandle, bar: &Bar) {
-    if bar.has("tray") {
+    // Without the icons there is still what apps draw on theirs.
+    if bar.has("tray") || bar.has("apps") {
         let app = app.clone();
         tray::start(move |icons| {
-            app.state::<Shared>().now().tray = icons;
+            let marks = nexus_bar::marks::now();
+            {
+                let shared = app.state::<Shared>();
+                let mut now = shared.now();
+                (now.tray, now.marks) = (icons, marks);
+            }
             tell(&app);
         });
     } else {
@@ -978,7 +1093,7 @@ fn summon(app: &AppHandle, wanted: Wanted) -> bool {
     let (label, handle) = {
         let now = shared.now();
         let on = |l: &str| match wanted {
-            Wanted::Menu | Wanted::Command => {
+            Wanted::Menu | Wanted::Search | Wanted::Command | Wanted::Power => {
                 now.bar.win_key && now.bar.has("start") && now.menu(l)
             }
             Wanted::Clips => now.bar.clips,
@@ -987,6 +1102,10 @@ fn summon(app: &AppHandle, wanted: Wanted) -> bool {
             Wanted::Text => now.bar.take,
             Wanted::Color => now.bar.colors(),
             Wanted::App(_) => now.bar.win_key && now.bar.has("apps"),
+            // Where Windows would answer from a taskbar that can't be seen.
+            Wanted::Quick | Wanted::Notices | Wanted::Apps | Wanted::Icons => {
+                now.bar.win_key && now.bar.alone && now.first() == Some(l)
+            }
             Wanted::Switch { .. } | Wanted::Switched | Wanted::Stay => false,
         };
         let here = now.at(nexus_bar::mouse_at()).filter(|l| on(l));
@@ -1041,6 +1160,12 @@ fn summon(app: &AppHandle, wanted: Wanted) -> bool {
                 Wanted::Clips => "window.nexusClips?.()".to_owned(),
                 Wanted::Ask => format!("window.nexusAsk?.({})", serde_json::json!(about)),
                 Wanted::Look => format!("window.nexusLook?.({})", serde_json::json!(picture)),
+                Wanted::Search => "window.nexusStart?.(false, true)".to_owned(),
+                Wanted::Power => "window.nexusKey?.('power')".to_owned(),
+                Wanted::Quick => "window.nexusKey?.('quick')".to_owned(),
+                Wanted::Notices => "window.nexusKey?.('notices')".to_owned(),
+                Wanted::Apps => "window.nexusKey?.('apps')".to_owned(),
+                Wanted::Icons => "window.nexusKey?.('tray')".to_owned(),
                 _ => format!("window.nexusStart?.({})", wanted == Wanted::Command),
             });
         }
@@ -1049,8 +1174,12 @@ fn summon(app: &AppHandle, wanted: Wanted) -> bool {
 }
 
 #[tauri::command]
-async fn bar_find(text: String, used: Vec<(String, u32)>) -> Result<nexus_files::Answer, String> {
-    away(move || nexus_files::find(&text, &used)).await
+async fn bar_find(
+    text: String,
+    used: Vec<(String, u32)>,
+    only: nexus_files::Only,
+) -> Result<nexus_files::Answer, String> {
+    away(move || nexus_files::find(&text, &used, only)).await
 }
 
 /// The documents with these words inside.
@@ -1091,6 +1220,66 @@ fn bar_live(window: WebviewWindow, views: Vec<(i64, [f64; 4])>) {
 #[tauri::command]
 fn bar_clips() -> Vec<clips::Shown> {
     clips::list()
+}
+
+/// The menu of Windows for a file or an app; without a path the one that is open is no longer needed.
+#[tauri::command]
+async fn bar_shell(path: Option<String>, more: bool) -> Result<Option<Vec<menu::Item>>, String> {
+    away(move || {
+        path.map_or_else(
+            || {
+                shell::close();
+                None
+            },
+            |path| shell::ask(&path, more),
+        )
+    })
+    .await
+}
+
+#[tauri::command]
+async fn bar_shell_choose(path: Vec<usize>) -> Result<bool, String> {
+    away(move || shell::choose(&path)).await
+}
+
+#[tauri::command]
+async fn bar_rename(path: String, name: String) -> Result<bool, String> {
+    away(move || shell::rename(&path, &name)).await
+}
+
+#[tauri::command]
+async fn bar_jumps(path: String, window: Option<i64>) -> Result<Vec<jump::Jump>, String> {
+    away(move || jump::list(&path, window)).await
+}
+
+#[tauri::command]
+async fn bar_jump(path: String, window: Option<i64>, jump: jump::Jumped) -> Result<bool, String> {
+    away(move || jump::open(&path, window, &jump)).await
+}
+
+#[tauri::command]
+async fn bar_lately() -> Result<lately::Lately, String> {
+    away(|| lately::look(8)).await
+}
+
+#[tauri::command]
+async fn bar_user() -> Result<session::User, String> {
+    away(session::user).await
+}
+
+#[tauri::command]
+async fn bar_settings() -> Result<Vec<settings::Setting>, String> {
+    away(settings::all).await
+}
+
+#[tauri::command]
+async fn bar_quick() -> Result<quick::Quick, String> {
+    away(quick::now).await
+}
+
+#[tauri::command]
+fn bar_tongues(shared: tauri::State<'_, Shared>) -> Vec<quick::Tongue> {
+    quick::tongues(shared.now().front())
 }
 
 /// Something that blocks, away from the window.
@@ -1232,6 +1421,7 @@ pub fn run(port: u16) -> Outcome<()> {
             bar_state,
             bar_icon,
             bar_open,
+            bar_hint,
             bar_menu,
             bar_choose,
             bar_shape,
@@ -1252,9 +1442,20 @@ pub fn run(port: u16) -> Outcome<()> {
             bar_ai,
             bar_claude,
             bar_remover,
+            bar_shell,
+            bar_shell_choose,
+            bar_rename,
+            bar_jumps,
+            bar_jump,
+            bar_lately,
+            bar_user,
+            bar_settings,
+            bar_quick,
+            bar_tongues,
             widgets::ground_state,
             widgets::ground_shape,
             widgets::ground_lift,
+            widgets::ground_studio,
             widgets::ground_waves
         ])
         .manage(Shared {
@@ -1275,9 +1476,15 @@ pub fn run(port: u16) -> Outcome<()> {
             let handle = app.handle().clone();
             // If Nexus stops the lines end, and the bar goes on with the last ones.
             std::thread::spawn(move || {
+                let born = Instant::now();
                 for line in std::io::stdin().lock().lines().map_while(Result::ok) {
                     match serde_json::from_str(&line) {
-                        Ok(Wish { bar, widgets }) => {
+                        Ok(Wish {
+                            bar,
+                            widgets,
+                            paint,
+                        }) => {
+                            nexus_bar::paint::set(paint);
                             let bar = if bar.on { bar } else { nothing() };
                             let old = handle.state::<Shared>().now().bar.clone();
                             if old != bar {
@@ -1290,6 +1497,7 @@ pub fn run(port: u16) -> Outcome<()> {
                         Err(e) => tracing::error!("settings of the bar: {e}"),
                     }
                 }
+                raise(port, born);
             });
             Ok(())
         })
@@ -1309,9 +1517,41 @@ pub fn run(port: u16) -> Outcome<()> {
     Ok(())
 }
 
+/// Nexus is gone. If someone had closed it the bar would be closing too: it stopped by itself, and
+/// is started again. Its new bar takes the place of this one.
+fn raise(port: u16, born: Instant) {
+    let before = std::env::var(RAISED).ok().and_then(|n| n.parse().ok());
+    let Some(before): Option<u32> = before else {
+        return;
+    };
+    std::thread::sleep(Duration::from_secs(4));
+    let place = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    if std::net::TcpStream::connect_timeout(&place, Duration::from_secs(1)).is_ok() {
+        return;
+    }
+    let before = if born.elapsed() > RAISES_IN {
+        0
+    } else {
+        before
+    };
+    if before >= RAISES {
+        return tracing::error!("Nexus keeps stopping: it stays closed");
+    }
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    let nexus = std::process::Command::new(exe)
+        .arg(crate::tray::HIDDEN)
+        .env(RAISED, (before + 1).to_string())
+        .spawn();
+    if let Err(e) = nexus {
+        tracing::error!("Nexus doesn't start again: {e}");
+    }
+}
+
 /// In Nexus: keeps the bar open while the settings want it.
 pub async fn keep(app: Arc<nexus_server::App>) {
-    let mut settings = app.desk.settings();
+    let (mut settings, mut theme) = (app.desk.settings(), app.desk.theme());
     let mut open: Option<(Child, ChildStdin)> = None;
     let mut sent = None;
     let mut falls: Vec<Instant> = Vec::new();
@@ -1323,6 +1563,7 @@ pub async fn keep(app: Arc<nexus_server::App>) {
             Wish {
                 bar: now.bar.clone(),
                 widgets: now.widgets.clone(),
+                paint: theme.borrow_and_update().native,
             }
         };
         if !wish.any() {
@@ -1355,6 +1596,7 @@ pub async fn keep(app: Arc<nexus_server::App>) {
         };
         tokio::select! {
             changed = settings.changed() => if changed.is_err() { return },
+            _ = theme.changed() => {}
             status = ended => {
                 open = None;
                 put_back().await;
@@ -1378,6 +1620,22 @@ async fn put_back() {
     let _ = tokio::task::spawn_blocking(restore).await;
 }
 
+/// Wears the right theme as the hours pass and the wallpaper changes. Never ends.
+pub async fn follow_theme(app: Arc<nexus_server::App>) {
+    const LOOK: Duration = Duration::from_secs(5);
+    let mut settings = app.desk.settings();
+    loop {
+        let now = settings.borrow_and_update().theme.clone();
+        let still = now.evening.is_none() && !nexus_core::theme::looks_at_wallpaper(&now.name);
+        let desk = app.clone();
+        let _ = tokio::task::spawn_blocking(move || desk.desk.dress()).await;
+        tokio::select! {
+            changed = settings.changed() => if changed.is_err() { return },
+            () = tokio::time::sleep(LOOK), if !still => {}
+        }
+    }
+}
+
 /// The ready texts work without the bar too. Never ends.
 pub async fn follow_texts(app: Arc<nexus_server::App>) {
     let mut settings = app.desk.settings();
@@ -1396,7 +1654,12 @@ pub async fn follow_texts(app: Arc<nexus_server::App>) {
 
 fn start() -> Option<(Child, ChildStdin)> {
     let exe = std::env::current_exe().ok()?;
-    let child = Command::new(exe).arg("bar").stdin(Stdio::piped()).spawn();
+    let raised = std::env::var(RAISED).unwrap_or_else(|_| "0".into());
+    let child = Command::new(exe)
+        .arg("bar")
+        .env(RAISED, raised)
+        .stdin(Stdio::piped())
+        .spawn();
     let mut child = child
         .inspect_err(|e| tracing::error!("the bar doesn't start: {e}"))
         .ok()?;
@@ -1413,6 +1676,23 @@ pub fn close() {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    /// One that is missing stays silent, and only in the app that is installed.
+    #[test]
+    fn the_page_may_ask_for_every_command() {
+        let (code, may) = (
+            include_str!("bar.rs"),
+            include_str!("../capabilities/bar.json"),
+        );
+        let made = code.split("#[tauri::command]").skip(1).filter_map(|rest| {
+            let name = rest.split_once("fn ")?.1.split(['(', '<']).next()?;
+            name.starts_with("bar_").then(|| name.replace('_', "-"))
+        });
+        let missing: Vec<_> = made
+            .filter(|n| !may.contains(&format!("\"allow-{n}\"")))
+            .collect();
+        assert!(missing.is_empty(), "{missing:?}");
+    }
 
     #[test]
     fn every_window_is_on_one_bar() {

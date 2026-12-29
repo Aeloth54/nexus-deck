@@ -10,15 +10,20 @@
   import Links from './studio/Links.svelte'
   import Pages from './studio/Pages.svelte'
   import Phone from './studio/Phone.svelte'
+  import { place } from './studio/place.svelte'
+  import Reading from './studio/Reading.svelte'
   import Scenes from './studio/Scenes.svelte'
   import Screens from './studio/Screens.svelte'
-  import { load, redo, refresh, studio, undo } from './studio/store.svelte'
+  import { api, attempt, load, redo, refresh, studio, undo } from './studio/store.svelte'
   import System from './studio/System.svelte'
+  import Themes from './studio/Themes.svelte'
   import Tools from './studio/Tools.svelte'
+  import Welcome from './studio/Welcome.svelte'
   import Widgets from './studio/Widgets.svelte'
 
   connect(true)
-  load().catch(() => {})
+  const start = () => load().catch((e) => (studio.why = e.message))
+  start()
 
   const views = [
     ['pages', tr('Pages'), 'fa-table-cells-large', Pages],
@@ -31,11 +36,27 @@
     ['tools', tr('Tools'), 'fa-toolbox', Tools],
     ['games', tr('Games and apps'), 'fa-gamepad', Games],
     ['links', tr('Connections'), 'fa-link', Links],
+    ['themes', tr('Themes'), 'fa-palette', Themes],
     ['system', tr('System'), 'fa-gear', System],
   ] as const
   const groups = [[tr('Phone'), views.slice(0, 2)], ['PC', views.slice(2, 8)], ['Nexus', views.slice(8)]] as const
-  let at = $state<string>(location.hash.slice(1) || 'pages')
+  const at = $derived(place.page || 'pages')
   const View = $derived((views.find(([id]) => id === at) ?? views[0])[3])
+
+  // --- The first time there's nothing yet: neither a button nor a phone
+  let welcomed = $state(localStorage.getItem('welcomed') === '1')
+  function leave() {
+    welcomed = true
+    localStorage.setItem('welcomed', '1')
+  }
+  const started = $derived(!!studio.config && Object.values(studio.config.pages).some((p) => p.buttons.some((b) => b)))
+  let phones = $state<number | null>(null)
+  $effect(() => {
+    if (welcomed || !studio.config) return
+    if (started) leave()
+    else if (phones === null) api<{ phones: unknown[] }>('system').then((s) => (phones = s.phones.length), () => (phones = 1))
+  })
+  const first = $derived(!welcomed && !started && phones === 0 && at === 'pages')
 
   function key(e: KeyboardEvent) {
     if (!e.ctrlKey || writable(e.target)) return
@@ -63,7 +84,7 @@
   const saving = { saved: tr('Saved'), waiting: tr('Saving…'), failed: tr('Not saved') }
 </script>
 
-<svelte:window oncontextmenu={context} onmouseup={mouse} onclick={mouse} onauxclick={mouse} onkeydown={key} onfocus={refresh} onhashchange={() => (at = location.hash.slice(1))} />
+<svelte:window oncontextmenu={context} onmouseup={mouse} onclick={mouse} onauxclick={mouse} onkeydown={key} onfocus={refresh} onhashchange={place.read} />
 
 <div class="studio">
   <nav>
@@ -76,6 +97,7 @@
     <div class="end">
       <button onclick={undo} disabled={!studio.undo} aria-label={tr('Undo')}><i class="fa-solid fa-rotate-left"></i></button>
       <button onclick={redo} disabled={!studio.redo} aria-label={tr('Redo')}><i class="fa-solid fa-rotate-right"></i></button>
+      <button onclick={() => attempt(api('guide', 'POST', { page: at }))} aria-label={tr('The guide of this page')} title={tr('The guide of this page, in the browser')}><i class="fa-solid fa-circle-question"></i></button>
       <span role="status">{pc.status === 'ready' ? saving[studio.saving] : tr('Not connected')}</span>
     </div>
   </nav>
@@ -94,8 +116,9 @@
     {/if}
     <div class="view">
       {#if pc.status === 'denied'}<section><p>{tr('This page opens only on the PC where Nexus runs.')}</p></section>
+      {:else if first}<Welcome onleave={leave} />
       {:else if studio.config}<View />
-      {:else}<section><p role="status">{tr('Connecting to Nexus…')}</p></section>{/if}
+      {:else}<section><Reading text={tr('Connecting to Nexus…')} why={studio.why} again={start} /></section>{/if}
     </div>
   </main>
 </div>
@@ -103,7 +126,7 @@
 <Menu />
 
 <style>
-  .studio { height: 100%; display: grid; grid-template-columns: 184px minmax(0, 1fr); }
+  .studio { height: 100%; display: grid; grid-template-columns: 196px minmax(0, 1fr); }
   nav { background: var(--s1); padding: 10px; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; }
   nav b { padding: 12px 12px 4px; font-size: 12px; font-weight: 500; color: var(--dim); }
   nav b:first-child { padding-top: 4px; }

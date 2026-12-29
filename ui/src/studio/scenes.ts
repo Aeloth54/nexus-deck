@@ -19,7 +19,35 @@ export interface Scene {
   walls: string | null
   page: string | null
   home: string | null
+  /** It starts by itself: at a time, on some days from 0 for Monday (none: every day), or with the PC. */
+  at: string | null
+  days: number[]
+  boot: boolean
 }
+
+type Part = Spot['part']
+const near = (n: number, low: number, high: number) => Math.min(high, Math.max(low, n))
+/** The lines a window sticks to: edges, thirds and halves. */
+const lines = [0, 0.25, 1 / 3, 0.5, 2 / 3, 0.75, 1]
+const stick = (n: number, reach = 0.015) => lines.find((l) => Math.abs(l - n) < reach) ?? n
+/** Moved on its screen, by parts of it. */
+export function shifted([x, y, w, h]: Part, dx: number, dy: number, loose = false): Part {
+  const to = (from: number, by: number, size: number) => {
+    const at = near(from + by, 0, Math.max(0, 1 - size))
+    if (loose) return at
+    const [start, end] = [stick(at), stick(at + size)]
+    return start !== at ? start : near(end - size, 0, 1)
+  }
+  return [to(x, dx, w), to(y, dy, h), w, h]
+}
+export function sized([x, y, w, h]: Part, dx: number, dy: number, loose = false): Part {
+  const to = (from: number, size: number, by: number) => {
+    const end = near(from + size + by, from + 0.1, 1)
+    return (loose ? end : stick(end)) - from
+  }
+  return [x, y, to(x, w, dx), to(y, h, dy)]
+}
+export const empty = (name: string): Scene => ({ id: crypto.randomUUID(), name, icon: 'fa-solid fa-clapperboard', windows: [], alone: false, audio: null, lights: null, walls: null, page: null, home: null, at: null, days: [], boot: false })
 
 const browsers = ['chrome.exe', 'msedge.exe', 'brave.exe', 'vivaldi.exe', 'opera.exe', 'chromium.exe', 'firefox.exe']
 export const isBrowser = (exe: string) => browsers.includes(exe)

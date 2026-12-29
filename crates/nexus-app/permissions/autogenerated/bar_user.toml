@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-bar-user"
+description = "Enables the bar_user command without any pre-configured scope."
+commands.allow = ["bar_user"]
+
+[[permission]]
+identifier = "deny-bar-user"
+description = "Denies the bar_user command without any pre-configured scope."
+commands.deny = ["bar_user"]

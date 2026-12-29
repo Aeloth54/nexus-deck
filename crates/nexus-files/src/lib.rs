@@ -368,9 +368,40 @@ pub fn is_mine(path: &str) -> bool {
     walk::place(path).is_some_and(|k| k != NOISE)
 }
 
+/// What to look for.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Only {
+    #[default]
+    All,
+    Documents,
+    Folders,
+    Photos,
+}
+
+impl Only {
+    fn has(self, path: &str, folder: bool) -> bool {
+        const DOCUMENTS: &str =
+            "pdf doc docx odt rtf txt md xls xlsx ods csv ppt pptx odp epub one pages numbers";
+        const PHOTOS: &str =
+            "jpg jpeg png gif webp heic heif bmp tif tiff svg raw cr2 nef arw dng avif";
+        let end = path.rsplit_once('.').map(|(_, end)| end.to_lowercase());
+        let one_of = |list: &str| {
+            let mut all = list.split(' ');
+            !folder && end.as_deref().is_some_and(|e| all.any(|l| l == e))
+        };
+        match self {
+            Self::All => true,
+            Self::Folders => folder,
+            Self::Documents => one_of(DOCUMENTS),
+            Self::Photos => one_of(PHOTOS),
+        }
+    }
+}
+
 /// The files and folders with these words, the best first. `used`: how much each file is opened
 /// from here. It blocks for a moment; a new search stops the one before, which finds nothing.
-pub fn find(text: &str, used: &[(String, u32)]) -> Answer {
+pub fn find(text: &str, used: &[(String, u32)], only: Only) -> Answer {
     static LAST: AtomicU32 = AtomicU32::new(0);
     let turn = LAST.fetch_add(1, Ordering::Relaxed) + 1;
     let stop = || LAST.load(Ordering::Relaxed) != turn;
@@ -421,7 +452,9 @@ pub fn find(text: &str, used: &[(String, u32)]) -> Answer {
         }))
         .collect();
     let mut list = Vec::new();
-    for most in LOOKED {
+    // One kind may be far down among all of them.
+    let from = usize::from(only != Only::All);
+    for most in LOOKED.into_iter().skip(from) {
         let mut hits: Vec<Hit> = std::thread::scope(|scope| {
             let work: Vec<_> = disks
                 .iter()
@@ -432,6 +465,7 @@ pub fn find(text: &str, used: &[(String, u32)]) -> Answer {
             done.flatten().collect()
         });
         hits.extend(near.iter().cloned());
+        hits.retain(|h| only.has(&h.path, h.folder));
         hits.sort_by_key(|h| (h.score, h.path.len()));
         let mut seen = HashSet::new();
         hits.retain(|h| seen.insert(h.path.to_lowercase()));
@@ -516,6 +550,19 @@ fn look(hits: Vec<Hit>) -> (Vec<Found>, usize) {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_kind_is_told_by_the_ending() {
+        assert!(Only::All.has(r"C:\a", false));
+        assert!(Only::Documents.has(r"C:\a.b\Plan.PDF", false));
+        assert!(!Only::Documents.has(r"C:\a.pdf\plan", false));
+        assert!(
+            !Only::Photos.has(r"C:\sea.jpg", true),
+            "a folder with that name"
+        );
+        assert!(Only::Photos.has(r"C:\sea.jpg", false));
+        assert!(Only::Folders.has(r"C:\sea", true) && !Only::Folders.has(r"C:\sea", false));
+    }
 
     #[test]
     fn a_short_absence_is_trusted() {

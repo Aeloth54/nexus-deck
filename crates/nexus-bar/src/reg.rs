@@ -101,6 +101,21 @@ impl Key {
     }
 }
 
+/// Changes a value of the user that is already there.
+pub(crate) fn write(path: &str, name: &str, data: &[u8]) -> bool {
+    use windows::Win32::System::Registry::{KEY_SET_VALUE, REG_BINARY, RegSetValueExW};
+    let mut key = HKEY::default();
+    // SAFETY: the texts and the bytes live for the whole call; the key is closed by `Key`.
+    unsafe {
+        let path = HSTRING::from(path);
+        if RegOpenKeyExW(HKEY_CURRENT_USER, &path, None, KEY_SET_VALUE, &raw mut key).is_err() {
+            return false;
+        }
+        let key = Key(key);
+        RegSetValueExW(key.0, &HSTRING::from(name), None, REG_BINARY, Some(data)).is_ok()
+    }
+}
+
 /// Whether a watch goes on. Odd while it does.
 pub(crate) struct Turn(AtomicU32);
 

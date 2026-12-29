@@ -3,10 +3,11 @@ import type { Edge, Look, Pin } from '../bar/host.svelte'
 import type { Layout } from '../bar/modules'
 import type { Place } from './monitors.svelte'
 import type { Snap } from './places'
-import { api, attempt, note, type Step } from './store.svelte'
+import { toast } from '../link.svelte'
+import { api, note, type Step } from './store.svelte'
 
 export interface Monitor { id: string; name: string; primary: boolean; place: Place; wide: number; usual: string[] }
-interface Bar extends Layout { on: boolean; look: Look; screens: Record<string, Edge>; pins: Pin[]; city: string; tongue: string; tint: boolean; words: boolean; start_on: string; start_center: boolean; win_key: boolean; clips: boolean; ask: boolean; cut: boolean; take: boolean; color: boolean; alt_tab: boolean; hide: boolean; alone: boolean; gaps: boolean; snap: boolean; layouts: Record<string, string[]> }
+interface Bar extends Layout { on: boolean; look: Look; screens: Record<string, Edge>; pins: Pin[]; city: string; tongue: string; tint: boolean; words: boolean; start_on: string; start_center: boolean; bare: boolean; win_key: boolean; clips: boolean; ask: boolean; cut: boolean; take: boolean; color: boolean; alt_tab: boolean; hide: boolean; levels: boolean; alone: boolean; gaps: boolean; snap: boolean; layouts: Record<string, string[]> }
 type Some = Partial<Record<keyof Bar, unknown>>
 
 class Edited {
@@ -15,10 +16,11 @@ class Edited {
   layouts = $state.raw<Snap[]>([])
   /** The part of the page of the bar that is open. */
   tab = $state<'content' | 'look' | 'windows'>('content')
+  why = $state('')
 }
 export const edited = new Edited()
 const shortcuts = ['win_key', 'clips', 'ask', 'cut', 'take', 'color', 'alt_tab']
-const tabs: Partial<Record<string, Edited['tab']>> = { ...Object.fromEntries(['screens', 'look', 'alone', 'hide', 'tint', 'start_on', 'start_center'].map((k) => [k, 'look'])), gaps: 'windows', snap: 'windows', layouts: 'windows' }
+const tabs: Partial<Record<string, Edited['tab']>> = { ...Object.fromEntries(['screens', 'look', 'alone', 'hide', 'levels', 'tint', 'start_on', 'start_center', 'bare'].map((k) => [k, 'look'])), gaps: 'windows', snap: 'windows', layouts: 'windows' }
 /** Something isn't changed without its place being seen. */
 function show(key: string) {
   if (key !== 'on') edited.tab = tabs[key] ?? 'content'
@@ -31,8 +33,9 @@ let busy = 0
 /** `held`: something is being dragged, and what arrives must not move it. */
 export async function read(held = () => false) {
   if (busy || held()) return
-  const now = await api<{ bar: Bar; monitors: Monitor[]; layouts: Snap[] }>('bar').catch(() => null)
+  const now = await api<{ bar: Bar; monitors: Monitor[]; layouts: Snap[] }>('bar').catch((e: Error) => void (edited.why = e.message))
   if (!now || busy || held()) return
+  edited.why = ''
   saved = structuredClone(now.bar)
   Object.assign(edited, now)
 }
@@ -67,7 +70,17 @@ export async function save() {
   if (!keys.length) return
   saved = bar
   busy++
-  const done = await attempt(put(bar, keys).then(() => true))
-  busy--
-  if (done) note(back(Object.fromEntries(keys.map((k) => [k, before[k]]))))
+  const forget = note(back(Object.fromEntries(keys.map((k) => [k, before[k]]))))
+  try {
+    await put(bar, keys)
+  } catch (e) {
+    forget()
+    toast((e as Error).message)
+    // Only what wasn't saved goes back.
+    const old = Object.fromEntries(keys.map((k) => [k, before[k]]))
+    if (saved) Object.assign(saved, structuredClone(old))
+    if (edited.bar) Object.assign(edited.bar, structuredClone(old))
+  } finally {
+    busy--
+  }
 }

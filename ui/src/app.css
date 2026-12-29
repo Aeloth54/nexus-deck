@@ -9,13 +9,36 @@
   --blue-d: #1a3350;
   --gold: #dcb86f;
   --bad: #ec7f78;
+  --good: #6fcf97;
+  /* What is written on the main color and on the red. */
+  --ink: #1b1508;
+  --on-bad: #1b1508;
+  --sunk: rgb(0 0 0 / 0.18);
+  /* Behind a whole page, and behind what opens above it. */
+  --page: var(--bg);
+  --sheet: var(--s1);
+  /* How much stays of a color chosen for an icon: on a light page they must get darker. */
+  --keep: 100%;
   --r: 10px;
   --bar: 40px;
   --gap: 7px;
   color-scheme: dark;
 }
+/* The colors come from the PC (`theme.svelte.ts`): here is what isn't a color. */
+:root.light { color-scheme: light; --sunk: rgb(0 0 0 / 0.04); --keep: 62%; }
+:root.glass {
+  --behind: var(--pane, none) center var(--at, top) / cover fixed, var(--bg);
+  --page: linear-gradient(rgb(16 20 34 / 0.35) 0 0), var(--behind);
+  --sheet: linear-gradient(rgb(22 28 44 / 0.62) 0 0), var(--behind);
+}
+/* The blur is of Windows, and already dark enough. What opens inside the Studio keeps the picture: it
+   would show the page under it. */
+:root.real { --page: transparent; }
+/* The widgets keep the shape chosen for each one. */
+:root.desk :not(.widget, .widget *) { border-radius: 2px !important; }
+:root.desk body { font-family: Bahnschrift, 'Segoe UI', Roboto, sans-serif; }
 * { box-sizing: border-box; margin: 0; }
-html, body { height: 100%; overflow: hidden; background: var(--bg); overscroll-behavior: none; }
+html, body { height: 100%; overflow: hidden; background: var(--page); overscroll-behavior: none; }
 body {
   color: var(--tx);
   font: 14px Geist, 'Segoe UI Variable Text', Roboto, 'Segoe UI', system-ui, sans-serif;

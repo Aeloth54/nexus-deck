@@ -1,6 +1,7 @@
 <!-- How the chosen widget looks. What is being dragged is shown at once, and saved when it's let go. -->
 <script lang="ts">
   import { onMount } from 'svelte'
+  import { forWidgets } from '../theme.svelte'
   import { tr } from '../tr'
   import { fills, full, paint, READY, STYLES, type Look } from '../widgets/look'
   import type { Widget } from '../widgets/widgets'
@@ -8,12 +9,13 @@
 
   /** `onset`: `done` is false while still choosing. `onall`: every widget like this one. */
   let { widget, onset, onall }: { widget: Widget; onset: (some: Partial<Look> | null, done: boolean) => void; onall: () => void } = $props()
-  const look = $derived(full(widget))
+  const look = $derived(full(widget, forWidgets()))
   const styles = $derived(STYLES[widget.kind] ?? [])
   const wave = $derived(widget.kind === 'sound' || widget.kind === 'voice')
   const names: Record<string, string> = {
     big: tr('Simple'), side: tr('In a row'), stack: tr('Stacked'), day: tr('Day first'), analog: tr('With hands'),
     bars: tr('Bars'), rise: tr('From the edge'), blocks: tr('Blocks'), line: tr('Line'), ring: tr('Ring'), rings: tr('Rings'), numbers: tr('Numbers'), lines: tr('Many lines'), one: tr('One line'),
+    now: tr('Now#weather'), hours: tr('Next hours'), days: tr('Next days'), card: tr('Cover on the side'), cover: tr('Large cover'), text: tr('Only words'),
     clean: tr('Clean'), night: tr('Night'), paper: tr('Light'), glass: tr('Glass'), neon: tr('Neon'), sunset: tr('Sunset'), terminal: tr('Terminal'), sticky: tr('Sticky note'),
   }
   let fonts = $state<string[]>([])

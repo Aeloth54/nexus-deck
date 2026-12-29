@@ -33,6 +33,6 @@
   .try { display: grid; gap: 8px; }
   .try .grow { padding: 0 6px; font-size: 13px; }
   i { color: var(--gold); margin-right: 4px; }
-  .fine { color: #6fcf97; }
+  .fine { color: var(--good); }
   .why { color: var(--gold); }
 </style>

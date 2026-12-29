@@ -22,6 +22,12 @@ pub struct Scene {
     pub page: Option<String>,
     /// A scene or a script of Home Assistant.
     pub home: Option<String>,
+    /// It starts by itself at this time, such as `20:30`.
+    pub at: Option<String>,
+    /// On these days, from 0 for Monday. None of them: every day.
+    pub days: BTreeSet<u8>,
+    /// It starts by itself when the PC is turned on. Only one does.
+    pub boot: bool,
 }
 
 /// A window and its place.
@@ -62,13 +68,29 @@ pub struct Sound {
 
 const MOST: usize = 40;
 
+/// `08:05`, always with two digits.
+fn time(text: &str) -> bool {
+    let two = |s: &str, most: u8| {
+        s.len() == 2
+            && s.bytes().all(|b| b.is_ascii_digit())
+            && s.parse::<u8>().is_ok_and(|n| n < most)
+    };
+    text.split_once(':')
+        .is_some_and(|(h, m)| two(h, 24) && two(m, 60))
+}
+
 impl Scene {
     /// Only what makes sense, each one once.
     pub fn tidy(mut all: Vec<Self>) -> Vec<Self> {
         let mut seen = BTreeSet::new();
         all.retain(|s| !s.id.is_empty() && seen.insert(s.id.clone()));
         all.truncate(MOST);
+        let mut boot = false;
         for scene in &mut all {
+            scene.boot &= !boot;
+            boot |= scene.boot;
+            scene.at = scene.at.take().filter(|t| time(t));
+            scene.days.retain(|d| *d < 7);
             scene.name = scene.name.trim().chars().take(60).collect();
             scene.windows.truncate(MOST);
             for spot in &mut scene.windows {
@@ -105,6 +127,17 @@ mod tests {
             lights: Some([("x".to_owned(), 250)].into()),
             ..Scene::default()
         };
+        let boot = |id: &str, at: &str| Scene {
+            id: id.into(),
+            at: Some(at.into()),
+            days: [2, 9].into(),
+            boot: true,
+            ..Scene::default()
+        };
+        let timed = Scene::tidy(vec![boot("b", "08:05"), boot("c", "24:00")]);
+        assert_eq!((timed[0].boot, timed[1].boot), (true, false));
+        assert_eq!((&timed[0].at, &timed[1].at), (&Some("08:05".into()), &None));
+        assert!(timed[0].days.iter().eq([&2]));
         let all = Scene::tidy(vec![one.clone(), one, Scene::default()]);
         assert_eq!(all.len(), 1);
         assert_eq!(all[0].name, "Work");

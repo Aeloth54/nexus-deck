@@ -5,5 +5,5 @@
   "windows": ["ground-*"],
   "local": false,
   "remote": { "urls": ["http://localhost:*"] },
-  "permissions": ["allow-ground-state", "allow-ground-shape", "allow-ground-lift", "allow-ground-waves"]
+  "permissions": ["allow-ground-state", "allow-ground-shape", "allow-ground-lift", "allow-ground-studio", "allow-ground-waves"]
 }

@@ -725,10 +725,7 @@ unsafe extern "system" fn arranged(window: HWND, list: LPARAM) -> BOOL {
 
 // ---- Drawing
 
-const BACK: u32 = 0x13161c;
-const LINE: u32 = 0x262b35;
-const ZONE: u32 = 0x3b4250;
-const GOLD: u32 = 0xdcb86f;
+use crate::paint::{self, Part};
 
 /// The panel, and the place shown where the window would go. The mouse goes through both.
 struct Sheets {
@@ -737,8 +734,18 @@ struct Sheets {
 }
 
 unsafe extern "system" fn plain(what: HWND, m: u32, wide: WPARAM, long: LPARAM) -> LRESULT {
-    // SAFETY: goes to Windows as it is.
-    unsafe { DefWindowProcW(what, m, wide, long) }
+    // SAFETY: Windows gives the drawing surface of its own window; the rest goes to it as it is.
+    unsafe {
+        if m != WM_ERASEBKGND {
+            return DefWindowProcW(what, m, wide, long);
+        }
+        let mut all = RECT::default();
+        let _ = GetClientRect(what, &mut all);
+        let brush = CreateSolidBrush(paint::reversed(paint::of(Part::Main)));
+        FillRect(HDC(wide.0 as _), &all, brush);
+        let _ = DeleteObject(brush.into());
+        LRESULT(1)
+    }
 }
 
 impl Sheets {
@@ -751,7 +758,6 @@ impl Sheets {
             let kind = WNDCLASSW {
                 lpfnWndProc: Some(plain),
                 lpszClassName: class,
-                hbrBackground: CreateSolidBrush(reversed(GOLD)),
                 ..Default::default()
             };
             RegisterClassW(&kind);
@@ -790,6 +796,10 @@ impl Sheets {
                 let _ = ShowWindow(self.place, SW_HIDE);
                 return;
             };
+            if !IsWindowVisible(self.place).as_bool() {
+                // The theme may have changed since the last time.
+                let _ = InvalidateRect(Some(self.place), None, true);
+            }
             let gap = (4.0 * scale).round() as i32;
             let (w, h) = size(r);
             let how = SWP_NOACTIVATE | SWP_SHOWWINDOW;
@@ -804,8 +814,12 @@ impl Sheets {
         let s = scale as f32;
         let mut picture = Picture::new(w, h);
         let all = [0.0, 0.0, w as f32, h as f32];
-        picture.fill(all, 12.0 * s, LINE);
-        picture.fill([s, s, all[2] - s, all[3] - s], 11.0 * s, BACK);
+        picture.fill(all, 12.0 * s, paint::of(Part::Line));
+        picture.fill(
+            [s, s, all[2] - s, all[3] - s],
+            11.0 * s,
+            paint::of(Part::Back),
+        );
         for (i, zone) in panel.zones.iter().enumerate() {
             let r = zone.small;
             let half = 1.5 * s;
@@ -815,16 +829,15 @@ impl Sheets {
                 r.right as f32 - half,
                 r.bottom as f32 - half,
             ];
-            let color = if chosen == Some(i) { GOLD } else { ZONE };
-            picture.fill(part, 4.0 * s, color);
+            let color = if chosen == Some(i) {
+                Part::Main
+            } else {
+                Part::Zone
+            };
+            picture.fill(part, 4.0 * s, paint::of(color));
         }
         picture.show(self.panel, panel.at);
     }
-}
-
-/// Windows wants blue first.
-fn reversed(color: u32) -> COLORREF {
-    COLORREF(color.swap_bytes() >> 8)
 }
 
 /// Colors already multiplied by how much they cover, as Windows wants them.
@@ -1049,8 +1062,8 @@ mod tests {
     #[test]
     fn corners_are_clear() {
         let mut picture = Picture::new(20, 20);
-        picture.fill([0.0, 0.0, 20.0, 20.0], 6.0, GOLD);
+        picture.fill([0.0, 0.0, 20.0, 20.0], 6.0, 0xdcb86f);
         assert_eq!(picture.dots[0], 0);
-        assert_eq!(picture.dots[10 * 20 + 10], 0xff00_0000 | GOLD);
+        assert_eq!(picture.dots[10 * 20 + 10], 0xffdc_b86f);
     }
 }

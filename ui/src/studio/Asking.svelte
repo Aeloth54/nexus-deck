@@ -2,12 +2,14 @@
 <script lang="ts">
   import { tr } from '../tr'
   import type { Id, Mind, Minds } from '../bar/minds.svelte'
+  import Reading from './Reading.svelte'
   import { api, attempt } from './store.svelte'
 
   let now = $state<Minds | null>(null)
   let key = $state('')
   let busy = $state(false)
-  const read = () => api<Minds>('ask').then((n) => (now = n), () => {})
+  let why = $state('')
+  const read = () => api<Minds>('ask').then((n) => ((now = n), (why = '')), (e) => (why = e.message))
   $effect(() => void read())
   const save = () => attempt(api('ask', 'PUT', now!.chosen))
   function choose(id: Id | null) {
@@ -63,7 +65,7 @@
     {#if now.key}<button type="button" disabled={busy} onclick={() => keep('')}>{tr('Remove')}</button>{/if}
   </form>
   <p>{tr('With the key, each question is paid to Anthropic by how much it’s used.')}</p>
-{:else}<p role="status">{tr('One moment…')}</p>{/if}
+{:else}<Reading text={tr('One moment…')} {why} again={read} />{/if}
 
 <style>
   h3 { font-size: 13px; font-weight: 500; color: var(--dim); margin-top: 4px; }

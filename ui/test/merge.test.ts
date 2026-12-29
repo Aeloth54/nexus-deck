@@ -45,3 +45,10 @@ test("the order of the pages belongs to whoever changed it", () => {
   assert.deepEqual(Object.keys(merge(base, turned, other).pages), ['B', 'A'])
   assert.deepEqual(Object.keys(merge(base, other, turned).pages), ['B', 'A'])
 })
+
+test('lists of things with an id are merged one by one', () => {
+  const [a, b, c] = [{ id: '1', n: 1 }, { id: '2', n: 1 }, { id: '3', n: 1 }]
+  assert.deepEqual(merge([a, b], [{ ...a, n: 5 }, b], [a, b, c]), [{ ...a, n: 5 }, b, c])
+  assert.deepEqual(merge([a, b], [b], [a, { ...b, n: 7 }]), [{ ...b, n: 7 }])
+  assert.deepEqual(merge([a, b], [b, a], [a, b]), [b, a])
+})

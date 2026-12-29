@@ -12,6 +12,7 @@ mod mcp;
 pub use mcp::APP as AI_APP;
 mod pairing;
 mod phones;
+mod timed;
 mod view;
 mod ws;
 
@@ -335,6 +336,7 @@ pub async fn serve(listener: TcpListener, app: Arc<App>) -> std::io::Result<()> 
     let follow = app.clone();
     tokio::spawn(async move { follow.desk.follow_awake().await });
     tokio::spawn(hours::follow(app.clone()));
+    tokio::spawn(timed::follow(app.clone()));
     axum::serve(
         gate::Gate::new(listener),
         router(app).into_make_service_with_connect_info::<gate::Peer>(),

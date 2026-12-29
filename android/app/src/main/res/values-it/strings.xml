@@ -63,4 +63,9 @@
     <string name="gift_file">%1$s, in Download</string>
     <string name="gift_failed">%1$s non è arrivato: invialo di nuovo dal PC</string>
     <string name="gift_no_app">Nessuna app su questo telefono lo apre</string>
+    <string name="by_hand">Scrivi l\'indirizzo del PC</string>
+    <string name="by_hand_note">Se il PC non si trova da solo. L\'indirizzo è in Nexus Studio, nella pagina Telefono.</string>
+    <string name="by_hand_wrong">Non è un indirizzo della rete di casa, come 192.168.1.20</string>
+    <string name="by_hand_none">Nexus non risponde a %1$s. Controlla l\'indirizzo e che il PC sia acceso</string>
+    <string name="update_ready">C\'è una versione nuova dell\'app: scorri dal bordo in alto</string>
 </resources>

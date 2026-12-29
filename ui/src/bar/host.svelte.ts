@@ -1,6 +1,8 @@
 // The program that holds the bar (`crates/nexus-app/src/bar.rs`): windows, icons and the room for panels.
 import { tr } from '../tr'
 import { attempt, api } from '../studio/store.svelte'
+import { onGlass } from '../theme.svelte'
+import type { Tile } from './tiles'
 
 export interface Task { id: number; title: string; path: string; exe: string; name: string; active: boolean; away: boolean; calls: boolean }
 export interface Pin { name: string; path: string; exe: string }
@@ -15,11 +17,16 @@ interface View {
   edge: Edge; look: Look
   /** The Start menu is only a search, in the middle of the screen. */
   search: boolean
+  /** In the middle it's empty until something is written. */
+  bare: boolean
+  tiles: Tile[]
   start: string[]; center: string[]; end: string[]; pins: Pin[]; icons: string[]; city: string; tongue: string; tint?: boolean; words?: boolean; tasks: Task[]
   /** Whether the Start menu is on this bar. */
   menu: boolean
   /** It goes away until the mouse reaches its edge. */
   hide: boolean
+  /** It shows what the physical faders move. */
+  levels: boolean
   /** Only on one of the bars. */
   tray: TrayIcon[] | null
   /** Nothing if Windows doesn't let them be read. */
@@ -28,6 +35,8 @@ interface View {
   /** The apps on the microphone or the camera. */
   using: Using[]
   desks: { names: string[]; now: number }
+  /** What the apps draw on their icon, for each window. */
+  marks: Record<number, { done: number; state: 'none' | 'busy' | 'going' | 'failed' | 'paused'; image: string }>
   /** Whether windows can go to another desktop. */
   sends: boolean
   /** What is dictated from here. `why`: why it stopped, in words. */
@@ -36,34 +45,64 @@ interface View {
 export interface Using { name: string; path: string; microphone: boolean; camera: boolean }
 export interface Speed { stage: 'never' | 'ping' | 'down' | 'up' | 'done' | 'busy' | 'failed'; ping: number | null; down: number | null; up: number | null; when: number }
 export interface Found { name: string; path: string; folder: boolean }
-export type Power = 'lock' | 'sleep' | 'restart' | 'shutdown' | 'signout'
-type Do = { t: 'toggle' | 'minimize' | 'close'; id: number } | { t: 'launch' | 'reveal' | 'uninstall'; path: string } | { t: 'shot'; film: boolean } | { t: 'take'; color: boolean } | { t: 'back' | 'studio' | 'dim' } | { t: 'dictate'; on: boolean } | { t: 'mine'; place: [number, number, number, number] | null }
+export type Power = 'lock' | 'sleep' | 'restart' | 'shutdown' | 'signout' | 'hibernate' | 'switch' | 'update'
+type Do = { t: 'toggle' | 'minimize' | 'close'; id: number } | { t: 'launch' | 'reveal' | 'uninstall'; path: string } | { t: 'shot'; film: boolean } | { t: 'take'; color: boolean } | { t: 'back' | 'dim' } | { t: 'studio'; page?: string } | { t: 'dictate'; on: boolean } | { t: 'mine'; place: [number, number, number, number] | null }
   | { t: 'hover'; id: number; on: boolean } | { t: 'show' | 'switched'; id: number } | { t: 'run'; text: string; admin: boolean }
-  | { t: 'dismiss' | 'forget'; id: number | null } | { t: 'paste'; id: number } | { t: 'replace'; text: string }
+  | { t: 'dismiss' | 'forget'; id: number | null } | { t: 'paste'; id: number } | { t: 'replace' | 'insert'; text: string }
   | { t: 'desk' | 'closedesk'; at: number } | { t: 'newdesk' } | { t: 'send'; id: number; at: number } | { t: 'power'; what: Power }
+  | { t: 'system'; id: number; what: 'restore' | 'move' | 'size' | 'minimize' | 'maximize' } | { t: 'kill' | 'speak'; id: number } | { t: 'night' | 'quiet'; on: boolean }
+  | { t: 'project'; what: 'internal' | 'clone' | 'extend' | 'external' } | { t: 'windows'; what: 'captions' | 'cast' | 'emoji' | 'desktop' }
 
 /** The Studio shows the same bar, but only to arrange it. */
 const onBar = location.pathname.startsWith('/bar')
 const tauri = onBar && (window as { __TAURI_INTERNALS__?: { invoke<T>(name: string, values?: object): Promise<T> } }).__TAURI_INTERNALS__
 const ask = <T>(name: string, values?: object) => (tauri ? tauri.invoke<T>(name, values) : Promise.resolve(null))
 
-export const bar = $state<View>({ edge: 'top', look: 'fixed', search: false, start: [], center: [], end: [], pins: [], icons: [], city: '', tongue: '', tasks: [], menu: false, hide: false, tray: null, notices: [], speed: { stage: 'never', ping: null, down: null, up: null, when: 0 }, using: [], desks: { names: [''], now: 0 }, sends: false, voice: { stage: 'off', why: null } })
+export const bar = $state<View>({ edge: 'top', look: 'fixed', search: false, bare: false, tiles: [], marks: {}, start: [], center: [], end: [], pins: [], icons: [], city: '', tongue: '', tasks: [], menu: false, hide: false, levels: false, tray: null, notices: [], speed: { stage: 'never', ping: null, down: null, up: null, when: 0 }, using: [], desks: { names: [''], now: 0 }, sends: false, voice: { stage: 'off', why: null } })
 Object.assign(window, { nexusBar: (piece: Partial<View>) => Object.assign(bar, piece) })
 ask<Partial<View>[]>('bar_state').then((pieces) => pieces?.forEach((piece) => Object.assign(bar, piece)))
 
 export const act = (what: Do) => void ask('bar_do', { what })
 /** Where the open panels are: the rest of the window lets the mouse through. */
-export const room = (panels: [number, number, number, number][]) => void ask('bar_open', { panels })
+export const room = (panels: [number, number, number, number][]) => void ask('bar_open', { panels, glass: onGlass() })
+/** Where the levels of the faders are; nothing when they go away. They are seen above a game too. */
+export const hint = (place: [number, number, number, number] | null) => void ask('bar_hint', { place, glass: onGlass() })
 
-export interface MenuItem { name: string; keys: string; line: boolean; main: boolean; on: boolean; off: boolean; items: MenuItem[] }
+export interface MenuItem { name: string; keys: string; line: boolean; main: boolean; on: boolean; off: boolean; items: MenuItem[]; /** What Windows calls it, in its own menus. */ verb?: string }
 export type Touch = 'left' | 'twice' | 'middle' | 'right'
 /** A click on an icon. Without items the app showed something of its own, now closed; `stay`: the user is still on the bar. */
 export const askMenu = (id: number, touch: Touch) => ask<{ items: MenuItem[] | null; stay: boolean }>('bar_menu', { id, touch })
 /** `false` if the item is no longer there. */
 export const chooseMenu = (id: number, touch: Touch, path: [number, string][]) => ask<boolean>('bar_choose', { id, touch, path })
 
+/** The menu that Windows has for a file, a folder or an app. `more`: with what it hides. */
+export const shellMenu = (path: string, more: boolean) => ask<MenuItem[] | null>('bar_shell', { path, more })
+export const chooseShell = (path: number[]) => ask<boolean>('bar_shell_choose', { path })
+/** Nothing was chosen. */
+export const closeShell = () => void ask('bar_shell', { path: null, more: false })
+export const rename = (path: string, name: string) => ask<boolean>('bar_rename', { path, name })
+
+/** The last files of an app and what it can do. */
+export interface Jump { name: string; group: string; path: string; file: boolean }
+export const jumps = async (path: string, window: number | null) => (await ask<Jump[]>('bar_jumps', { path, window })) ?? []
+export const jump = (path: string, window: number | null, jump: Jump) => void ask('bar_jump', { path, window, jump })
+export interface Lately { files: { name: string; path: string; when: number }[]; apps: string[] }
+export const lately = () => ask<Lately>('bar_lately')
+export interface User { name: string; image: string | null; hibernates: boolean; updates: boolean }
+export const user = $state<{ now: User | null }>({ now: null })
+export const readUser = () => void ask<User>('bar_user').then((now) => now && (user.now = now)).catch(() => {})
+/** Not every PC hibernates, nor has an update that waits. */
+export const canPower = (what: Power) => (what === 'hibernate' ? !!user.now?.hibernates : what === 'update' ? !!user.now?.updates : true)
+/** What can be set in Windows, one by one. It's read once. */
+let set: Promise<{ name: string; path: string }[]> | undefined
+export const settings = () => (set ??= ask<{ name: string; path: string }[]>('bar_settings').then((all) => all ?? [], () => []))
+export const readQuick = () => ask<{ night: boolean | null; quiet: boolean | null }>('bar_quick')
+export interface Tongue { id: number; short: string; name: string; on: boolean }
+export const tongues = async () => (await ask<Tongue[]>('bar_tongues')) ?? []
+
 /** What can be seen of the bar; nothing means all its strip. */
-export const shape = (shapes: [number, number, number, number][]) => void ask('bar_shape', { shapes })
+/** `glass`: where Windows blurs what is behind, if the theme wants it. */
+export const shape = (shapes: [number, number, number, number][], glass: [number, number, number, number][] = []) => void ask('bar_shape', { shapes, glass: onGlass() ? glass : [] })
 
 export const icons = $state<Record<string, string | null>>({})
 /** `again`: also if it was already asked for in vain. */
@@ -81,7 +120,7 @@ export const programs = async () => (await ask<Program[]>('bar_apps')) ?? []
 
 /** Files and folders by name, on every disk. A newer search makes the older ones return nothing. `ready`: every disk was read.
  * `used`: how many times each file was opened from here. */
-export const find = async (text: string, used: [string, number][]) => (await ask<{ list: Found[]; ready: boolean }>('bar_find', { text, used })) ?? { list: [], ready: true }
+export const find = async (text: string, used: [string, number][], only: 'all' | 'documents' | 'folders' | 'photos' = 'all') => (await ask<{ list: Found[]; ready: boolean }>('bar_find', { text, used, only })) ?? { list: [], ready: true }
 /** The paths of the documents with these words inside. */
 export const inside = async (text: string) => (await ask<string[]>('bar_inside', { text })) ?? []
 export interface Known { kind: 'folder' | 'file' | 'program' | 'console' | 'address'; path: string }
@@ -148,7 +187,16 @@ export function orderPins(paths: string[]) {
   bar.pins = [...bar.pins].sort((a, b) => paths.indexOf(a.path) - paths.indexOf(b.path))
   attempt(api('bar/pins', 'PUT', $state.snapshot(bar.pins)))
 }
+export async function saveTiles(tiles: Tile[]) {
+  bar.tiles = tiles
+  const now = await attempt(api<{ bar: object }>('bar'))
+  if (now) attempt(api('bar', 'PUT', { ...now.bar, tiles }))
+}
+/** Those chosen up to 0.1.80 may have the text of the icon instead of its app. */
+const isIt = (icon: TrayIcon) => (path: string) => path === icon.path || path === low(icon.name)
+/** Always visible, and not only in the panel. */
+export const kept = (icon: TrayIcon) => bar.icons.some(isIt(icon))
 export function toggleIcon(icon: TrayIcon) {
-  const icons = bar.icons.includes(icon.path) ? bar.icons.filter((p) => p !== icon.path) : [...bar.icons, icon.path]
+  const icons = kept(icon) ? bar.icons.filter((p) => !isIt(icon)(p)) : [...bar.icons, icon.path]
   attempt(api('bar/icons', 'PUT', icons))
 }

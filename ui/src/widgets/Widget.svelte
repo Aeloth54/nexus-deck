@@ -4,19 +4,22 @@
   import { clock } from '../clock.svelte'
   import Events from '../Events.svelte'
   import { pc } from '../link.svelte'
+  import { forWidgets } from '../theme.svelte'
   import { tr } from '../tr'
   import Bars from './Bars.svelte'
   import Clock from './Clock.svelte'
   import { ground } from './ground.svelte'
   import { full, tinted } from './look'
+  import Music from './Music.svelte'
   import Note from './Note.svelte'
+  import Sky from './Sky.svelte'
   import Stats from './Stats.svelte'
   import type { Widget } from './widgets'
   import Words from '../Words.svelte'
 
   /** `sample`: only to look at, in the Studio. */
   let { widget, sample = false }: { widget: Widget; sample?: boolean } = $props()
-  const look = $derived(tinted(full(widget), pc.media))
+  const look = $derived(tinted(full(widget, forWidgets()), pc.media))
   const events = $derived(widget.kind === 'agenda' ? coming(pc.events, clock.now).slice(0, 12) : [])
 </script>
 
@@ -30,6 +33,8 @@
     <Note id={widget.id} text={widget.text} size={(15 * look.size) / 100} {sample} />
   {:else if widget.kind === 'sound' || widget.kind === 'voice'}<Bars wave={widget.kind} {look} {sample} elsewhere={!sample && ground.drawn.includes(widget.id)} />
   {:else if widget.kind === 'stats'}<Stats {look} {sample} />
+  {:else if widget.kind === 'weather'}<Sky {look} {sample} />
+  {:else if widget.kind === 'media'}<Music {look} {sample} />
   {:else if widget.kind === 'lyrics'}<div class="lyrics" style:font-size="{(22 * look.size) / 100}px"><Words {sample} one={look.style === 'one'} /></div>
   {:else if widget.kind === 'agenda'}
     <div class="events" style:zoom={look.size / 100}>{#if events.length}<Events {events} opens={!sample} />{:else}<p>{tr('Nothing planned')}</p>{/if}</div>

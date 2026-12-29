@@ -368,7 +368,7 @@ fn without_bars(image: DynamicImage) -> DynamicImage {
 
 /// The most present vivid color, lightened as needed, and another one: the second of the cover, or
 /// one close to the first. `None` if the cover is gray.
-fn colors(image: &DynamicImage) -> Option<Colors> {
+pub(crate) fn colors(image: &DynamicImage) -> Option<Colors> {
     let mut hues = [(0f32, 0f32, 0f32); 24];
     for pixel in image.thumbnail(48, 48).into_rgb8().pixels() {
         let [r, g, b] = pixel.0.map(|c| f32::from(c) / 255.0);

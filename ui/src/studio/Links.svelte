@@ -5,6 +5,9 @@
   import Calendars, { type Connected } from './Calendars.svelte'
   import { openMenu } from './context.svelte'
   import Modal from './Modal.svelte'
+  import { untrack } from 'svelte'
+  import { place } from './place.svelte'
+  import Reading from './Reading.svelte'
   import { api, go, pageNames, studio } from './store.svelte'
 
   type Id = 'home' | 'spotify' | 'obs' | 'calendar' | 'ai'
@@ -20,8 +23,9 @@
   interface Service { id: Id; name: string; icon: string; link: Link; on: boolean; about: string; fields: Field[]; steps: string[] }
 
   let s = $state<Status | null>(null)
+  let why = $state('')
   /** The switches of the AI are changed here: the answer to an earlier question must not undo them. */
-  const read = () => api<Status>('links').then((n) => (s = { ...n, ai: s?.ai ?? n.ai }), () => {})
+  const read = () => api<Status>('links').then((n) => ((s = { ...n, ai: s?.ai ?? n.ai }), (why = '')), (e) => (why = e.message))
   $effect(() => {
     read()
     const timer = setInterval(read, 2000)
@@ -60,6 +64,10 @@
     ]
   })
   let picked = $state<Id>('home')
+  // A link from elsewhere opens the one it talks about.
+  $effect(() => {
+    if (place.page === 'links' && services.some((x) => x.id === place.part)) picked = untrack(() => place.part) as Id
+  })
   const now = $derived(services.find((x) => x.id === picked))
   const dot = (x: Service) => (x.link.state === 'connected' ? 'good' : x.link.state === 'off' && !x.on ? 'off' : 'warn')
   const say = (x: Service) => ({ off: x.id === 'ai' ? tr('Off#ai') : x.on ? tr('Not tested') : tr('Not connected'), connecting: tr('Connecting…'), connected: x.id === 'ai' ? tr('On#ai') : tr('Connected'), failed: tr('Not responding') })[x.link.state]
@@ -95,7 +103,7 @@
   })
   function visit(u: Use) {
     if (u.page) go(u.name)
-    location.hash = u.page ? 'pages' : u.name === tr('Faders') ? 'audio' : 'games'
+    location.hash = u.page ? 'pages' : u.name === tr('Faders') ? 'audio/fader' : 'games'
   }
   const things = (u: Use) => (u.page ? (u.count === 1 ? tr('1 button') : tr('{0} buttons', u.count)) : u.name === tr('Faders') ? `${u.count}` : u.count === 1 ? tr('1 action') : tr('{0} actions', u.count))
 
@@ -176,7 +184,7 @@
           <i class={x.icon}></i>
           <span><b>{x.name}</b><small><span class="dot {dot(x)}"></span>{say(x)}</small></span>
         </button>
-      {:else}<p role="status">{tr('Reading the connections…')}</p>{/each}
+      {:else}<Reading text={tr('Reading the connections…')} {why} again={read} />{/each}
       <p>{tr('Passwords and keys stay on this PC, encrypted by Windows.')}</p>
     </div>
     {#if now}
@@ -233,7 +241,7 @@
       <p>{tr('Nothing is deleted: connect it again and everything is back.')}</p>
     {:else}<p>{tr('No button uses it.')}</p>{/if}
     {#if now.id !== 'spotify'}<p>{now.id === 'home' ? tr('The saved token') : tr('The saved password')} {tr('is deleted: it must be entered again to reconnect.')}</p>{/if}
-    <div class="row"><button class="main" onclick={() => cut(now)}>{tr('Disconnect')}</button><button onclick={() => (cutting = false)}>{tr('Cancel')}</button></div>
+    <div class="row"><button class="danger" onclick={() => cut(now)}>{tr('Disconnect')}</button><button onclick={() => (cutting = false)}>{tr('Cancel')}</button></div>
   </Modal>
 {/if}
 
@@ -249,7 +257,7 @@
   b { font-weight: 600; }
   small, .state { color: var(--dim); display: flex; align-items: center; gap: 7px; font-size: 13px; }
   .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--s3); }
-  .dot.good { background: #6fcf97; }
+  .dot.good { background: var(--good); }
   .dot.warn { background: var(--gold); }
   article { background: var(--s1); border-radius: var(--r); padding: 18px; display: grid; gap: 12px; }
   article > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -264,6 +272,6 @@
   .uses i { font-size: 11px; color: var(--dim); }
   .end { margin-top: 4px; }
   .why { color: var(--gold); }
-  .fine { color: #6fcf97; }
+  .fine { color: var(--good); }
   ul { margin: 0; padding-left: 20px; line-height: 1.6; overflow-y: auto; }
 </style>

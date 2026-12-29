@@ -64,7 +64,7 @@
 <style>
   .menu {
     position: fixed; inset: auto; margin: 0; min-width: 210px; padding: 5px; border: 1px solid var(--s3); border-radius: var(--r);
-    background: var(--s1); color: var(--tx); box-shadow: 0 10px 30px rgb(0 0 0 / 0.5); outline: none;
+    background: var(--sheet); color: var(--tx); box-shadow: 0 10px 30px rgb(0 0 0 / 0.5); outline: none;
   }
   .menu button { width: 100%; height: 32px; padding: 0 10px; display: flex; align-items: center; gap: 10px; border-radius: 6px; background: none; text-align: left; }
   .menu button:hover:enabled, .menu button:focus-visible { background: var(--s2); outline: none; }

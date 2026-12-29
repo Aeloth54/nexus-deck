@@ -2,8 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
-pub const KINDS: [&str; 7] = [
-    "clock", "note", "sound", "voice", "stats", "agenda", "lyrics",
+pub const KINDS: [&str; 9] = [
+    "clock", "note", "sound", "voice", "stats", "agenda", "lyrics", "weather", "media",
 ];
 /// How many there can be, on all the screens.
 const MOST: usize = 40;

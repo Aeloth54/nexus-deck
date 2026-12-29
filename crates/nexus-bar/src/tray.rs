@@ -188,9 +188,12 @@ impl Host {
                 if let Some(name) = said.name {
                     entry.icon.name = name;
                 }
-                // Windows doesn't say where the apps with more permissions are.
+                // Windows doesn't say where the apps with more permissions are, only their name. The
+                // text of the icon changes, and would lose its place on the bar.
                 if entry.icon.path.is_empty() {
-                    entry.icon.path = entry.icon.name.to_lowercase();
+                    let pid = crate::tasks::pid_of(HWND(entry.window as _));
+                    let its = nexus_apps::name_of(pid);
+                    entry.icon.path = its.unwrap_or_else(|| entry.icon.name.to_lowercase());
                 }
                 if let Some(picture) = said.picture {
                     entry.icon.image = draw(picture).unwrap_or_default();
@@ -240,6 +243,7 @@ pub fn start(changed: impl Fn(Vec<Icon>) + Send + 'static) {
             return tracing::error!("the icons next to the clock can't be collected");
         };
         host().window = window.0 as isize;
+        crate::marks::make(window);
         // SAFETY: a window of this thread; the messages carry no pointers.
         unsafe {
             above(window);
@@ -275,6 +279,11 @@ pub fn start(changed: impl Fn(Vec<Icon>) + Send + 'static) {
         *host() = Host::default();
         changed(Vec::new());
     });
+}
+
+/// Something that isn't an icon changed.
+pub(crate) fn stale() {
+    host().dirty = true;
 }
 
 /// Windows goes back to being the only one with the icons: it always had them too.
@@ -518,7 +527,7 @@ pub fn hover(id: u32, on: bool) {
 }
 
 /// An icon of another program, copied right away: it may delete it as soon as it has the answer.
-fn draw(icon: isize) -> Option<String> {
+pub(crate) fn draw(icon: isize) -> Option<String> {
     let mut parts = ICONINFO::default();
     // SAFETY: a wrong handle only makes the call fail; the two bitmaps are ours and freed here.
     unsafe {

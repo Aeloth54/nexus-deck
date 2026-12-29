@@ -122,7 +122,8 @@ class ShareActivity : Activity() {
     }
 
     private fun go(pc: Pc, give: Give, files: List<Uri>, words: String, title: TextView, bar: ProgressBar) {
-        if (files.isEmpty()) return give.text(pc, words)
+        // The words written next to the files go too, and first: if they can't, nothing went twice.
+        if (words.isNotEmpty() || files.isEmpty()) give.text(pc, words)
         files.forEachIndexed { at, file ->
             if (files.size > 1) runOnUiThread { title.text = getString(R.string.share_many, at + 1, files.size, pc.name) }
             var last = -1

@@ -5,7 +5,8 @@
   import { pc, toast } from '../link.svelte'
   import { openMenu } from './context.svelte'
   import Profile from './Profile.svelte'
-  import { assign, cover, create, forget, nameOf, profileOf, profiles, steam, titles, type Title } from './play.svelte'
+  import { assign, cover, create, forget, look, nameOf, profileOf, profiles, steam, titles, type Title } from './play.svelte'
+  import Reading from './Reading.svelte'
   import ProgramPicker, { type Program } from './ProgramPicker.svelte'
 
   let query = $state('')
@@ -67,7 +68,8 @@
         </button>
       {/each}
     </div>
-    {#if !shown.length}<p role="status">{!steam.games ? tr('Looking for games…') : query ? tr('No game with this name.') : tr('No Steam games on this PC. Add others with “Add from the PC…”.')}</p>{/if}
+    {#if steam.why}<Reading why={steam.why} again={look} />
+    {:else if !shown.length}<p role="status">{!steam.games ? tr('Looking for games…') : query ? tr('No game with this name.') : tr('No Steam games on this PC. Add others with “Add from the PC…”.')}</p>{/if}
   </div>
   {#if game && profile}
     <aside class="fields">

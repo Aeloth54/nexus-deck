@@ -60,6 +60,11 @@ pub fn list() -> Vec<Process> {
     found
 }
 
+/// Its file, lowercase. Also of the programs with more permissions, whose folder can't be read.
+pub fn name_of(pid: u32) -> Option<String> {
+    list().into_iter().find(|p| p.pid == pid).map(|p| p.name)
+}
+
 fn open(pid: u32, access: PROCESS_ACCESS_RIGHTS) -> windows::core::Result<Owned> {
     // SAFETY: no pointers; the handle closes by itself.
     unsafe { OpenProcess(access, false, pid) }.map(Owned)

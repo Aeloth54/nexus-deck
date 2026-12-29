@@ -5,7 +5,7 @@
   import Action from './Action.svelte'
   import { openMenu } from './context.svelte'
   import Modal from './Modal.svelte'
-  import { describe, drop, edit, iconOf, moments, nameOf, profileOf, titles, type Moment, type Profile, type Title } from './play.svelte'
+  import { describe, drop, edit, iconOf, moments, nameOf, profileOf, titles, type Moment, type Profile, type Step, type Title } from './play.svelte'
   import { commit, pageNames, studio } from './store.svelte'
 
   let { game, profile }: { game: Title; profile: Profile } = $props()
@@ -14,19 +14,20 @@
 
   // --- Actions
   let editing = $state<{ key: Moment; n: number } | null>(null)
-  const step = $derived(editing && profile[editing.key]?.[editing.n])
+  /** A new action enters the profile once something is chosen for it. */
+  let fresh = $state<Step | null>(null)
+  const step = $derived(fresh ?? (editing && profile[editing.key]?.[editing.n]))
   let carried = $state<{ key: Moment; n: number } | null>(null)
   let over = $state<{ key: Moment; n: number } | null>(null)
 
   function add(key: Moment) {
-    edit(profile.id, (p) => p[key].push({ type: '', value: '' }))
-    editing = { key, n: profile[key].length - 1 }
+    fresh = { type: '', value: '' }
+    editing = { key, n: -1 }
   }
-  /** Closed without choosing anything, the new action doesn't stay. */
   function done() {
-    const at = editing
-    editing = null
-    if (at && !profile[at.key]?.[at.n]?.type) cut(at.key, at.n)
+    const [at, made] = [editing, $state.snapshot(fresh)]
+    editing = fresh = null
+    if (at && made?.type) edit(profile.id, (p) => p[at.key].push(made as Step))
   }
   const cut = (key: Moment, n: number) => edit(profile.id, (p) => p[key].splice(n, 1))
   function move(from: { key: Moment; n: number }, to: { key: Moment; n: number }) {
