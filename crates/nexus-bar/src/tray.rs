@@ -3,6 +3,7 @@
 //! note and always passes everything on, so without the bar Windows still has its icons.
 //! The layout of the messages is the one worked out by ManagedShell (Apache 2.0).
 
+use crate::strip::again;
 use crate::tasks::png;
 use serde::{Deserialize, Serialize};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -57,6 +58,10 @@ struct Host {
     icons: Vec<Entry>,
     next: u32,
     dirty: bool,
+    /// Another window was in front: some icon may have gone only there.
+    missed: bool,
+    /// Explorer has just started again.
+    renewed: bool,
 }
 
 static HOST: Mutex<Host> = Mutex::new(Host {
@@ -64,7 +69,35 @@ static HOST: Mutex<Host> = Mutex::new(Host {
     icons: Vec::new(),
     next: 0,
     dirty: false,
+    missed: false,
+    renewed: false,
 });
+
+/// How often it checks that it's in front of the taskbar of Windows, in milliseconds.
+const CALM: u32 = 200;
+/// While all the apps add their icons.
+const ALERT: u32 = 20;
+/// How long that takes, and how many times they are asked at most.
+const ROUND: Duration = Duration::from_secs(3);
+const ROUNDS: u32 = 4;
+
+/// When to ask the apps for their icons again.
+struct Rounds {
+    left: u32,
+    since: Instant,
+}
+
+impl Rounds {
+    /// Whether to ask now. `missed`: in this round another window was in front.
+    fn next(&mut self, missed: bool, now: Instant) -> Option<bool> {
+        if self.left == 0 || now.duration_since(self.since) < ROUND {
+            return None;
+        }
+        self.since = now;
+        self.left = if missed { self.left - 1 } else { 0 };
+        Some(self.left > 0)
+    }
+}
 
 fn host() -> MutexGuard<'static, Host> {
     HOST.lock().unwrap_or_else(PoisonError::into_inner)
@@ -247,17 +280,35 @@ pub fn start(changed: impl Fn(Vec<Icon>) + Send + 'static) {
         // SAFETY: a window of this thread; the messages carry no pointers.
         unsafe {
             above(window);
-            // Every app adds its icon again, as after a crash of the Windows taskbar.
-            let again = RegisterWindowMessageW(w!("TaskbarCreated"));
-            let _ = SendNotifyMessageW(HWND_BROADCAST, again, WPARAM(0), LPARAM(0));
-            SetTimer(Some(window), 1, 200, None);
+            SetTimer(Some(window), 1, ALERT, None);
         }
+        ask(window);
+        let mut rounds = Rounds {
+            left: ROUNDS,
+            since: Instant::now(),
+        };
         let mut last = Instant::now();
         let mut message = MSG::default();
         // SAFETY: `message` lives for the whole loop.
         while unsafe { GetMessageW(&mut message, None, 0, 0) }.0 > 0 {
             // SAFETY: as above.
             unsafe { DispatchMessageW(&message) };
+            if std::mem::take(&mut host().renewed) {
+                // The apps are adding them right now: what is lost is asked for after this round.
+                rounds = Rounds {
+                    left: ROUNDS,
+                    since: Instant::now(),
+                };
+                // SAFETY: a timer of this window, which only changes its pace.
+                unsafe { SetTimer(Some(window), 1, ALERT, None) };
+            }
+            let missed = host().missed;
+            match rounds.next(missed, Instant::now()) {
+                Some(true) => ask(window),
+                // SAFETY: as above.
+                Some(false) => _ = unsafe { SetTimer(Some(window), 1, CALM, None) },
+                None => {}
+            }
             // Some icons are animated.
             if last.elapsed() < Duration::from_millis(200) {
                 continue;
@@ -279,6 +330,15 @@ pub fn start(changed: impl Fn(Vec<Icon>) + Send + 'static) {
         *host() = Host::default();
         changed(Vec::new());
     });
+}
+
+/// Every app adds its icon again, as after a crash of the Windows taskbar.
+fn ask(window: HWND) {
+    above(window);
+    host().missed = false;
+    // SAFETY: numbers only, and it doesn't wait for the apps. This window hears it right away.
+    let _ = unsafe { SendNotifyMessageW(HWND_BROADCAST, again(), WPARAM(0), LPARAM(0)) };
+    host().renewed = false;
 }
 
 /// Something that isn't an icon changed.
@@ -351,6 +411,7 @@ fn above(window: HWND) {
         let first = FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null());
         if first.is_ok_and(|w| w != window) {
             let _ = SetWindowPos(window, Some(HWND_TOPMOST), 0, 0, 0, 0, still);
+            host().missed = true;
         }
     }
 }
@@ -448,6 +509,11 @@ unsafe extern "system" fn hear(window: HWND, what: u32, wide: WPARAM, long: LPAR
             let known = kind == 1 && read(data).is_some_and(|said| host().hear(said, draw));
             let answer = pass(what, wide, long);
             if known { LRESULT(1) } else { answer }
+        }
+        // Windows hears it by itself.
+        _ if what == again() => {
+            host().renewed = true;
+            LRESULT(0)
         }
         WM_DESTROY => {
             // SAFETY: no arguments that matter.
@@ -636,6 +702,22 @@ mod tests {
         assert_eq!(hear(message(2, 10, 1, 0, "")).1.len(), 1);
         assert!(!hear(message(2, 10, 1, 0, "")).0, "already gone");
         assert!(!hear(message(1, 12, 1, 0x7, "Late")).0, "asked to add it");
+    }
+
+    #[test]
+    fn it_asks_again_only_if_something_may_be_lost() {
+        let start = Instant::now();
+        let fresh = || Rounds {
+            left: ROUNDS,
+            since: start,
+        };
+        let mut rounds = fresh();
+        assert_eq!(rounds.next(true, start), None, "too early");
+        assert_eq!(rounds.next(false, start + ROUND), Some(false));
+        assert_eq!(rounds.next(true, start + ROUND * 9), None, "all heard");
+        let mut rounds = fresh();
+        let asked = (1..20).filter(|n| rounds.next(true, start + ROUND * *n) == Some(true));
+        assert_eq!(asked.count() as u32, ROUNDS - 1, "not forever");
     }
 
     #[test]
